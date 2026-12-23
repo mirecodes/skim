@@ -20,14 +20,17 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion",
+    "failure-detection"
   ],
   "tldr": {
-    "en": "Adds ==new:a network that explicitly estimates the joint-fault vector and adapts the gait to it==. The authors report better results than existing methods on rough terrain. ==caveat:The abstract gives no quantitative results==.",
-    "ko": "==new:관절 고장 벡터를 직접 추정해 보행 패턴을 바꾸는 네트워크==를 넣었다. 시뮬레이션과 실물의 거친 지형에서 기존 방법보다 낫다고 보고한다. ==caveat:초록에는 정량 수치가 없다==."
+    "en": "DreamFLEX is a reinforcement-learned quadruped controller that ==new:estimates which joint has failed and uses that estimate to modulate the policy's latent input==, from proprioception only. On rough simulated terrain with one faulty joint, ==result:mean velocity tracking error is 0.1786 m/s, against 0.2848 for FT-Net and 0.3710 for Kim et al.==",
+    "ko": "DreamFLEX는 강화학습으로 학습한 사족보행 제어기로, 고유수용 감각만으로 ==new:어느 관절이 고장 났는지 추정하고 그 추정값으로 정책의 latent 입력을 조절한다==. 관절 하나가 고장 난 시뮬레이션 험지에서 ==result:평균 속도 추종 오차는 0.1786 m/s로 FT-Net의 0.2848, Kim et al.의 0.3710보다 낮다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "bab5efbe0bcf6c2509288ada286d9ec36edeeb7e45cd00edabee9a15cc3d5d7f",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -37,10 +40,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:23:40.922Z",
       "message": null
     }
   }

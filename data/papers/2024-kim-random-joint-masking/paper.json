@@ -16,14 +16,16 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Masks random joints during training and estimates joint status from past observations==. ==result:Mean RMSE falls from 0.5787 to 0.1951==. ==caveat:Simulation figures==.",
-    "ko": "==new:학습 중 관절을 무작위로 끄고 과거 관측으로 관절 상태를 추정==한다. ==result:평균 RMSE를 0.5787에서 0.1951로 낮췄다==. ==caveat:시뮬레이션 수치==다."
+    "en": "One reinforcement learning policy walks with a dead or locked joint because ==new:single joints are randomly disabled in training and an estimator infers the fault from history==. In Isaac Gym, ==result:the average velocity tracking RMSE is 0.1951, against 0.5787 for the baseline policy==, and the policy also runs on a real Unitree Go1.",
+    "ko": "하나의 강화학습 policy가 토크가 없거나 고정된 관절을 가진 상태로도 걷는다. ==new:학습 중 개별 관절을 무작위로 비활성화하고 estimator가 관측 이력에서 고장을 추정하기== 때문이다. Isaac Gym에서 ==result:평균 속도 추종 RMSE는 baseline policy의 0.5787에 비해 0.1951이었으며==, 이 policy는 실제 Unitree Go1에서도 동작한다."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "6f8066c63d4d700a1dea169623ea15b349a81cc34fa6e9249da7bb90e9c89241",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -33,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:17:31.815Z",
       "message": null
     }
   }

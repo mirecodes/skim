@@ -7,7 +7,7 @@
     "Erdong Xiao",
     "Peng Lu"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2023-12",
   "links": {
     "doi": "10.1109/LRA.2023.3329766"
@@ -17,14 +17,16 @@
   ],
   "tags": [
     "fault-tolerance",
-    "fall-recovery"
+    "fall-recovery",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Identifies motor faults implicitly from proprioceptive history, without locating them==. A Go1 ==result:switches from four-legged to three-legged walking on its own after a full motor failure==.",
-    "ko": "==new:고장 위치를 따로 찾지 않고 고유감각 이력으로 암묵적으로 파악==한다. Go1에서 ==result:모터가 완전히 고장 나면 네 발에서 세 발 보행으로 자동 전환==했다."
+    "en": "FT-Net trains ==new:one policy for normal walking, recovery after a motor failure, and three-legged walking==, with an adaptor that infers the fault from proprioceptive history. In Gazebo, ==result:stand-still recovery succeeds in 100.0% of trials, against 78.1% for the best baseline==.",
+    "ko": "FT-Net은 고유수용성 이력에서 고장을 추론하는 adaptor를 사용해 ==new:일반 보행, 모터 고장 후 복구, 세 다리 보행을 하나의 정책으로== 학습한다. Gazebo에서 ==result:제자리 복구 성공률은 100.0%로, 가장 좋은 baseline의 78.1%를 넘는다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "a576a79f487638a540ce51f3316e884615b3fff14287861f1a7f1fdbac8f2b44",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -32,12 +34,12 @@
     "pdfFile": "2023 Luo - FT-Net.pdf",
     "pdfSha256": "d7df92568e823f89cf393dd7d425737a851da57e0b0660299a78a7f2b254f864",
     "readingStatus": "unset",
-    "license": null,
+    "license": "https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:09:31.479Z",
       "message": null
     }
   }

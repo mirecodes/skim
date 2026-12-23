@@ -8,7 +8,7 @@
     "Justin Yu",
     "Maani Ghaffari"
   ],
-  "venue": "CoRL",
+  "venue": "CoRL 2021",
   "date": "2021-06",
   "links": {
     "arxiv": "2106.15713",
@@ -22,10 +22,11 @@
     "state-estimation"
   ],
   "tldr": {
-    "en": "==new:Estimates foot contact from encoders and IMU, with no contact sensor, and feeds it to an InEKF==. ==result:Mean per-leg contact accuracy is 97.82%==.",
-    "ko": "접촉 센서 없이 ==new:엔코더와 IMU로 발의 접촉을 추정해 InEKF에 넣는다==. ==result:다리 평균 접촉 정확도는 97.82%==다."
+    "en": "A small 1D CNN ==new:classifies which feet are in firm contact from joint, IMU and kinematics data alone==, and an invariant Kalman filter uses those contacts for odometry. On three Mini Cheetah test sequences ==result:the false positive rate is 1.45% to 2.82%, against 10.95% to 37.07% for the two baselines==.",
+    "ko": "작은 1D CNN이 ==new:관절, IMU, 기구학 데이터만으로 어느 발이 확실히 접촉했는지 분류하고==, invariant Kalman filter는 이 접촉 정보를 odometry에 사용한다. Mini Cheetah 테스트 시퀀스 세 개에서 ==result:false positive rate는 1.45%에서 2.82%로, 두 baseline의 10.95%에서 37.07%보다 훨씬 낮다==."
   },
-  "hero": "hero.webp",
+  "koSource": "d46653ba73fe0e31d516a6b1d9dc076798941f257c58ebbbc053236585366fe1",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:01:16.999Z",
       "message": null
     }
   }

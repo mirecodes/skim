@@ -16,18 +16,20 @@
   "links": {
     "doi": "10.1126/scirobotics.ade2256"
   },
-  "projects": [],
+  "projects": [
+    "rsl"
+  ],
   "tags": [
     "unstable-ground",
     "robust-locomotion"
   ],
   "tldr": {
-    "en": "A blind quadruped controller is trained with reinforcement learning in ==new:a point-contact granular terrain simulation fast enough for large-scale training==, and it infers the terrain from proprioceptive history. On dry beach sand the real Raibo robot ==result:reaches 3.028 m/s, against 1.652 m/s for privileged learning on rigid terrain==.",
-    "ko": "시각 정보 없이 고유수용성 이력만으로 지형을 추론하는 사족 보행 제어기를 ==new:대규모 학습이 가능할 만큼 빠른 점접촉 입상 지형 시뮬레이션==에서 강화학습으로 학습시킨다. 마른 해변 모래에서 실제 Raibo 로봇은 ==result:3.028 m/s에 도달해 강체 지형에서 privileged learning으로 학습한 기준(1.652 m/s)을 크게 앞선다==."
+    "en": "A quadruped policy is trained by reinforcement learning in ==new:a granular-terrain simulation that treats each foot as a point contact and is fast enough for RL==, with a recurrent encoder that senses the ground through the legs. On dry beach sand the real robot Raibo reaches ==result:3.028 m/s, against 2.009 m/s for the best privileged-learning baseline==.",
+    "ko": "사족보행 로봇의 정책을 ==new:발을 점접촉으로 다루며 강화학습에 쓸 만큼 빠른 입상 지형 시뮬레이션==에서 강화학습으로 학습시킨다. 정책은 다리를 통해 지면을 감지하는 순환 인코더를 쓴다. 실제 로봇 Raibo는 마른 해변 모래에서 ==result:3.028 m/s를 기록해 최고 수준의 privileged-learning 베이스라인의 2.009 m/s를 넘어섰다==."
   },
-  "koSource": "d62d0bd09fae7676b0a4951a7dd797ff0702bc2f4e34084f9f212d67189ad7b9",
+  "koSource": "ad1fbaeffb9dc8f1da39fb33ba06782ed6b85213fe99ec2820c00ede4a7981b7",
   "hero": "F6.webp",
-  "starred": false,
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-23T01:44:54.297Z",
@@ -37,11 +39,11 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "needs-review",
+      "state": "ready",
       "model": "claude-opus-5-6",
       "effort": "medium",
-      "finishedAt": "2026-12-23T01:44:54.297Z",
-      "message": "1 problems to review"
+      "finishedAt": "2026-12-23T02:43:53.601Z",
+      "message": null
     }
   }
 }

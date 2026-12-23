@@ -19,13 +19,14 @@
     "rsl"
   ],
   "tags": [
-    "fall-recovery"
+    "fall-recovery",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:A recovery policy that uses learned terrain imagination to stand up on stairs and slopes==. Tested on several terrains in simulation and on hardware. ==caveat:The abstract gives no quantitative results==.",
-    "ko": "DreamRiser는 넘어진 4족 보행 로봇이 다시 일어서게 하는 단일 강화학습 정책으로 ==new:고유수용 감각만으로 지형을 추론한다==. 시뮬레이션에서 ==result:중간 난이도 계단의 복구 성공률은 약 80 %로 baseline의 약 50 %보다 높다== (값은 그래프에서 읽은 것이다)."
+    "en": "DreamRiser is a single learned policy that stands a fallen quadruped up again, using ==new:a terrain estimate inferred only from proprioception==. In simulation, ==result:success on level-5 stairs is ~81% (Fig. 2) against ~51% (Fig. 2) for a policy without that estimate==.",
+    "ko": "DreamRiser는 넘어진 사족보행 로봇을 다시 일으켜 세우는 단일 학습 정책이며 ==new:고유수용 감각만으로 추정한 지형 정보==를 사용한다. 시뮬레이션에서 ==result:레벨 5 계단의 성공률은 ~81%(Fig. 2)로 이 추정을 쓰지 않는 정책의 ~51%(Fig. 2)보다 높다==."
   },
-  "koSource": "4f74286100f982da1310c6124354e1a261d73315d393390c8aedc1edb34fa62c",
+  "koSource": "8594b9a535b33b352695d2eecac228dfe91ee80dbf9f815043473a4a5ab8bbbc",
   "hero": "F3.webp",
   "starred": false,
   "visibility": "active",
@@ -37,11 +38,11 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "needs-review",
+      "state": "ready",
       "model": "claude-opus-5-6",
       "effort": "medium",
-      "finishedAt": "2026-12-23T00:12:39.742Z",
-      "message": "6 problems to review"
+      "finishedAt": "2026-12-23T02:42:31.772Z",
+      "message": null
     }
   }
 }

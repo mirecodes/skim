@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "2025-arm-energy-efficient-multi-gravity-control",
-  "title": "Energy-Efficient Learning-Based Control of a Legged Robot in Multiple Gravity Environments",
+  "title": "Efficient Learning-Based Control of a Legged Robot in Lunar Gravity",
   "authors": [
     "Philip Arm",
     "Oliver Fischer",
@@ -22,10 +22,11 @@
     "planetary-space"
   ],
   "tldr": {
-    "en": "==new:Scales reward weights with gravity and penalizes power loss directly==. On hardware, walking power is ==result:23% lower in Earth gravity and 36% lower in simulated lunar gravity== than the baseline.",
-    "ko": "==new:보상 가중치를 중력에 비례해 조절하고 전력 손실에 직접 벌점==을 준다. 실물의 보행 전력이 ==result:기준보다 지구 중력에서 23%, 달 중력 시험에서 36% 줄었다==."
+    "en": "Legged-robot policies are trained with a drivetrain power penalty whose ==new:weights are rescaled by gravity from a first-order torque argument==. On a 15.65 kg quadruped, ==result:added walking power is 23.4 W vs. 30.4 W for the baseline on Earth, and 12.2 W vs. 19.2 W in a lunar offload rig==.",
+    "ko": "다리 로봇 정책을 구동계 전력 페널티로 학습시키며 ==new:가중치를 1차 토크 논증에 따라 중력으로 재조정한다==. 15.65 kg 사족보행 로봇에서 ==result:추가 보행 전력은 지구에서 baseline 30.4 W에 비해 23.4 W이고 달 중력 offload 장치에서는 19.2 W에 비해 12.2 W이다==."
   },
-  "hero": "hero.webp",
+  "koSource": "f7c05d81eb40d04e84d739cc8041d41f053cf089eca5f3ba1c0fffb73eedbcc9",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:21:29.320Z",
       "message": null
     }
   }

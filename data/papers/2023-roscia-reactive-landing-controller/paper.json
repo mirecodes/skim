@@ -12,19 +12,23 @@
   "venue": "arXiv",
   "date": "2023-05",
   "links": {
-    "arxiv": "2305.07748"
+    "arxiv": "2305.07748",
+    "code": "https://github.com/iit-DLSLab/reactive_landing_controller/",
+    "video": "https://youtu.be/wiuedeHfSEY"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
-    "fall-recovery"
+    "fall-recovery",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Recomputes the best landing point at every control cycle during the fall==. It ==result:handles higher horizontal speeds than fixed feet, up to 3.0 m/s==. ==caveat:Simulation figures==.",
-    "ko": "==new:떨어지는 동안 최적 착지점을 제어 주기마다 다시 계산==한다. ==result:발을 고정하는 방식보다 빠른 수평 속도(최대 3.0m/s)를 견뎠다==. ==caveat:시뮬레이션 수치==다."
+    "en": "While a quadruped falls, the controller ==new:keeps moving the feet to where a spring-pendulum model says the body will come to rest==, using only proprioception. In simulation it ==result:lands with horizontal velocities up to 3.0 m/s, beyond a fixed-feet controller in every direction==.",
+    "ko": "4족 로봇이 낙하하는 동안 컨트롤러는 고유수용 감각만으로 ==new:스프링-진자 모델이 예측한 몸체 정지 지점으로 발을 계속 옮긴다==. 시뮬레이션에서는 ==result:최대 3.0 m/s의 수평 속도로 착지하며 모든 방향에서 발을 고정한 컨트롤러보다 우수하다==."
   },
-  "hero": "hero.webp",
+  "koSource": "a4b43936ae36c5d5b8ad9f31a8bbd1c5503e5defb988e6011042415dd133b1cb",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -35,10 +39,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:11:18.003Z",
       "message": null
     }
   }

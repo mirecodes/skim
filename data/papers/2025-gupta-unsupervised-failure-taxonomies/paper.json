@@ -20,10 +20,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:A VLM explains each failure and an LLM groups the explanations into a taxonomy==, without labels. On RoboFail, ==result:similarity to the expert taxonomy (SAS) is 0.958==.",
-    "ko": "==new:VLM이 쓴 실패 이유를 LLM이 묶어 분류체계를 자동으로 만든다==. RoboFail에서 ==result:전문가 분류와의 유사도(SAS)가 0.958==이다."
+    "en": "A vision-language model explains each recorded robot failure in text, and a language model ==new:groups the explanations into named failure modes without labels==. Using these modes to choose new training data ==result:cuts a navigation policy's failure rate from 46% to 18%, against 34% with uniform collection==.",
+    "ko": "비전-언어 모델이 기록된 로봇 실패마다 원인을 글로 설명하고, 언어 모델이 이 설명들을 ==new:레이블 없이 이름 붙은 실패 모드로 묶는다==. 이 모드로 새 학습 데이터를 고르면 ==result:내비게이션 정책의 실패율이 46%에서 18%로 줄어든다. 균일하게 수집했을 때는 34%이다==."
   },
-  "hero": "hero.webp",
+  "koSource": "1571760838cd2ef3827fb6fc2769ba6452a5786dcee38382e0ff9129eb6fc0d6",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:23:26.804Z",
       "message": null
     }
   }

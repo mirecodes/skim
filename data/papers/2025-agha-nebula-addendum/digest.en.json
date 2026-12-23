@@ -1,0 +1,1926 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "NeBula 2.0 extends Team CoSTAR's underground multi-robot autonomy with ==new:lighter LiDAR odometry, prioritized multi-robot SLAM, slip prediction and communication-aware planning==. Its SLAM keeps ==result:trajectory error at or below 1.31 m for all 13 robot runs, against up to 5.49 m for LAMP 1.0==, but the team placed 5th in the SubT final after deployment failures.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "Search in mines, caves and urban underground spaces needs many robots over kilometers of unknown terrain. Odometry drifts, onboard memory and computing are limited, terrain makes robots slip and fall, and radio links break.",
+    "proposal": "The paper upgrades each module of the original NeBula system. ==new:Memory-bounded LiDAR odometry, ranked loop closures, two-level belief-space exploration and communication-aware autonomy== target larger areas and larger teams. New drones and a Spot that carries a drone are also described.",
+    "validation": "Modules are tested on field datasets and in simulation, and the full system in the DARPA SubT Challenge. ==result:The team ranked 2nd in Tunnel, 1st in Urban and 5th in the final prize run==. ==caveat:Only one of the three final-event runs was a nominal deployment==."
+  },
+  "contributions": [
+    "LOCUS 2.0, a LiDAR odometry that ==new:fixes the number of points per scan and keeps only a robot-centered map==, plus AMCCKF, an adaptive filter that fuses odometry sources.",
+    "LAMP 2.0, a centralized multi-robot SLAM that ==new:ranks loop closure candidates before computing them== and rejects outliers with Graduated Non-Convexity.",
+    "A slip predictor for Spot that ==new:uses only proprioceptive history to trigger a safer gait before a slip==.",
+    "PLGRIM global planning with ==new:a risk-aware choice between local coverage and moving to a distant frontier==.",
+    "System-level additions: the EaRLaP object pipeline, ACHORD networking, the Copilot assistant, two drones and a legged-aerial carrier."
+  ],
+  "terms": [
+    {
+      "term": "SubT Challenge",
+      "definition": "DARPA competition in which robot teams search tunnels, urban underground sites and caves. Teams score by reporting the class and position of artifacts, such as a backpack or a cell phone."
+    },
+    {
+      "term": "HeRO",
+      "definition": "NeBula's odometry architecture. Several different odometry algorithms run in parallel, are health-checked, reset when they fail and fused into one estimate."
+    },
+    {
+      "term": "GICP",
+      "definition": "Generalized Iterative Closest Point, the point cloud alignment used in both LOCUS and LAMP."
+    },
+    {
+      "term": "AMCCKF",
+      "definition": "Adaptive Maximum Correntropy Criterion Kalman Filter. It adapts the noise covariances online and tolerates non-Gaussian noise. Variants: VB (variational) and R (residual-based)."
+    },
+    {
+      "term": "ATE / APE",
+      "definition": "Absolute trajectory or position error, in meters. Lower is better."
+    },
+    {
+      "term": "Keyed scan",
+      "definition": "The point cloud attached to a pose graph node. LAMP aligns pairs of keyed scans to compute loop closures."
+    },
+    {
+      "term": "GNC and ICM",
+      "definition": "Two ways to reject false loop closures. Graduated Non-Convexity decides during optimization; Incremental Consistency Maximization checks consistency beforehand."
+    },
+    {
+      "term": "STEP",
+      "definition": "Stochastic Traversability Evaluation and Planning, NeBula's risk map and local motion planner."
+    },
+    {
+      "term": "CVaR",
+      "definition": "Conditional Value-at-Risk, the single risk value that STEP plans on. A desired risk level sets how cautious the robot is."
+    },
+    {
+      "term": "IRM",
+      "definition": "Information RoadMap, a graph that stores beliefs about occupancy, coverage, risk and communication. It exists in a dense local and a sparse global version."
+    },
+    {
+      "term": "FIG-OP",
+      "definition": "Frontloaded Information Gain Orienteering Problem. The global planner's path problem, which favors gaining information early."
+    },
+    {
+      "term": "Comms checkpoint",
+      "definition": "An IRM node labeled with the signal-to-noise ratio of the best multi-hop route back to the base station."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "overview",
+      "page": 6,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.092,
+        "x1": 0.885,
+        "y1": 0.563
+      },
+      "what": "The functional blocks of NeBula on each robot and on the base station.",
+      "howToRead": "The upper large box is one robot, the lower one is the base station, and the left column is the mesh network. Text colors mark the block type: green perception, orange planning, purple world belief, blue communication, red belief prediction.",
+      "finding": "Robots and base station share the same belief types (roadmap, geometric map, semantic map, pose), synchronized when a link exists.",
+      "originalCaption": "Figure 3: NeBula functional block diagram. [Agha et al., 2021]",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 9,
+      "crop": {
+        "x0": 0.19,
+        "y0": 0.384,
+        "x1": 0.805,
+        "y1": 0.642
+      },
+      "what": "The processing chain of the LOCUS 2.0 LiDAR odometry.",
+      "howToRead": "Sensors enter on the left. The upper box prepares one merged point cloud; the lower blue box aligns it with the previous scan and then with the submap. Blue arrows on the right are the outputs.",
+      "finding": "The adaptive voxel grid filter and the normal computation sit before matching, so ==new:each registration gets a bounded number of points with normals already computed==.",
+      "originalCaption": "Figure 5: LOCUS 2.0 architecture",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "mechanism",
+      "page": 15,
+      "crop": {
+        "x0": 0.2,
+        "y0": 0.087,
+        "x1": 0.802,
+        "y1": 0.309
+      },
+      "what": "The three parts of the LAMP 2.0 multi-robot SLAM.",
+      "howToRead": "Robots on the left send pose graphs and keyed scans. The red box finds loop closures in three steps, the blue box rejects outliers and optimizes the joint graph.",
+      "finding": "Prioritization sits between generating and computing loop closures, so ==new:the expensive alignment is spent on the most useful candidates==.",
+      "originalCaption": "Figure 10: Architecture of LAMP 2.0, our multi-robot localization and mapping system, which consists of a single-robot front-end interface to produce pose graph and keyed scans input (adaptable to different odometry sources and lidar configurations) on each robot, a multi-robot front-end for loop closure detection and computation, and a multi-robot back-end for outlier-resilient pose graph optimization and map generation. [Chang et al., 2022].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 18,
+      "crop": {
+        "x0": 0.11,
+        "y0": 0.402,
+        "x1": 0.888,
+        "y1": 0.536
+      },
+      "what": "Trajectory error with different outlier rejection methods on four datasets.",
+      "howToRead": "One panel per dataset, error in meters on the vertical axis with different scales. Compare GNC (teal) with ICM (purple), odometry only (green) and no rejection (red).",
+      "finding": "GNC is lowest or close to lowest in every panel. ==caveat:In the limestone mine, no rejection has a lower median error than ICM==.",
+      "originalCaption": "Figure 13: Comparison of trajectory ATE (across the multi-robot trajectory) for ICM and GNC compared to the cases with no loop closure or no outlier rejection across four different environments.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F20",
+      "role": "mechanism",
+      "page": 24,
+      "crop": {
+        "x0": 0.13,
+        "y0": 0.128,
+        "x1": 0.87,
+        "y1": 0.326
+      },
+      "what": "The STEP traversability and local motion planning architecture.",
+      "howToRead": "Follow sensor input and odometry on the left into risk map processing, then the geometric planner, the MPC planner and the tracking controller. Slip detection and recovery are on the far right.",
+      "finding": "The risk map feeds both planners, while recovery behaviors and slip detection act on the gait and the controller directly.",
+      "originalCaption": "Figure 20: Traversability and Motion Planning Architecture Overview.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F21",
+      "role": "mechanism",
+      "page": 25,
+      "crop": {
+        "x0": 0.3,
+        "y0": 0.502,
+        "x1": 0.692,
+        "y1": 0.704
+      },
+      "what": "The slip-aware loop for a legged robot.",
+      "howToRead": "Start at the photo of the robot. Proprioception goes right into the slip model, the diamond compares the slip probability with the threshold, and the lower path activates the safe mode. The upper path updates the cost map.",
+      "finding": "==new:A predicted slip changes the gait for 60 s==, and it can also raise the cost of that place on the map.",
+      "originalCaption": "Figure 21: Overview of the slip-aware traversability architecture for legged robots.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F23",
+      "role": "mechanism",
+      "page": 28,
+      "crop": {
+        "x0": 0.225,
+        "y0": 0.09,
+        "x1": 0.775,
+        "y1": 0.288
+      },
+      "what": "One planning cycle of the PLGRIM exploration planner.",
+      "howToRead": "Dashed lines separate three time steps. In the middle step, red is the belief at two levels, green is planning at two levels plus the meta-level decision, and blue passes the previous policy on.",
+      "finding": "Global and local planners run on separate roadmaps, and one decision block selects which plan the robot follows.",
+      "originalCaption": "Figure 23: Illustration of PLGRIM framework for large-scale exploration in unknown environments. Over the receding-horizon planning episodes, PLGRIM (i) maintains hierarchical beliefs about the traversal risks and coverage states, and (ii) performs hierarchical value learning to construct an exploration policy.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F28",
+      "role": "result",
+      "page": 32,
+      "crop": {
+        "x0": 0.12,
+        "y0": 0.291,
+        "x1": 0.888,
+        "y1": 0.478
+      },
+      "what": "Simulated exploration speed of the global planner and of the meta-level decision.",
+      "howToRead": "(a) is time to 95% coverage, lower is better. (b) is covered area over time for the same four planners. (c) compares planning with (blue) and without (red) the meta-level decision in three environments.",
+      "finding": "FIG-OP has the lowest median time, and ==result:the meta-level decision covers more area than planning without it, most clearly in the maze==.",
+      "originalCaption": "Figure 28: (a) and (b): Exploration by FIG-OP and baseline global planning methods (no local planner) in a simulated subway. The exploration metrics for each method consist of five runs, with curve (b) displaying the average. Results showing the exploration performance with and without the meta-level decision making algorithm in the simulated subway, maze, and cave environments (c). The covered area is the average of two runs and the bounds denote maximum and minimum values between the runs. Note that (a,b) are isolated comparisons for GCP whereas (c) is focused on the Meta-level decision making problem discussed above.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "What has to change to explore larger underground spaces with more robots?",
+      "kind": "intro",
+      "lead": "The paper is an addendum to the 2021 NeBula paper and describes the changes that make up NeBula 2.0. Nearly every module is revised for larger environments and larger robot teams.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The setting is the DARPA Subterranean Challenge. A team of robots enters an unknown mine, cave or urban underground site and must give fast situational awareness under a time limit. The authors also have planetary caves and rescue missions in mind.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Robots with different abilities take different roles:\n\n- explore the frontier of the map\n- extend a wireless mesh network\n- work fully autonomously beyond radio range\n- return to the network to deliver what they found",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 4
+            },
+            {
+              "section": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the system. Each robot runs perception, planning and communication around a probabilistic belief about the world. The base station merges data and distributes tasks while a link exists. Without a link, the robots continue alone.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "State Estimation",
+      "heading": "Can odometry stay reliable with less computation and memory?",
+      "kind": "method",
+      "lead": "NeBula 2.0 fuses several odometry sources and makes its LiDAR odometry much lighter. Computation drops by 18.57% and map memory by up to 87.76%, at the cost of a small loss in accuracy.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "State estimation is split in two. Odometry gives a smooth, locally consistent pose for control but drifts. The global positioning of Section 3 corrects that drift at a lower rate.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 6
+            },
+            {
+              "section": "2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The HeRO architecture runs LiDAR-, visual-, thermal-, radar-, contact- and wheel-inertial odometry in parallel. It checks the health of sensors and algorithms and resets those that fail. ==new:The sources are now fused by an adaptive filter; the first NeBula switched between them==.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "LOCUS 2.0"
+        },
+        {
+          "type": "text",
+          "md": "The input is one or more LiDAR streams, with an initial motion guess from another sensor if available. As shown in Fig. 5, the scans are corrected for motion, merged and filtered. They are then aligned by GICP with the previous scan and with a submap. The output is a 6-DOF pose and a map.",
+          "sources": [
+            {
+              "section": "2.1",
+              "figure": "5",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Four changes separate it from LOCUS 1.0:\n\n- An adaptive voxel filter holds the number of points near a fixed value, whatever the environment or number of LiDARs.\n- Surface normals are computed once per scan.\n- GICP approximates point covariances from these normals, so they are not recomputed at every registration.\n- ==new:Only a robot-centered part of the map stays in memory==, stored as a multi-threaded octree or an ikd-Tree.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 9
+            },
+            {
+              "section": "2.1",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "Adaptive sensor fusion"
+        },
+        {
+          "type": "text",
+          "md": "Most fusion methods use fixed, hand-tuned noise covariances. The AMCCKF is a loosely coupled filter that ==new:adapts the covariances online and stays robust when the noise is not Gaussian==, for example when it contains jumps. There is a variational (VB) and a residual-based (R) version, chosen by accuracy need and computing budget. The derivation is left to a cited paper.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.3",
+          "text": "Experimental analysis"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Data",
+              "definition": "The NeBula odometry dataset, recorded with Husky and Spot robots in caves, tunnels and abandoned factories."
+            },
+            {
+              "name": "GICP test",
+              "definition": "GICP from normals against standard GICP, 5 runs per dataset, reported as average percentage change."
+            },
+            {
+              "name": "Map test",
+              "definition": "Sliding-window maps (ikd-Tree, and multi-threaded octree \"mto\" with 0.1, 0.01 and 0.001 m leaves; 50 m map size) against the full static octree with 0.001 m leaves used in LOCUS 1.0."
+            },
+            {
+              "name": "Fusion test",
+              "definition": "One Husky run. Three T265 visual-inertial cameras and an IMU are fused by MCCKF, VB-AMCCKF or R-AMCCKF. LOCUS 2.0 serves as ground truth."
+            }
+          ],
+          "source": {
+            "section": "2.3",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:GICP from normals cuts the computation burden by 18.57% and raises the odometry rate by 11.10% against standard GICP==. ==caveat:Mean and maximum position error rise slightly==, because normals come from sparse scans and are not refined later.",
+          "sources": [
+            {
+              "section": "2.3",
+              "figure": "6",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Adaptive voxelization with 3000 points keeps the LiDAR callback time at a similar level with two LiDARs in an urban site and three in a tunnel. The fixed 0.25 m leaf of LOCUS 1.0 often exceeds the 0.1 s real-time limit in the tunnel. Rare spikes above 0.1 s remain with the adaptive filter too.",
+          "sources": [
+            {
+              "section": "2.3",
+              "figure": "7",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Sliding-window maps relative to the full octree with 0.001 m leaves",
+          "columns": [
+            "Metric",
+            "ikd-Tree",
+            "mto 0.001",
+            "mto 0.01",
+            "mto 0.1"
+          ],
+          "rows": [
+            [
+              "Max APE",
+              "+15.89%",
+              "+7.74%",
+              "+13.29%",
+              "+15.41%"
+            ],
+            [
+              "Mean APE",
+              "+3.86%",
+              "−1.31%",
+              "+2.84%",
+              "+6.04%"
+            ],
+            [
+              "Memory",
+              "−68.09%",
+              "−38.88%",
+              "−62.15%",
+              "−87.76%"
+            ],
+            [
+              "CPU",
+              "9.36%",
+              "50.42%",
+              "44.36%",
+              "19.61%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Every sliding-window map uses less memory than the full octree, by 38.88% to 87.76%==. ==caveat:Maximum error rises by 7.74% to 15.89%, and the listed CPU changes are all positive==. The ikd-Tree combines a large memory saving with the smallest CPU change.",
+          "sources": [
+            {
+              "table": "1",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In the fusion test, both AMCCKF versions end close to the LOCUS trajectory, while the non-adaptive MCCKF stays further off. The filter weights cameras per axis: the left one for x, front and right for y, front for z. ==caveat:This is a single run shown as a plot, without error values==.",
+          "sources": [
+            {
+              "section": "2.3",
+              "figure": "9",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Large-Scale Positioning and 3D Mapping",
+      "heading": "How does one map stay consistent across many robots?",
+      "kind": "method",
+      "lead": "LAMP 2.0 collects the pose graphs of all robots at the base station, ranks possible loop closures and optimizes one joint graph. Trajectory errors stay at or below 1.31 m on paths of up to 2.2 km.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "LAMP 2.0 is a centralized SLAM system designed for over 8 robots exploring many kilometers. Its three parts are shown in Fig. 10.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 13
+            },
+            {
+              "section": "3.1",
+              "figure": "10",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        },
+        {
+          "type": "subheading",
+          "number": "3.1.1",
+          "text": "Input: a sparse pose graph per robot"
+        },
+        {
+          "type": "text",
+          "md": "Any odometry can feed the front-end. To keep the graph sparse, a robot adds a node only after exceeding a translation threshold (2 m) and a rotation threshold (30 degrees), and attaches the point cloud of that moment as a keyed scan. Updates are queued while the robot is out of radio range and sent as a batch later.",
+          "sources": [
+            {
+              "section": "3.1.1",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1.2",
+          "text": "Processing: generate, rank, compute"
+        },
+        {
+          "type": "text",
+          "md": "Candidates come from two sources. Nodes that lie within an adaptive distance of the newest node are paired. Nodes recorded near the same dropped radio, judged by signal strength, are paired as well.",
+          "sources": [
+            {
+              "section": "3.1.2",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "d=\\alpha\\,|n_{current}-n_{candidate}|\\ \\text{(single robot)},\\qquad d=\\alpha\\,n_{current}\\ \\text{(multi-robot)}",
+          "symbols": [
+            {
+              "symbol": "d",
+              "meaning": "search distance for loop closure candidates"
+            },
+            {
+              "symbol": "n_{current},\\,n_{candidate}",
+              "meaning": "indices of the current and the candidate node"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "constant, 0.2 m"
+            }
+          ],
+          "purpose": "Widens the search as the robot travels, because drift grows with distance."
+        },
+        {
+          "type": "text",
+          "md": "There are too many candidates to align within a mission. ==new:Three independent modules rank them, and a round-robin queue feeds the solver==:\n\n- Graph Information uses a graph neural network to choose closures that should reduce error most.\n- Observability prefers point clouds with many geometric features.\n- RSSI prefers pairs close to a known radio.",
+          "sources": [
+            {
+              "section": "3.1.2",
+              "page": 16
+            },
+            {
+              "section": "3.1.2",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Each chosen pair is aligned roughly with SAC-IA or TEASER++ and refined with GICP. Pairs with a mean error above 32 m after SAC-IA or 0.9 m after GICP are discarded. A thread pool computes pairs in parallel.",
+          "sources": [
+            {
+              "section": "3.1.2",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1.3",
+          "text": "Output: one optimized graph and map"
+        },
+        {
+          "type": "text",
+          "md": "A single false loop closure can corrupt the poses of all robots. ICM therefore checks closures for mutual consistency, and ==new:GNC with Levenberg-Marquardt rejects remaining outliers during optimization==. The keyed scans are then placed along the optimized trajectory to form the map.",
+          "sources": [
+            {
+              "section": "3.1.3",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Representative experiments"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Datasets",
+              "definition": "Tunnel, Urban, Final (SubT final course) and KU (Kentucky Underground limestone mine). Recorded data are played back in real time to the base station."
+            },
+            {
+              "name": "LAMP 2.0",
+              "definition": "Full multi-robot system with closures within and between robots."
+            },
+            {
+              "name": "Single Robot",
+              "definition": "The Single Robot column of Table 2. The text does not define its setup further."
+            },
+            {
+              "name": "LAMP 1.0",
+              "definition": "The previous version of the system."
+            },
+            {
+              "name": "Rejection variants",
+              "definition": "GNC, ICM, no loop closure (Odom) and no rejection (No Rej)."
+            },
+            {
+              "name": "Metric",
+              "definition": "ATE in meters. How the trajectory ground truth was obtained is not reported here."
+            }
+          ],
+          "source": {
+            "section": "3.2",
+            "page": 18
+          }
+        },
+        {
+          "type": "text",
+          "md": "On the Tunnel dataset, ==result:ranking finds more loop closures in less than one-quarter of the time needed without ranking==. At the one-hour mission end the error is ~0.7 m with ranking and ~1.0 m without (Fig. 12).",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "12",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 13 compares the rejection methods. ==result:GNC is more robust than ICM on the longer Tunnel and Limestone Mine datasets==. ICM let outliers through in the first and was too strict in the second.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "13",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        },
+        {
+          "type": "results",
+          "title": "Trajectory error (ATE) per robot",
+          "columns": [
+            "Dataset",
+            "Robot",
+            "Traversed [m]",
+            "LAMP 2.0 [m]",
+            "Single Robot [m]",
+            "LAMP 1.0 [m]"
+          ],
+          "rows": [
+            [
+              "Tunnel",
+              "husky3",
+              "1194",
+              "0.65",
+              "0.83",
+              "1.07"
+            ],
+            [
+              "Tunnel",
+              "husky4",
+              "1362",
+              "0.72",
+              "0.63",
+              "1.44"
+            ],
+            [
+              "Urban",
+              "husky1",
+              "612",
+              "0.79",
+              "0.87",
+              "0.95"
+            ],
+            [
+              "Urban",
+              "husky4",
+              "416",
+              "0.76",
+              "0.79",
+              "0.78"
+            ],
+            [
+              "Urban",
+              "spot1",
+              "502",
+              "1.31",
+              "1.46",
+              "0.99"
+            ],
+            [
+              "KU",
+              "husky1",
+              "2204",
+              "1.01",
+              "0.9",
+              "5.34"
+            ],
+            [
+              "KU",
+              "husky2",
+              "1526",
+              "0.71",
+              "0.75",
+              "2.85"
+            ],
+            [
+              "KU",
+              "husky3",
+              "1678",
+              "1.31",
+              "1.33",
+              "2.11"
+            ],
+            [
+              "KU",
+              "husky4",
+              "896",
+              "0.69",
+              "0.86",
+              "5.49"
+            ],
+            [
+              "Final",
+              "husky3",
+              "72",
+              "0.16",
+              "0.16",
+              "0.56"
+            ],
+            [
+              "Final",
+              "spot1",
+              "430",
+              "0.2",
+              "0.37",
+              "0.37"
+            ],
+            [
+              "Final",
+              "spot3",
+              "484",
+              "0.21",
+              "0.38",
+              "0.55"
+            ],
+            [
+              "Final",
+              "spot4",
+              "238",
+              "0.15",
+              "0.23",
+              "0.62"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 8,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "2",
+            "page": 19
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:LAMP 2.0 has a lower error than LAMP 1.0 for 12 of 13 robots==, with the largest gains in the limestone mine. ==caveat:Against the single-robot result the gain is small, and two robots do worse==. Final maps stay below 4 m error in all four environments.",
+          "sources": [
+            {
+              "table": "2",
+              "page": 19
+            },
+            {
+              "section": "3.2",
+              "figure": "15",
+              "page": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Semantic Understanding and Artifact Detection",
+      "heading": "How can one operator check the detections of a whole team?",
+      "kind": "method",
+      "lead": "EaRLaP accepts many detections on the robot and removes false ones step by step until a human decides. In two final-event runs the authors attribute nearly all missed objects to no robot being near them.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The name means Early Recall, Late Precision. The input is several camera streams per robot; the output is a short, ranked list of object reports. ==new:Seven steps are spread over robot, base station and human==.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 20
+            },
+            {
+              "section": "4.1",
+              "figure": "16",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On the robot:\n\n- A pruned YOLOv5m6 network processes the least blurry images.\n- Simple color and size rules remove obvious errors.\n- Repeated detections are merged into one object. Its position comes from bearing estimates, with the range refined by LiDAR points inside the bounding box.\n- Only objects seen several times are sent, with confident and well-localized ones first.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 20
+            },
+            {
+              "section": "4.1",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "At the base station, nearby reports of the same class are merged. They are then sorted by \"scorability\", which combines detector confidence, color and size likelihood, and how often the object was seen. The operator accepts, edits, rejects or postpones each report.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The breakdown of Preliminary Run 2 and the final run shows ==result:no object lost to map drift, camera view or missed detection==. One backpack was detected but rejected by the operator, and one report came after time ran out. ==caveat:Most unscored objects were never near a robot==: ~18 in Preliminary Run 2 and ~25 in the final (Fig. 17).",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "17",
+              "page": 21
+            },
+            {
+              "section": "4.1",
+              "page": 22
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Radio and sound"
+        },
+        {
+          "type": "text",
+          "md": "Bluetooth and WiFi signals above a threshold are stored with the robot position and shown on the 3D map. Audio is turned into a spectrogram and checked for the rhythm of a human voice. No accuracy is reported for either.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Risk-Aware Traversability and Motion Planning",
+      "heading": "How does a robot avoid falling on terrain it cannot fully see?",
+      "kind": "method",
+      "lead": "STEP turns uncertain terrain data into one risk value and plans paths that keep it low. The new part predicts slips from body signals and switches Spot to a safer gait, but no detection rates are given here.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "Risk map and planners"
+        },
+        {
+          "type": "text",
+          "md": "Localization error, sparse sensing and occlusion make terrain maps uncertain. STEP takes the point cloud and odometry, estimates risk together with its confidence, and passes a risk map to two planners, as shown in Fig. 20.",
+          "sources": [
+            {
+              "section": "5.1",
+              "figure": "20",
+              "page": 23
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F20"
+        },
+        {
+          "type": "text",
+          "md": "Collision, tip-over, traction loss and negative obstacles are fused into one CVaR value. A single risk level then sets how cautious the robot is. Stairs, mud and water can be added from semantic detection.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 24
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A geometric planner searches long paths by positional risk. An MPC planner finds a feasible short trajectory under limits on obstacles, dynamics, orientation and control effort. The diagram gives rates of at least 10 Hz, 20 Hz and 100 Hz for path planner, MPC and tracking controller. For Spot the output includes the gait.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 24
+            },
+            {
+              "figure": "20",
+              "page": 24
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "If the robot is stuck, recovery behaviors clear the local map, allow more risk, or drive open-loop toward the largest known free space. Gaussian processes adapt vehicle parameters and dynamics models from past performance.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 24
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.3.1",
+          "text": "Proprioceptive slip prediction"
+        },
+        {
+          "type": "text",
+          "md": "The input is a history of joint encoder and force-torque signals. The output is the probability of a slip a few steps ahead. As shown in Fig. 21, ==new:a probability above 0.5 activates a cautious gait such as crawl or tip-toe for 60 s==. The robot returns to normal if no further slip is detected in that time. The prediction can also raise the cost of the slippery place on the map.",
+          "sources": [
+            {
+              "section": "5.3.1",
+              "figure": "21",
+              "page": 25
+            },
+            {
+              "section": "5.3.1",
+              "page": 26
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F21"
+        },
+        {
+          "type": "text",
+          "md": "Slips are rare and labeling is slow, so ==new:the training is semi-supervised==:\n\n1. An isolation forest marks anomalies, each with a one-second window around it.\n2. A person replays only these windows and labels real slips.\n3. Borderline SVM oversampling creates extra slip samples until both classes are equal in size.\n4. Unimportant time points within a 60-sample history are removed. Recent samples matter most for most signals.\n5. An ensemble of decision trees is trained with the Gini criterion.",
+          "sources": [
+            {
+              "section": "5.3.1",
+              "figure": "22",
+              "page": 25
+            },
+            {
+              "section": "5.3.1",
+              "page": 26
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors state that the model predicted slips in real time on Spot and that the gait switched accordingly. ==caveat:Precision, recall, lead time and falls avoided are not reported here==; a cited paper (Dey et al., 2022) is given for details.",
+          "sources": [
+            {
+              "section": "5.3.1",
+              "page": 26
+            },
+            {
+              "section": "5.3.1",
+              "page": 25
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Uncertainty-aware Global Planning",
+      "heading": "When should a robot stop exploring locally and move on?",
+      "kind": "method",
+      "lead": "PLGRIM plans exploration on a local and a global roadmap and picks the plan with the best expected reward after accounting for the chance of failure. In simulation it covers area faster than the compared planners, with few runs per case.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "6.1",
+          "text": "Exploration as a POMDP"
+        },
+        {
+          "type": "text",
+          "md": "The state joins the robot pose with the occupancy and coverage of the world, both uncertain. The planner looks for the policy with the highest expected discounted reward over a finite horizon, executes only the first part, and plans again.",
+          "sources": [
+            {
+              "section": "6.1",
+              "equation": "1",
+              "page": 27
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R(s,a)=f_n\\big(I(W_{cov},z),\\,C(W_{occ},q,a)\\big),\\qquad I(W_{cov},z)=H(W_{cov})-H(W_{cov}\\mid z)",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "R(s,a)",
+              "meaning": "reward for action a in state s"
+            },
+            {
+              "symbol": "f_n",
+              "meaning": "function that combines gain and cost; its form is not reported"
+            },
+            {
+              "symbol": "I",
+              "meaning": "information gain, the drop in coverage entropy"
+            },
+            {
+              "symbol": "C",
+              "meaning": "action cost from actuation effort and risk"
+            },
+            {
+              "symbol": "W_{cov},\\,W_{occ}",
+              "meaning": "coverage and occupancy state of the world"
+            },
+            {
+              "symbol": "q",
+              "meaning": "robot state"
+            },
+            {
+              "symbol": "z",
+              "meaning": "observation"
+            },
+            {
+              "symbol": "H",
+              "meaning": "entropy"
+            }
+          ],
+          "purpose": "Rewards seeing new area and penalizes effort and collision risk."
+        },
+        {
+          "type": "subheading",
+          "number": "6.2",
+          "text": "Two levels of belief and planning"
+        },
+        {
+          "type": "text",
+          "md": "The cost of solving a POMDP grows exponentially with the horizon. Fig. 23 shows the answer: ==new:a dense local roadmap and a sparse global one, each with its own planner==. The global map marks unexplored regions with frontier nodes and can span several kilometers.",
+          "sources": [
+            {
+              "section": "6.1",
+              "page": 27
+            },
+            {
+              "section": "6.2",
+              "figure": "23",
+              "page": 28
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F23"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\pi_{t:t+T}(b)&\\approx\\operatorname*{argmax}_{\\pi^{\\ell}\\in\\Pi^{\\ell}_{t:t+T}}\\mathbb{E}\\sum_{t'=t}^{t+T}\\gamma^{t'-t}\\,r^{\\ell}\\big(b^{\\ell}_{t'},\\pi^{\\ell}(b^{\\ell}_{t'};\\pi^{g}_{t:t+T}(b^{g}_{t}))\\big)\\\\ \\pi^{g}_{t:t+T}(b^{g})&=\\operatorname*{argmax}_{\\pi^{g}\\in\\Pi^{g}_{t:t+T}}\\mathbb{E}\\sum_{t'=t}^{t+T}\\gamma^{t'-t}\\,r^{g}\\big(b^{g}_{t'},\\pi^{g}(b^{g}_{t'})\\big)\\end{aligned}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\pi^{\\ell},\\,\\pi^{g}",
+              "meaning": "local and global policy"
+            },
+            {
+              "symbol": "\\Pi^{\\ell},\\,\\Pi^{g}",
+              "meaning": "sets of candidate local and global policies"
+            },
+            {
+              "symbol": "b^{\\ell},\\,b^{g}",
+              "meaning": "local and global belief, over the robot state and the local or global world"
+            },
+            {
+              "symbol": "r^{\\ell},\\,r^{g}",
+              "meaning": "approximate belief rewards at each level"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor in (0, 1]"
+            },
+            {
+              "symbol": "T",
+              "meaning": "planning horizon"
+            },
+            {
+              "symbol": "t,\\,t'",
+              "meaning": "current time and time within the horizon"
+            }
+          ],
+          "purpose": "Splits the large problem in two. The global policy is solved first and guides the local one."
+        },
+        {
+          "type": "text",
+          "md": "The global planner solves FIG-OP, an orienteering problem that favors early information gain, with Guided Local Search. It mixes rough path costs from the sparse graph with accurate costs from the metric map. The local planner uses the POMHDP search and weighs coverage, terrain risk and mobility limits. Its coverage range adapts to how open the space is.",
+          "sources": [
+            {
+              "section": "6.2",
+              "figure": "25",
+              "page": 30
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The meta-level step decides between both plans. ==new:It weighs the coverage reward by the probability that the plan can be executed==, where rule-based switching was the alternative.",
+          "sources": [
+            {
+              "section": "6.2",
+              "page": 30
+            },
+            {
+              "section": "6.2",
+              "equation": "5",
+              "page": 31
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\max_{\\pi^{a_t}\\in\\{\\pi^{g}_{t:t+T},\\,\\pi^{\\ell}_{t:t+T}\\}}\\hat{P}(\\pi^{a_t})\\,U(b_t;\\pi^{a_t})",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\pi^{a_t}",
+              "meaning": "policy chosen at time t, global or local"
+            },
+            {
+              "symbol": "\\hat{P}",
+              "meaning": "estimated probability of executing the policy successfully, from risk and kinodynamic limits"
+            },
+            {
+              "symbol": "U",
+              "meaning": "coverage reward of the policy"
+            },
+            {
+              "symbol": "b_t",
+              "meaning": "belief at time t"
+            }
+          ],
+          "purpose": "Chooses between exploring here and relocating to a distant frontier."
+        },
+        {
+          "type": "subheading",
+          "number": "6.3",
+          "text": "Experimental evaluation"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Global planner test",
+              "definition": "FIG-OP against OP, NBV and Greedy in a simulated subway, without a local planner. Five runs per method."
+            },
+            {
+              "name": "Meta-level test",
+              "definition": "Full planner with and without the meta-level decision in a simulated subway, maze and cave. Average of two runs."
+            },
+            {
+              "name": "NBV",
+              "definition": "Next-best-view planning, limited to shortest paths to viewpoints sampled around the robot."
+            },
+            {
+              "name": "OP and Greedy",
+              "definition": "Shown in the plots but not defined in the text."
+            },
+            {
+              "name": "Baseline support",
+              "definition": "The baselines use the authors' own roadmaps as search space."
+            },
+            {
+              "name": "Real tests",
+              "definition": "Quadruped and wheeled robots in the Los Angeles subway and a Kentucky limestone mine."
+            }
+          ],
+          "source": {
+            "section": "6.3",
+            "page": 31
+          }
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 28, ==result:FIG-OP reaches 95% coverage in a median of ~12 min, against ~13 to ~15 min for the other planners== (Fig. 28). With the meta-level decision, the maze run covers ~6400 m² and without it ~4100 m² (Fig. 28). ==caveat:The curves for the meta-level test average only two runs==, and the subway gain is small.",
+          "sources": [
+            {
+              "figure": "28",
+              "page": 32
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F28"
+        },
+        {
+          "type": "text",
+          "md": "In the mine, a Husky explored autonomously and covered ~12000 m² in 60 min (Fig. 29). In the subway, a robot ran without the meta-level decision and headed into a passage it could not pass. ==caveat:The benefit there is shown by replaying the data, not by a live run==: the algorithm would have advised leaving twice.",
+          "sources": [
+            {
+              "section": "6.3.2",
+              "figure": "29",
+              "page": 33
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "7",
+      "originalHeading": "Multi-Robot Networking",
+      "heading": "How do robots deliver data when the radio link keeps breaking?",
+      "kind": "method",
+      "lead": "ACHORD combines droppable radios, separate handling for three data types and robots that act on network state. The section describes the design and gives few measurements.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "With more robots and larger areas, the previous system, CHORD, lacked knowledge of how much data was waiting and how much bandwidth each place offered. ==new:ACHORD exposes both to the planner==.",
+          "sources": [
+            {
+              "section": "7",
+              "page": 33
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "7.1.1",
+          "text": "Mesh network"
+        },
+        {
+          "type": "text",
+          "md": "Every ground robot has a Silvus MIMO radio on its own Ethernet port. A Spot carries two deployable radios and a Husky six, which extend the mesh as the robots advance.",
+          "sources": [
+            {
+              "section": "7.1.1",
+              "page": 34
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "7.1.2",
+          "text": "Protocols"
+        },
+        {
+          "type": "text",
+          "md": "ROS is used only inside a robot. Between robots, compressed data fall into three types:\n\n- Key data must arrive complete and in order, without a time limit.\n- Mission-critical data must arrive complete and quickly if possible.\n- Time-sensitive data must be quick and may be lost.\n\nThe first two use JPL Multi-Master over UDP with bandwidth limits per topic. The third uses ROS2. A Data Reporter buffers reliable data, sends acknowledgements and reports queue sizes.",
+          "sources": [
+            {
+              "section": "7.1.2",
+              "page": 34
+            },
+            {
+              "section": "7.1.2",
+              "page": 35
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "7.1.3",
+          "text": "Models and behavior"
+        },
+        {
+          "type": "text",
+          "md": "The roadmap stores a signal-to-noise ratio at comms checkpoints: that of the weakest link on the best route to the base. A predictive model updates it when a radio is dropped. The authors state that PropEM-L, a model learned from 3D point clouds, predicts it within a few dB. Each robot also tracks its buffer size, data rate and estimated transfer time.",
+          "sources": [
+            {
+              "section": "7.1.3",
+              "page": 35
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:Robots act on these values: they return to a strong checkpoint when buffers are too full and drop a radio when the signal is weak==.",
+          "sources": [
+            {
+              "section": "7.1.3",
+              "page": 35
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "8",
+      "originalHeading": "Mission Autonomy, Planning, and Interfacing",
+      "heading": "What keeps the mission running with one human supervisor?",
+      "kind": "method",
+      "lead": "An assistant called Copilot takes over routine tasks, and onboard monitors interrupt exploration when something goes wrong. Robots try to recover alone and ask the supervisor only after all attempts fail.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "8.1",
+          "text": "Copilot and interface"
+        },
+        {
+          "type": "text",
+          "md": "Copilot plans, schedules and, for tasks that are not safety critical, executes supervisor tasks. It verifies them and retries predictable failures. The interface borrows from real-time strategy games and shows robot cards, tasks, a 3D map, detected artifacts and sensor health. ==result:Six robots entered the course in under one minute per robot==.",
+          "sources": [
+            {
+              "section": "8.1",
+              "figure": "31",
+              "page": 36
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "8.2",
+          "text": "Monitors and behaviors"
+        },
+        {
+          "type": "text",
+          "md": "Exploration is the default. Monitors watch the robot, network and terrain and can trigger these behaviors:\n\n- **Radio drop:** robots coordinate to avoid overlapping coverage. A jammed drop triggers a new one.\n- **Reconnect:** the robot goes to the closest checkpoint above 20 dB until its buffer falls below 200 KB. After 60 s without progress it moves to one closer to the base.\n- **Fault recovery:** a failed software component is restarted first; the operator is told if this does not help.",
+          "sources": [
+            {
+              "section": "8.2",
+              "page": 38
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Stuck detection** compares a moving average of commanded and measured velocity. Above a threshold, the robot first resets its planner, in case only the planner is stuck. It then tries fixed motions such as wiggling.\n\n**Fall recovery** is for Spot. A pre-programmed motion brings the robot to a sitting pose, repeated up to n times. It then stands up and resets its planners.",
+          "sources": [
+            {
+              "section": "8.2",
+              "page": 38
+            },
+            {
+              "section": "8.2",
+              "page": 39
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:The velocity threshold, the value of n and the success rates of stuck and fall recovery are not reported==.",
+          "sources": [
+            {
+              "section": "8.2",
+              "page": 38
+            },
+            {
+              "section": "8.2",
+              "page": 39
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "9",
+      "originalHeading": "Ground mobility Systems and Hardware Integration",
+      "heading": "What hardware carried the autonomy, and did it hold up?",
+      "kind": "method",
+      "lead": "Husky and Spot carry a shared, modular payload that became smaller, lighter and tougher for the final event. The authors report no failure of this payload during the final run.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "Ground robots at the final event",
+          "columns": [
+            "Property",
+            "ClearPath Husky",
+            "Boston Dynamics Spot"
+          ],
+          "rows": [
+            [
+              "Role",
+              "Large payload, large areas",
+              "Rough terrain, stairs, ledges"
+            ],
+            [
+              "Droppable radios",
+              "6",
+              "2"
+            ],
+            [
+              "Mass",
+              "50 kg",
+              "35 kg"
+            ],
+            [
+              "Operational time",
+              "3+ hours",
+              "1.5+ hours"
+            ]
+          ],
+          "source": {
+            "section": "9",
+            "table": "3",
+            "page": 40
+          }
+        },
+        {
+          "type": "text",
+          "md": "The Huskies received stronger motors and larger batteries. ==new:Spot's feet got rubber covers made from mountain bike tires==, which the authors say lowered the slip risk on wet and muddy ground and helped on steep and loose terrain. No measurement is given.",
+          "sources": [
+            {
+              "section": "9.1",
+              "page": 40
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The payload has four modules:\n\n- **Sensors:** a Husky carries 3 static VLP16 LiDARs, a rotating Hovermap LiDAR, 5 RGB-D cameras, 2 thermal cameras, an IMU, and CO2, Bluetooth and WiFi sensors. Spot has the same set but only one LiDAR.\n- **Power board:** protects against voltage and current faults, starts components in sequence and allows a battery change without shutdown.\n- **Radio dropper:** an elastic band pushes radios out, and the servo tries to re-close to detect a jam.\n- **Computers:** an Nvidia Jetson Xavier plus a 16-core CPU on Husky or an 8-core CPU on Spot.",
+          "sources": [
+            {
+              "section": "9.5",
+              "page": 42
+            },
+            {
+              "section": "9.6",
+              "page": 42
+            },
+            {
+              "section": "9.7",
+              "page": 44
+            },
+            {
+              "section": "9.8",
+              "page": 45
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The design goals for the final were durability, smaller size, lower weight, more energy and more computing power. Early versions broke in falls and collisions. ==result:In the final run the payload worked from beginning to end without a failure==.",
+          "sources": [
+            {
+              "section": "9.3",
+              "page": 41
+            },
+            {
+              "section": "9.4",
+              "page": 41
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "10",
+      "originalHeading": "Drone Hardware and Software",
+      "heading": "What do drones add, and what limits them?",
+      "kind": "method",
+      "lead": "Two custom drones reach places ground robots cannot, but they fly for about 20 minutes and mostly without a link to the operator. A third, smaller drone rides on Spot to combine endurance and reach.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "10.1",
+          "text": "Platforms and use"
+        },
+        {
+          "type": "results",
+          "title": "Aerial platforms",
+          "columns": [
+            "Property",
+            "Aquila",
+            "Proxima",
+            "Shafter"
+          ],
+          "rows": [
+            [
+              "Weight",
+              "5.3 kg",
+              "5.6 kg",
+              "around 3.5 kg"
+            ],
+            [
+              "Flight time",
+              "up to 20 min",
+              "up to 20 min",
+              "up to 8 min"
+            ],
+            [
+              "LiDAR",
+              "Ouster OS-1",
+              "OS-1",
+              "Velodyne VLP16 PuckLite"
+            ],
+            [
+              "Odometry",
+              "DLO plus geometric observer",
+              "KLIO",
+              "LIO-SAM"
+            ],
+            [
+              "Mission input",
+              "One goal point",
+              "List of waypoints",
+              "Behavior list, carried by Spot"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "10.1.2, 10.1.3, 10.5.1",
+            "page": 47
+          }
+        },
+        {
+          "type": "text",
+          "md": "The operator sets a mission while the drone is in sight. It flies, returns before the battery is empty, and hands over its recordings on an SSD. ==caveat:Object detection for Aquila and Proxima runs offline after landing, so a lost drone scores nothing==.",
+          "sources": [
+            {
+              "section": "10.1",
+              "page": 45
+            },
+            {
+              "section": "10.4",
+              "page": 54
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "10.2",
+          "text": "State estimation"
+        },
+        {
+          "type": "text",
+          "md": "Aquila uses DLO, a light LiDAR odometry that aligns dense point clouds and manages past scans as keyframes. A geometric observer adds IMU data for smooth velocity and bias estimates.\n\nProxima uses KLIO, a tightly coupled LiDAR-inertial odometry. It classifies the surroundings into five widths and adapts voxel size, keyframe density and matching distance. ==new:Submaps come from a nearest-neighbor search over keyframes, which is cheaper than the conventional radius-based method==. KLIO flew in more than 70 test flights and in the prize run.",
+          "sources": [
+            {
+              "section": "10.2.1",
+              "page": 49
+            },
+            {
+              "section": "10.2.2",
+              "page": 50
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "10.3",
+          "text": "Flight autonomy"
+        },
+        {
+          "type": "text",
+          "md": "Aquila keeps a local 3D voxel map that separates unknown from free space. Dijkstra costs favor the middle of corridors. It then picks a collision-free motion primitive of 2 m length and 4 s duration. Unknown space is allowed at high cost for paths but treated as an obstacle for trajectories.",
+          "sources": [
+            {
+              "section": "10.3.1",
+              "page": 51
+            },
+            {
+              "section": "10.3.1",
+              "page": 52
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Proxima samples third-order polynomials around the reference path over 2 s and rejects those closer than 0.6 m to obstacles. If none is good enough, it flies back along its past path. It returns home when all waypoints are reached, on a timeout, or by a battery rule set at 40%. It lands if state estimation fails.",
+          "sources": [
+            {
+              "section": "10.3.2",
+              "page": 52
+            },
+            {
+              "section": "10.3.2",
+              "page": 53
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "10.5",
+          "text": "Spot as a drone carrier"
+        },
+        {
+          "type": "text",
+          "md": "==new:A platform on Spot's back holds Shafter with clamps and lets it take off and land==. V-shaped rails correct landing errors of 80 mm along Y and 31 mm along X in lab tests. Spot walks to a deployment point on a known map with a risk-aware D*-lite planner. Shafter then explores with the reactive COMPRA framework.",
+          "sources": [
+            {
+              "section": "10.5.2",
+              "page": 57
+            },
+            {
+              "section": "10.5.3",
+              "page": 58
+            },
+            {
+              "section": "10.5.4",
+              "page": 58
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:No field result of the combined Spot and Shafter mission is reported==; the section ends with the list of planned behaviors.",
+          "sources": [
+            {
+              "section": "10.5.5",
+              "page": 58
+            },
+            {
+              "figure": "47",
+              "page": 59
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "11",
+      "originalHeading": "Experiments",
+      "heading": "How did the full system perform in the SubT Challenge?",
+      "kind": "experiment",
+      "lead": "The team won the Urban Circuit and had the best score in one final-event run, then placed 5th in the prize run. Hardware problems, not only autonomy, shaped the final results.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Field campaign",
+              "definition": "Over 150 field tests at 27 sites, including subways, mines, lava tubes and a power plant."
+            },
+            {
+              "name": "Final course",
+              "definition": "Louisville Mega Cavern, September 2021. 121 sectors mixing tunnel, urban and cave features, around 900 m long."
+            },
+            {
+              "name": "Runs",
+              "definition": "Two 30-minute preliminary runs and one 1-hour prize run on the same course."
+            },
+            {
+              "name": "Final team",
+              "definition": "Eight robots in total: three Huskies, three Spots and two drones. Not all were used in each run."
+            },
+            {
+              "name": "Score",
+              "definition": "Number of artifacts reported correctly, with the share of all artifacts in brackets."
+            }
+          ],
+          "source": {
+            "section": "11.1, 11.2",
+            "page": 60
+          }
+        },
+        {
+          "type": "results",
+          "title": "Team CoSTAR in circuit and final events",
+          "columns": [
+            "Event",
+            "Course",
+            "Robots",
+            "Distance",
+            "Score",
+            "Rank"
+          ],
+          "rows": [
+            [
+              "Tunnel",
+              "SR",
+              "4",
+              "2.57 km",
+              "7 (35%)",
+              "2nd"
+            ],
+            [
+              "Tunnel",
+              "EX",
+              "4",
+              "2.54 km",
+              "4 (20%)",
+              "2nd"
+            ],
+            [
+              "Urban",
+              "Alpha",
+              "4",
+              "2.67 km",
+              "7 (35%)",
+              "1st"
+            ],
+            [
+              "Urban",
+              "Beta",
+              "4",
+              "2.32 km",
+              "9 (45%)",
+              "1st"
+            ],
+            [
+              "Cave",
+              "Lavabeds",
+              "1",
+              "400 m",
+              "5 (100%)",
+              "Self-organized"
+            ],
+            [
+              "Final",
+              "Preliminary 1",
+              "7",
+              "2.29 km",
+              "1 (5%)",
+              "7th"
+            ],
+            [
+              "Final",
+              "Preliminary 2",
+              "5",
+              "1.63 km",
+              "11 (55%)",
+              "1st"
+            ],
+            [
+              "Final",
+              "Prize",
+              "7",
+              "1.05 km",
+              "13 (33%)",
+              "5th"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 7,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 60
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:In Preliminary Run 2, five robots scored 55% of the artifacts in 30 minutes and ranked 1st==. ==caveat:The authors call it the only nominal deployment of the final event==. In Preliminary Run 1 a camera hardware failure disabled scoring. In the prize run the robots' own locomotion systems had device failures.",
+          "sources": [
+            {
+              "section": "11.2",
+              "table": "4",
+              "page": 61
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Robots deployed in Preliminary Run 2",
+          "columns": [
+            "Robot",
+            "Distance",
+            "End of run"
+          ],
+          "rows": [
+            [
+              "Spot 1",
+              "533 m",
+              "End of mission"
+            ],
+            [
+              "Spot 3",
+              "584 m",
+              "End of mission"
+            ],
+            [
+              "Spot 4",
+              "278 m",
+              "Fall"
+            ],
+            [
+              "Husky 3",
+              "180 m",
+              "Stuck"
+            ],
+            [
+              "Drone 1",
+              "60 m",
+              "Stuck"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "5",
+            "page": 63
+          }
+        },
+        {
+          "type": "text",
+          "md": "==caveat:Even in this best run, three of five deployed robots ended by falling or getting stuck==. Spot 4 lost its link after 600 s and fell 80 s later with 22 artifact messages unsent. Spot 3 approached it and brought 10 of them back to the base station.",
+          "sources": [
+            {
+              "section": "11.2",
+              "table": "5",
+              "page": 61
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors link the deployment problems to COVID-19 restrictions in 2020 and 2021. Without access to laboratory and robots, hardware integration remained insufficient.",
+          "sources": [
+            {
+              "section": "11.2",
+              "page": 61
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "12",
+      "originalHeading": "Conclusion",
+      "heading": "A larger-scale NeBula, proven in parts",
+      "kind": "conclusion",
+      "lead": "The extensions let NeBula cover larger environments and manage more robots. The authors summarize the outcome as 2nd, 1st and 5th place in the three challenge phases.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors expect the work of all teams to help multi-robot systems into wider use, from search and rescue to the exploration of planetary surfaces. They name no specific next steps.",
+          "sources": [
+            {
+              "section": "12",
+              "page": 62
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "13",
+      "originalHeading": "Glossary: Acronyms",
+      "heading": "List of acronyms",
+      "kind": "appendix",
+      "lead": "The paper closes with a list of its acronyms. The ones needed for this digest are explained under the key terms.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The list covers module names such as ACHORD, LAMP and STEP and standard terms such as GICP and POMDP. It adds no new content.",
+          "sources": [
+            {
+              "section": "13",
+              "page": 64
+            },
+            {
+              "section": "13",
+              "page": 65
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Fixing the number of points per scan makes LiDAR odometry time predictable, whatever the sensor count or environment.",
+    "When loop closure candidates outnumber computing time, ranking them first brings accuracy within the mission; without it, error falls only later.",
+    "Labeling only the anomalies found by an isolation forest is a cheap way to build a slip dataset for a legged robot.",
+    "Putting signal strength and buffer size into the planner lets robots decide themselves when to return and when to drop a radio.",
+    "In the final event, hardware failures decided more than algorithms. Integration time and spare capacity matter."
+  ],
+  "limitations": [
+    {
+      "text": "Two of the three final-event runs suffered from deployment issues that the authors trace to insufficient hardware integration.",
+      "by": "author"
+    },
+    {
+      "text": "GICP from normals slightly raises the mean and maximum position error, because normals from sparse scans are never recomputed.",
+      "by": "author"
+    },
+    {
+      "text": "Drone autonomy was limited at the time of the competition, and the drones' mesh radios were added too late to share the ground robots' network.",
+      "by": "author"
+    },
+    {
+      "text": "The slip predictor, stuck detection and fall recovery come without success rates, so their effect on falls cannot be judged. Spot 4 still fell in the best run.",
+      "by": "reading"
+    },
+    {
+      "text": "Planner comparisons are in simulation with two to five runs per case, and the real-world benefit of the meta-level decision is shown only on replayed data.",
+      "by": "reading"
+    },
+    {
+      "text": "Many modules are summarized from other papers, and LAMP 2.0 improves little over the single-robot result. The value of each part to the competition score is not isolated.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table 4 gives 11 artifacts as 55% in Preliminary Run 2, which implies 20 artifacts, while Fig. 17 shows a total of about 30 for the same run.",
+    "The caption of Fig. 17 explains \"No robot near\" as outside the cameras' field of view, but the chart has a separate \"Out of FOV\" category.",
+    "Section 6.3 describes Hierarchical Frontier-based Exploration as a baseline and subway sizes 1x, 2x and 3x, but Fig. 28 shows neither by name; it shows OP and Greedy, which the text does not define.",
+    "Section 3.2 says GNC and ICM both largely improve on no loop closure and no rejection, but in Fig. 13 ICM is not better than odometry on Tunnel and has a higher median error than no rejection in the limestone mine.",
+    "Section 11.2 states 1.5 to 2 times higher driving efficiency for the preliminary runs. The distances in Table 4 give only about 1.2 to 1.4 times for Preliminary Run 2.",
+    "The caption of Fig. 8 says urban and cave environments, while its panels are labeled cave and tunnel.",
+    "Section 6.1 speaks of minimizing the cost function in Eq. (1), but Eq. (1) maximizes a reward.",
+    "Editing gaps: the name of the second safe gait is empty in Section 5.3.1, and Section 9.6.1 refers to \"Figure X\"."
+  ]
+}

@@ -1,0 +1,870 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "절차적으로 생성한 로봇에서 RL로 학습한 단일 Transformer-XL 정책은 ==new:실패한 시행에서 이어지는 수 초의 이력으로 처음 보는 로봇 몸체에 적응한다==. 처음 보는 시뮬레이션 로봇 10종에서 ==result:zero-shot 0.96, 5초 적응 후 0.98을 기록해 로봇별 expert의 0.99에 근접한다==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "학습 기반 보행 제어기는 로봇 한 대에 맞춰 튜닝되며 수백 밀리초 길이의 이력으로만 적응한다. 새로운 몸체로 전이되지 않고 모터가 타거나 다리가 부러지거나 모델이 틀린 경우에는 실패한다.",
+    "proposal": "저자들은 무작위로 생성한 biped, quadruped와 두 형태의 바퀴 달린 버전에서 대규모 RL로 단일 정책을 학습한다. ==new:이 정책의 메모리는 여러 시행에 걸쳐 있어 넘어짐을 포함한 경험으로 몸체를 식별할 수 있다==. 로봇 기술 정보는 주어지지 않는다.",
+    "validation": "시뮬레이션에서 GRU, 기구학 조건 Transformer, 로봇별 expert와 비교한다. ==result:zero-shot 평균은 0.96으로 GRU의 0.37, conditioning의 0.78보다 높다==. 같은 모델이 관절 고정, 스틸트, 절단된 다리 조건에서 Unitree G1, H1, Go2, Go2-W에서도 동작한다. ==caveat:하드웨어 테스트는 성공률이나 baseline이 없는 시연이다==."
+  },
+  "contributions": [
+    "다리형과 바퀴형 biped, quadruped를 모두 다루는 단일 정책으로, ==new:절차적으로 생성한 로봇만으로 학습하며 기구학 기술 정보를 입력받지 않는다==.",
+    "에피소드당 ==new:시행 사이에 메모리를 유지하는 여러 시행==에 대한 학습 목적 함수로, 초기 실패가 이후 시행을 개선할 수 있게 한다.",
+    "segment caching과 KV-cache를 갖춘 Transformer-XL 정책으로, 50 Hz에서 수 초 길이의 context를 감당할 수 있게 한다.",
+    "관절 고정, 바퀴 고정, 추가 질량, 스틸트, 절단된 하퇴에 대한 적응을 보여주는 하드웨어 시연."
+  ],
+  "terms": [
+    {
+      "term": "Trial",
+      "definition": "초기 상태에서 시작해 넘어짐 등으로 끝날 때까지의 궤적 하나."
+    },
+    {
+      "term": "Episode",
+      "definition": "같은 로봇과 동역학(같은 MDP)에서 연달아 진행되는 여러 시행. 메모리는 에피소드 안의 시행들에 걸쳐 유지되지만 다음 에피소드로 넘어가지는 않는다."
+    },
+    {
+      "term": "Zero-shot",
+      "definition": "적응 예산 0초로 처음 보는 로봇에서 정책을 바로 평가하는 설정. 롤아웃 중에는 여전히 적응할 수 있다."
+    },
+    {
+      "term": "Few-shot",
+      "definition": "정책이 먼저 적응 구간(baseline 비교에서는 5초)을 거친 뒤 그 이력을 메모리에 둔 채 평가되는 설정."
+    },
+    {
+      "term": "Transformer-XL (TXL)",
+      "definition": "시퀀스를 고정 길이 segment로 나누어 처리하고 각 segment가 이전 segment의 캐시된 hidden state를 참조하게 하는 Transformer. 캐시된 상태로는 역전파하지 않는다."
+    },
+    {
+      "term": "KV-cache",
+      "definition": "과거 스텝의 attention key와 value를 저장해 두어 새 스텝마다 전체 이력을 다시 계산하지 않게 하는 방법."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "시뮬레이션에서 로봇과 환경 파라미터를 무작위로 뽑아 테스트 시의 차이를 정책이 견디게 하는 기법."
+    },
+    {
+      "term": "OOD",
+      "definition": "Out of distribution. 학습 범위를 벗어난 로봇이나 동역학을 뜻하며 예를 들어 테스트 시 randomization 범위를 두 배로 늘린 경우가 있다."
+    },
+    {
+      "term": "Unified joint space",
+      "definition": "현재 대부분의 다리 로봇을 포괄하는 관절의 상위 집합. 각 로봇은 자신의 모터에 해당하는 항목만 사용한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.228,
+        "x1": 0.826,
+        "y1": 0.565
+      },
+      "what": "하나의 정책이 제어하는 실제 로봇들과 그 아래에 학습에 쓰인 생성 로봇 샘플.",
+      "howToRead": "위쪽 두 행은 학습에서 보지 못한 로봇에 대한 배포 장면이며 직립한 Go2 변형과 스틸트를 단 로봇이 포함된다. 맨 아래 행은 단순화된 학습용 몸체를 보여준다.",
+      "finding": "==new:학습 세트에는 상자와 링크로 이루어진 로봇만 있는데도 정책은 실제 상용 로봇에 배포된다==.",
+      "originalCaption": "Figure 1: We propose LocoFormer: a generalist omni-bodied locomotion model that transfers zero-shot to any kind of robot body, whether completely different form-factor or bodily changes due to damaged limbs, without even training on them (top two rows). The key innovation is long-term multi-episodic adaptation trained with massively large-scale reinforcement learning – this allows generalization to a variety of real robots by just training on randomly generated procedural robots (bottom row). We see emergent adaptation behavior across very long contexts and even few-shot multi-episodic adaptation across a handful of trials where LocoFormer uses suboptimal initial rollouts to improve in subsequent ones. Videos are at generalist-locomotion.github.io.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.095,
+        "x1": 0.826,
+        "y1": 0.342
+      },
+      "what": "정책이 이전 segment와 이전 시행을 어떻게 참조하는지 보여주는 그림.",
+      "howToRead": "시간은 왼쪽에서 오른쪽으로 흐른다. 상태는 아래에서 들어오고 행동은 위로 나가며 중괄호는 segment, 시행, 에피소드를 표시한다. 파란 선은 현재 segment에서 캐시된 segment로 향하는 attention이고 초록 선은 더 깊은 layer를 거쳐 도달하는 오래된 정보를 나타낸다.",
+      "finding": "segment는 시행과 무관하게 잘리므로 한 segment에 한 시행의 끝과 다음 시행의 시작이 함께 들어갈 수 있다. 캐시된 segment에는 gradient가 전달되지 않는다.",
+      "originalCaption": "Figure 3: To enable long-context adaptation, we allow LocoFormer to attend to states from prior trials. We use a long-context Transformer backbone, that divides context into fixed-length segments. When processing the current segment, keys and values are also computed from states in the previous (cached) segment as well, but gradients are not propagated (blue lines). As the number of layers increases, this allows LocoFormer to use information even segments prior to the cached one (green lines).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.208,
+        "y0": 0.092,
+        "x1": 0.797,
+        "y1": 0.28
+      },
+      "what": "적응 시간에 따른 생존 시간과 휴머노이드 4종의 내부 표현이 변해 가는 모습.",
+      "howToRead": "(a)에서 x축은 적응 예산이고 y축은 6초 롤아웃의 평균 생존 시간이며 형태별로 선이 하나씩 있다. (b)에서는 색이 휴머노이드 하나를 뜻하고 별표는 0~5초를 표시한다. 색들이 얼마나 갈라지는지 비교한다.",
+      "finding": "(a)의 향상은 대부분 적응 첫 1초에서 나온다. (b)에서는 네 로봇이 한 점에서 출발해 서로 다른 클러스터로 끝난다.",
+      "originalCaption": "Figure 4: (a) Performance of LocoFormer with different adaptation time. We deploy the policy on procedurally generated robots across four morphology types under intensified domain randomization, and report average survival over 6-second rollouts across varying adaptation time budgets. Our policy consistently benefits from longer adaptation. (b) Temporal evolution of policy representations. We visualize the mean output of the second Transformer layer over time across 4,096 zero-shot rollouts of four humanoid variants. Representations begin similarly but diverge progressively, forming distinct clusters by 5 seconds. This indicates that LocoFormer dynamically builds stable, embodiment-specific representations online, without explicit morphology specification.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.089,
+        "x1": 0.826,
+        "y1": 0.396
+      },
+      "what": "몸체나 하중이 바뀌는 여섯 가지 하드웨어 테스트.",
+      "howToRead": "알파벳이 붙은 각 줄이 테스트 하나이며 왼쪽에서 오른쪽으로 시간 순서로 읽는다. A: 무릎 고정. B: biped의 세 시행. C: 바퀴 고정 후 질량 추가. D: 스틸트. E: 다리 한 개와 두 개 고정. F: 하퇴 절단.",
+      "finding": "같은 모델이 제시된 모든 줄에서 쓸 만한 보행을 되찾는다. ==caveat:이것들은 성공률이 아니라 단일 시퀀스이다==.",
+      "originalCaption": "Figure 5: We showcase emergent adaptation behaviors, all from the same LocoFormer model. A: A knee is locked, and LocoFormer adapts to walk with three remaining legs. This is not a part of training. B: If LocoFormer is unable to adapt within a trial, it retains memory of previous trials and improves performance. C: The wheels are locked and LocoFormer detects the sudden change, and shifting to a walking gait. LocoFormer also adapts when additional mass is attached. D: Stilts are attached, and LocoFormer adapts to the extended leg length to continue walking. E: With one or two legs locked, LocoFormer adapts its motion to maintain balance. F: After lower legs are cut, the robot adapts after tens of seconds to walk on its knees despite not seeing it at training time.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 14,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.089,
+        "x1": 0.832,
+        "y1": 0.827
+      },
+      "what": "절차적으로 생성한 학습용 로봇의 샘플.",
+      "howToRead": "패널은 quadruped (a), 바퀴 달린 quadruped (b), biped (c), 바퀴 달린 biped (d)를 보여준다. 한 패널 안에서 몸체 비율과 다리 배치를 비교한다.",
+      "finding": "네 범주 각각의 안에서 크기, 비율, 관절 배치가 폭넓게 다르다.",
+      "originalCaption": "Figure 6: Visualization of sample procedurally generated robots. (a) Quadrupeds. (b) Quadrupeds with wheels. (c) Bipeds. (d) Bipeds with wheels.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.347,
+        "x1": 0.826,
+        "y1": 0.463
+      },
+      "what": "발목이 없는 biped TRON1이 시뮬레이션에서 거치는 연속된 시행.",
+      "howToRead": "프레임은 초기 상태부터 시행 4까지 진행된다. 시행 1~3은 빨간 테두리이고 시행 4는 초록 테두리이다.",
+      "finding": "로봇은 초기 시행에서 실패하고 실패에 대한 메모리를 활용해 시행 4에서 걷는다.",
+      "originalCaption": "Figure 8: Cross-trial adaptation of TRON1 in simulation. The robot fails in early trials but progressively learns to stabilize and locomote effectively by Trial 4.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.243,
+        "y0": 0.61,
+        "x1": 0.753,
+        "y1": 0.788
+      },
+      "what": "GPU 수와 네트워크 깊이에 따른 학습 reward와 처음 보는 로봇에서의 성능.",
+      "howToRead": "왼쪽은 반복에 따른 학습 로봇의 평균 reward이다. 오른쪽은 평가용 로봇 10종에서 네 개 체크포인트별 평균 displacement이다. 색은 GPU와 layer의 조합이며 점선은 128 GPU와 6 layer이다.",
+      "finding": "두 그래프 모두에서 GPU가 많을수록 유리하다. 32 GPU만 쓸 때는 깊이가 학습 로봇보다 처음 보는 로봇에서 더 중요하다.",
+      "originalCaption": "Figure 9: We train with different numbers of GPUs and TXL layers for 4K iterations (28 hours for 6-layer TXL), and evaluate on 10 robots. The left plot shows reward on robots in the train set, while the right reports avg. displacement of selected checkpoints on 10 eval robots (including OOD cases as described in Tab. 1). While more GPUs yields the best model, there is a favorable tradeoff between performance and compute.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "학습된 제어기는 왜 새롭거나 손상된 몸체에서 실패하는가?",
+      "kind": "intro",
+      "lead": "짧은 이력으로 로봇 한 대에서 학습한 정책에는 다른 몸체를 식별하는 데 필요한 경험도 정보도 없다. 이 논문은 학습 분포를 넓히는 동시에 메모리를 늘린다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "동물은 태어나 얼마 지나지 않아 걷는 법을 배우고 다리를 잃어도 적응한다. 로봇 정책은 보통 몸체 하나에 대해 처음부터 학습되며 수백 밀리초 동안만 적응한다. 학습 범위 안에서는 잘 동작하지만 세심한 system identification이 필요하고 모터가 타 버리는 것 같은 큰 변화 뒤에는 무너진다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가설은 매우 다양한 과제 집합이 정책으로 하여금 자신의 몸체를 식별한 뒤 조정하는 법을 배우게 한다는 것이다. 짧은 이력 방식은 이력에 정보가 너무 적어서 이를 학습할 수 없다. ==new:LocoFormer는 context를 수 초로 늘리고 시행의 경계를 넘나들게 한다==. Fig. 1은 목표 로봇과 학습 샘플을 보여준다.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "초기 테스트에서는 학습에 쓴 randomization 범위를 두 배로 늘린다. 적응을 사용하면 ==result:reward 6을 넘는 로봇이 15.4% 늘고 25th percentile reward가 3.6 오른다==. 저자들은 성능이 수 초의 이력에 걸쳐 계속 향상되며 이는 기존 연구보다 최소 두 자릿수 긴 길이라고 보고한다.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Method",
+      "heading": "여러 몸체로 학습하고 시행을 넘어 기억한다",
+      "kind": "method",
+      "lead": "정책은 무작위로 생성한 로봇 한 대에서 여러 시행으로 이루어진 에피소드 전체의 reward를 최대화하도록 PPO로 학습된다. Transformer-XL backbone 덕분에 학습과 로봇 위에서 수 초 길이의 이력을 감당할 수 있다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "입력: 하나의 공통 인터페이스로 표현한 생성 로봇"
+        },
+        {
+          "type": "text",
+          "md": "학습용 로봇은 Fig. 6에 나온 것처럼 biped, quadruped와 둘의 바퀴 달린 버전이다. 관절, 관절 순서, 질량, 무게중심 등의 파라미터를 무작위로 바꾼다. ==new:상용 로봇의 정확한 파라미터는 포함되지 않는다==. 범위는 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            },
+            {
+              "section": "A.1",
+              "figure": "6",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "모든 로봇은 현재 대부분의 다리 로봇에 있는 관절의 상위 집합인 하나의 joint space를 공유한다. 정책은 이 공간에서 목표 관절 위치를 출력하고 각 로봇은 자신에게 있는 항목만 고른다. reward는 속도 명령 추종에 토크, 거친 행동, 하드웨어를 손상시킬 수 있는 동작에 대한 페널티를 결합한 것이다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "목적 함수: 여러 시행에 걸친 reward"
+        },
+        {
+          "type": "text",
+          "md": "에피소드는 같은 로봇에서 이어지는 시행의 열이다. ==new:정책은 에피소드의 모든 상태와 행동을 보고 전체 시퀀스에 대해 보상받으므로== 초반의 탐색이 나중에 도움이 될 수 있다. 다중 시행 아이디어는 RL² (Duan et al., 2016)를 따른다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "equation": "1",
+              "page": 3
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "J(\\pi_\\theta)=\\mathbb{E}_{\\substack{M\\sim\\rho_{\\mathcal{M}},\\;k\\sim\\rho_K\\\\ \\mathcal{E}^{M,k}\\sim\\pi_\\theta}}\\left[\\sum_{i=1}^{k}\\sum_{t=0}^{T}\\gamma^{\\,t+H_{i-1}}\\,\\mathcal{R}^{M}(s_t,a_t)\\right]",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "J(\\pi_\\theta)",
+              "meaning": "파라미터 θ를 갖는 정책의 목적 함수"
+            },
+            {
+              "symbol": "M,\\ \\rho_{\\mathcal{M}}",
+              "meaning": "MDP 하나(동역학을 가진 로봇 한 대)와 그것을 뽑는 분포"
+            },
+            {
+              "symbol": "k,\\ \\rho_K",
+              "meaning": "에피소드의 시행 수이며 1부터 K까지 균등하게 뽑는다"
+            },
+            {
+              "symbol": "\\mathcal{E}^{M,k}",
+              "meaning": "M에서 k번의 시행으로 이루어진 에피소드"
+            },
+            {
+              "symbol": "i,\\ t",
+              "meaning": "시행 인덱스와 시행 안의 타임 스텝"
+            },
+            {
+              "symbol": "T",
+              "meaning": "한 시행의 horizon"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "할인율이며 [0, 1) 범위에 있다"
+            },
+            {
+              "symbol": "H_{i-1}",
+              "meaning": "시행 i 이전의 모든 시행의 총 길이이며 H_0 = 0이다"
+            },
+            {
+              "symbol": "\\mathcal{R}^{M}(s_t,a_t)",
+              "meaning": "M에서 상태 s_t와 행동 a_t에 대한 reward"
+            }
+          ],
+          "purpose": "학습 대상을 정의한다. 에피소드의 모든 시행에 걸친 할인 reward 총합을 무작위 로봇에 대해 평균한 값이다. 할인은 시행 사이에서도 이어진다."
+        },
+        {
+          "type": "text",
+          "md": "실제로는 시행 수가 고정되어 있지 않다. 적응 예산 u를 Uniform(0, U)초에서 뽑고 정책은 그 안에서 원하는 만큼의 시행을 쓸 수 있으며 마지막 시행이 뒤따른다. 학습은 두 단계로 진행된다.\n\n- 1단계는 짧은 시행과 작은 U를 써서 적응을 먼저 배우게 한다.\n- 2단계는 둘 다 늘려 실제 배포에 대비한다.\n\nU와 시행 길이의 값은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "처리: Transformer-XL 메모리"
+        },
+        {
+          "type": "text",
+          "md": "MLP가 각 관측을 토큰으로 인코딩한다. Transformer-XL이 토큰을 처리하고 별도의 actor MLP와 critic MLP가 행동과 가치를 출력한다. Fig. 3은 현재 segment가 캐시된 이전 segment도 함께 참조하는 방식을 보여준다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\tilde{\\mathbf h}^{n-1}_{z+1}&=\\left[\\mathrm{SG}(\\mathbf h^{n-1}_{z})\\circ \\mathbf h^{n-1}_{z+1}\\right]\\\\ \\mathbf q^{n}_{z+1},\\,\\mathbf k^{n}_{z+1},\\,\\mathbf v^{n}_{z+1}&=\\mathbf h^{n-1}_{z+1}\\mathbf W_q,\\;\\tilde{\\mathbf h}^{n-1}_{z+1}\\mathbf W_k,\\;\\tilde{\\mathbf h}^{n-1}_{z+1}\\mathbf W_v\\\\ \\mathbf h^{n}_{z+1}&=\\text{Transformer-Layer}(\\mathbf q^{n}_{z+1},\\mathbf k^{n}_{z+1},\\mathbf v^{n}_{z+1})\\end{aligned}",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "\\mathbf h^{n}_{z}",
+              "meaning": "segment z에서 layer n의 hidden state이며 크기는 L × d(segment 길이 × feature 크기)이다"
+            },
+            {
+              "symbol": "\\tilde{\\mathbf h}^{n-1}_{z+1}",
+              "meaning": "이전 segment의 캐시된 상태를 현재 segment의 상태와 이어 붙인 것"
+            },
+            {
+              "symbol": "\\mathrm{SG}",
+              "meaning": "stop-gradient"
+            },
+            {
+              "symbol": "\\circ",
+              "meaning": "시퀀스 방향의 concatenation"
+            },
+            {
+              "symbol": "\\mathbf q,\\mathbf k,\\mathbf v",
+              "meaning": "attention의 query, key, value"
+            },
+            {
+              "symbol": "\\mathbf W_q,\\mathbf W_k,\\mathbf W_v",
+              "meaning": "학습되는 projection 행렬"
+            }
+          ],
+          "purpose": "현재 segment가 이전 segment를 통해 학습하지 않고도 읽을 수 있게 한다. query는 현재 segment에서만 오고 key와 value는 두 segment 모두에서 온다."
+        },
+        {
+          "type": "text",
+          "md": "각 layer는 segment 하나만큼 더 과거에 닿으므로 메모리는 layer 수에 segment 길이를 곱한 만큼 늘어난다. 논문의 예인 6 layer와 128 스텝 segment에서는 최대 896 스텝이 되며 50 Hz에서 약 18초이다. attention은 에피소드 경계에서는 마스킹되지만 시행 사이에서는 마스킹되지 않는다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "출력: 실시간 추론"
+        },
+        {
+          "type": "text",
+          "md": "KV-cache는 추론 비용을 타임 스텝에 대해 quadratic에서 linear로 줄인다. 로봇에서는 최근 2 × L − 1 스텝을 유지하며 이는 학습에서 직접 참조하는 가장 긴 이력과 같다. 추론 시간과 탑재 하드웨어는 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Experimental Results",
+      "heading": "단일 정책이 expert에 필적하는가, 이력이 길수록 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "처음 보는 시뮬레이션 로봇 10종에서 단일 정책은 각 로봇에 맞춰 학습한 expert에 근접하고 평균적으로 GRU와 conditioning Transformer를 뚜렷하게 앞선다. 하드웨어 테스트는 심한 몸체 변화에서의 회복을 보여주지만 시연에 그친다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours, zero-shot",
+              "definition": "LocoFormer를 처음 보는 로봇에서 바로 평가한다."
+            },
+            {
+              "name": "Ours, few-shot",
+              "definition": "평가 전에 5초의 적응 구간을 둔 같은 정책."
+            },
+            {
+              "name": "GRU",
+              "definition": "같은 설정에서 학습한 GRU 정책. 아키텍처의 효과를 검증한다."
+            },
+            {
+              "name": "Conditioning",
+              "definition": "privileged 기구학을 입력받지만 context가 64 스텝에 불과한 Transformer."
+            },
+            {
+              "name": "Expert Policy",
+              "definition": "목표 로봇에서 직접 학습한 Transformer. 상한선으로 의도되었다."
+            },
+            {
+              "name": "로봇",
+              "definition": "biped는 G1, H1, GR1, TRON1, Berkeley Humanoid (BK-H), quadruped는 A1, Spot, AnyMal C, 바퀴형은 TRON1-W와 Go2-W이다."
+            },
+            {
+              "name": "시나리오",
+              "definition": "로봇당 1,000개의 시뮬레이션 환경으로 거친 지형과 강화된 domain randomization을 적용한다."
+            },
+            {
+              "name": "Displacement metric",
+              "definition": "무작위로 뽑은 목표를 향한 평균 displacement를 [0, 1]로 정규화한 값. 높을수록 좋다."
+            },
+            {
+              "name": "Survival metric",
+              "definition": "생성 로봇, 거친 지형, 두 배로 넓힌 randomization에서 6초 롤아웃의 평균 넘어짐 시간이며 설정당 50K 에피소드를 쓴다."
+            },
+            {
+              "name": "하드웨어 테스트",
+              "definition": "Unitree G1, H1, Go2, Go2-W를 쓰며 Go2와 Go2-W는 뒷다리로 곧게 선 상태로도 실행한다. 정량 지표는 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "3.1",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "시뮬레이션에서 처음 보는 로봇"
+        },
+        {
+          "type": "results",
+          "title": "목표를 향한 정규화 displacement (평균 ± 산포)",
+          "columns": [
+            "로봇",
+            "Ours zero-shot",
+            "Ours few-shot",
+            "GRU",
+            "Conditioning",
+            "Expert"
+          ],
+          "rows": [
+            [
+              "G1",
+              "0.96±0.16",
+              "0.98±0.11",
+              "0.09±0.06",
+              "0.94±0.17",
+              "1.00±0.00"
+            ],
+            [
+              "H1",
+              "0.98±0.12",
+              "0.99±0.08",
+              "0.08±0.11",
+              "0.94±0.16",
+              "1.00±0.00"
+            ],
+            [
+              "GR1",
+              "0.95±0.21",
+              "0.99±0.09",
+              "0.09±0.11",
+              "0.81±0.33",
+              "1.00±0.00"
+            ],
+            [
+              "TRON1",
+              "0.87±0.31",
+              "0.96±0.18",
+              "0.03±0.03",
+              "0.07±0.15",
+              "1.00±0.00"
+            ],
+            [
+              "BK-H",
+              "0.98±0.11",
+              "0.99±0.09",
+              "0.47±0.40",
+              "0.62±0.38",
+              "1.00±0.00"
+            ],
+            [
+              "A1",
+              "0.92±0.26",
+              "0.94±0.23",
+              "0.46±0.44",
+              "0.93±0.24",
+              "0.97±0.18"
+            ],
+            [
+              "Spot",
+              "1.00±0.06",
+              "1.00±0.05",
+              "0.68±0.37",
+              "0.99±0.09",
+              "0.99±0.08"
+            ],
+            [
+              "AnyMal C",
+              "0.95±0.22",
+              "0.96±0.19",
+              "0.42±0.45",
+              "0.89±0.28",
+              "1.00±0.04"
+            ],
+            [
+              "TRON1-W",
+              "0.99±0.07",
+              "1.00±0.04",
+              "0.66±0.34",
+              "0.72±0.40",
+              "1.00±0.00"
+            ],
+            [
+              "Go2-W",
+              "0.97±0.16",
+              "0.98±0.10",
+              "0.74±0.36",
+              "0.92±0.22",
+              "0.98±0.12"
+            ],
+            [
+              "Average",
+              "0.96±0.19",
+              "0.98±0.13",
+              "0.37±0.41",
+              "0.78±0.37",
+              "0.99±0.07"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 10,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:few-shot 평균 0.98은 expert의 0.99에 가깝고 conditioning의 0.78보다 높다==. 5초 구간에서 가장 크게 향상되는 것은 발목이 없는 biped인 TRON1으로 0.87에서 0.96이 된다. ==caveat:흔한 로봇에서는 conditioning과의 차이가 작으며 예를 들어 A1의 zero-shot은 0.92 대 0.93이다==. 평균 차이는 대부분 TRON1, BK-H, TRON1-W에서 나온다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "더 긴 적응 시간"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 (a)는 두 배로 넓힌 randomization에서 적응 예산을 바꿔 본다. ==result:biped의 생존 시간은 예산이 없을 때 약 4.8초에서 6초일 때 약 5.3초로 늘어난다 (Fig. 4)==. quadruped는 약 4.7초에서 약 5.15초, 바퀴 달린 biped는 약 4.7초에서 약 5.1초, 바퀴 달린 quadruped는 약 5.15초에서 약 5.4초로 늘어난다 (Fig. 4). ==caveat:향상은 대부분 첫 1초 안에 나타나며 곡선이 엄밀하게 상승하지는 않는다==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 (b)는 GR1, GR2, H1, H1-2의 zero-shot 롤아웃 4,096개에 대해 두 번째 Transformer layer의 평균 출력을 추적한다. 네 로봇은 첫 1초에는 비슷해 보이다가 5초가 되면 서로 다른 클러스터를 이룬다. 저자들은 이를 정책이 온라인으로 자신의 몸체 모델을 만드는 것으로 해석한다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "하드웨어: 손상과 몸체 변화"
+        },
+        {
+          "type": "text",
+          "md": "정책은 튜닝이나 재학습 없이 실제 로봇에서 동작한다. Fig. 5는 여섯 가지 테스트를 보여준다.\n\n- **A, 무릎 고정 (Go2):** 처음에는 앞으로 쏠리다가 체중을 뒤로 옮기고 2-3초 뒤 세 다리로 걷는다.\n- **B, 발목 모터가 없는 biped:** 첫 시행에서 넘어지고 세 번째 시행에서 안정적으로 걸으며 밀침과 추가 무게에도 버틴다.\n- **C, 바퀴 고정 (Go2-W):** 구르기에서 걷기로 전환하고 바퀴를 풀면 다시 돌아온다. 추가 질량에도 적응한다.\n- **D, 스틸트:** 불안한 몇 걸음 뒤 학습 때보다 훨씬 긴 다리로 안정적인 보행을 만든다.\n- **E, 다리 한 개 또는 두 개 고정 (바퀴 달린 quadruped):** 하중을 재분배해 이동성을 유지한다.\n- **F, 하퇴 절단:** 처음에는 제자리걸음을 하다가 7-8초 뒤 큰 허벅지 스윙을 찾아 앞으로 나아간다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "5",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "다리 세 개짜리 로봇과 절단된 다리는 학습 설계 공간 밖에 있으므로 ==new:이러한 회복은 연습한 고장 사례가 아니라 온라인 적응에서 나온다==. ==caveat:시도 횟수, 성공률, 회복 후의 속도는 보고되지 않는다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Related Work",
+      "heading": "이 연구는 기존의 적응형 정책과 다중 로봇 정책과 무엇이 다른가?",
+      "kind": "related",
+      "lead": "기존 보행 정책은 짧은 이력으로 로봇 한 대에 적응하며 기존 cross-embodiment 연구는 구조적 사전 지식이나 기구학 기술 정보 또는 더 좁은 범위의 몸체를 쓴다. 이 연구는 폭넓은 생성 몸체 집합과 긴 context를 결합한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "논문은 자신을 세 부류와 비교한다.\n\n- **Legged locomotion:** domain randomization을 쓰는 sim-to-real 정책은 blind 방식이든 비전 방식이든 로봇별로 튜닝되며 약 100밀리초의 context를 쓴다.\n- **Cross-embodiment learning:** 일부 방법은 graph나 attention mask로 형태를 네트워크에 내장한다. Bohlinger et al.은 정밀한 기구학 구조를 입력한다. GenLoco (Feng et al.)가 가장 가까우며 생성한 quadruped만으로 학습한다.\n- **Adaptation:** RL²와 Adaptive Agent 연구��� 게임 같은 환경에서 에피소드를 넘나드는 학습을 보여준다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "주장하는 차이점은 ==new:바퀴형과 다리형 quadruped와 휴머노이드를 아우르는 고주파 closed-loop 제어에서의 장기 context 적응==이다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 8
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Conclusion",
+      "heading": "일반적인 방법론이지만 지금까지는 보행에서만 입증되었다",
+      "kind": "conclusion",
+      "lead": "저자들은 긴 context 덕분에 단일 정책이 현실 세계의 다양한 다리형과 바퀴형 로봇을 제어할 수 있다고 결론짓는다. 이 방법론이 대규모로 시뮬레이션할 수 있는 다른 기술에도 이어질 것으로 기대한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다른 기술로의 전이는 믿음으로 서술되어 있다. ==caveat:보행만 테스트되었다==.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Limitations",
+      "heading": "비싼 학습과 수작업으로 만든 과제 공간",
+      "kind": "conclusion",
+      "lead": "저자들은 두 가지 한계를 든다. 학습에 specialist 정책보다 훨씬 많은 자원이 필요하고 로봇 생성기가 수작업으로 설계된다는 점이다. 더 나은 RL 알고리즘과 자동 과제 생성을 앞으로의 방향으로 제안한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "학습 비용은 넓은 과제 분포와 긴 context에서 비롯된다. 다른 문제에서는 생성기를 설계하기 어려울 수 있으므로 저자들은 LLM이나 다른 웹 규모 자료로 과제를 만드는 방안을 제안한다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Implementation Details",
+      "heading": "생성 로봇은 무엇을 빼놓고 있으며 무엇이 보상되는가?",
+      "kind": "appendix",
+      "lead": "생성기는 네 범주를 다루지만 일부 테스트 로봇이 가진 특징은 빠져 있으므로 그 테스트는 학습 설계를 벗어난다. 공통 항과 형태별 항으로 구성된 하나의 reward 구조가 모든 로봇에 쓰인다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "테스트 로봇 두 대는 생성기의 가정을 벗어난다. Berkeley Humanoid는 hip roll과 hip yaw 모두에 anhedral 각도가 있지만 생성된 biped는 최대 하나만 가진다. G1은 관절 축이 x 방향으로 어긋나 있어 생성기가 표현하지 못한다. 동역학은 훨씬 넓은 범위에 걸친 표준 파라미터를 쓴다.",
+          "sources": [
+            {
+              "section": "A.1",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "공통 reward 항은 다음과 같다.\n\n- 선속도와 각속도 명령의 추종\n- 수직 속도, roll과 pitch 속도, 기준 base 높이에서의 편차에 대한 페널티\n- 관절 가속도와 토크에 대한 페널티\n- 값이 1인 alive reward\n\n가중치와 형태별 항은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "A.2",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "B",
+      "originalHeading": "Experiment Details",
+      "heading": "실패한 시행에서 배우는 모습은 어떠한가?",
+      "kind": "appendix",
+      "lead": "TRON1에서 적응 구간으로 얻는 향상은 시행 사이의 학습에서 나온다. 로봇은 처음에 넘어지다가 이후 시행에서 안정화된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 8은 TRON1의 시뮬레이션 시퀀스 하나를 보여준다. ==result:초기 시행에서는 실패하고 시행 4에 이르러 걷는다==. 이는 5초 구간에서 얻는 10% 향상과 부합한다.",
+          "sources": [
+            {
+              "section": "B",
+              "figure": "8",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "C",
+      "originalHeading": "Computation Cost",
+      "heading": "generalist에는 얼마나 많은 연산이 필요한가?",
+      "kind": "appendix",
+      "lead": "이 모델은 specialist의 500배 연산이 들지만 약 100,000대의 로봇에 나뉜다. 더 작은 규모의 학습도 점수는 낮아지지만 여전히 일반화한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇 한 대당 ==result:저자들은 비용을 0.005일로 추산하며 specialist 정책의 1일과 대비된다==. ==caveat:이 분할 상환 수치는 누군가 배포하는 로봇이 아니라 생성된 학습용 로봇을 센 것이다==.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9는 4K 반복에 대해 GPU 수와 깊이를 비교하며 6 layer 모델은 28시간이 걸린다. 평가용 로봇 10종에서 64 GPU와 6 layer는 약 0.96, 32 GPU와 3 layer는 약 0.80에 이르고 128 GPU 모델은 약 0.98이다 (Fig. 9). 저자들은 비용을 줄이기 위해 mixed precision과 ZeRO도 제안한다.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "9",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "몸체의 다양성과 메모리의 길이는 한 쌍으로 제안된다. 넓은 randomization이 적응의 필요를 만들고 긴 context가 그 정보를 제공한다.",
+    "넘어진 뒤에도 메모리를 유지하면 실패가 데이터가 된다. 발목 없는 biped처럼 불안정한 몸체에서 특히 중요하다.",
+    "긴 이력은 명시적인 로봇 기술 정보를 대체할 수 있다. 기구학 입력이 없는 정책이 context 64 스텝의 conditioning 정책을 평균적으로 앞선다.",
+    "무릎 고정이나 다리 절단 같은 심각한 고장도 고장 전용 학습 없이 다룰 수 있으며 적어도 시연에서는 그렇다.",
+    "적응 첫 1초가 생존 시간 향상의 대부분을 만들므로 이후의 초는 주로 어려운 경우에 중요하다."
+  ],
+  "limitations": [
+    {
+      "text": "학습에 specialist 정책보다 훨씬 많은 자원이 필요하다.",
+      "by": "author"
+    },
+    {
+      "text": "로봇 생성기가 수작업으로 만들어져 다른 문제에서는 재현하기 어려울 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 결과는 정성적이다. 시도 횟수, 성공률, 추종 오차, 하드웨어 baseline이 없어 신뢰성을 알 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "context 길이만 바꾸는 ablation이 없다. conditioning baseline은 입력과 context가 모두 다르고 GRU는 아키텍처가 다르므로 긴 메모리의 효과가 분리되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "randomization 범위, U, 시행 길이, reward 가중치, PPO 설정이 보고되지 않았고 코드도 언급되지 않는다. 재현은 어려울 것이다.",
+      "by": "reading"
+    },
+    {
+      "text": "주요 지표는 목표를 향한 displacement이다. 보행의 질, 에너지 사용, 추종 정확도, 로봇이 넘어지는 빈도는 드러나지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 3.1은 적응 시간과 표현에 대해 Fig. 6c와 Fig. 6d를 언급하지만 해당하는 그래프는 Fig. 4a와 Fig. 4b이다.",
+    "하퇴 절단 테스트에 대해 Fig. 5 캡션은 적응에 수십 초가 걸린다고 하지만 Section 3.2는 7-8초라고 한다.",
+    "Fig. 4 캡션은 정책이 더 긴 적응에서 일관되게 이득을 본다고 하지만 일부 곡선은 하락하며 예를 들어 바퀴 달린 quadruped는 5초와 6초 사이에서 그렇다.",
+    "Appendix A.2는 tracking reward를 양의 제곱 오차의 exp로 표기하는데 이는 더 큰 오차에 보상을 주게 되므로 마이너스 부호가 빠진 것으로 보인다. 마이너스 부호가 표기된 것은 토크 페널티뿐이다.",
+    "Section 3.2는 gain을 0으로 설정해 바퀴를 고정한다고 하지만 이는 보통 바퀴를 고정하는 것이 아니라 자유롭게 놓아두게 된다.",
+    "초록은 에피소드를 넘나드는 context와 학습을 이야기하지만 Section 2는 메모리가 시행을 넘나든다고 정의하고 에피소드 경계에서 attention을 마스킹한다."
+  ]
+}

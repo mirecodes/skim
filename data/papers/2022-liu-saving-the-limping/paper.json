@@ -17,14 +17,16 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Reproduces joint locking in simulation and merges teacher-student training into one stage==. A real A1 ==result:walks at 0.39 m/s on average with one joint locked==.",
-    "ko": "==new:관절 잠김을 시뮬레이터에 재현하고 teacher-student 학습을 한 단계로 합쳤다==. A1 실물에서 ==result:관절 하나가 잠겨도 평균 0.39m/s로 걸었다==."
+    "en": "A quadruped policy is trained in simulation while ==new:a random joint locks at a random moment of the episode==, using a teacher and a student trained in one phase. On a real Unitree A1 with a locked calf joint, ==result:it keeps running at 0.39 m/s, while the policy trained without failures and the built-in controller fall==.",
+    "ko": "사족보행 로봇 정책을 시뮬레이션에서 학습시키며 ==new:에피소드의 임의 시점에 임의의 관절을 잠근다==. teacher와 student를 한 단계로 함께 학습시킨다. 실제 Unitree A1의 종아리 관절을 잠근 실험에서 ==result:이 정책은 0.39 m/s로 계속 달리지만 고장 없이 학습한 정책과 기본 내장 컨트롤러는 넘어진다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "ac52b1c0198ec74c4929ae41b40e66a87fcdaa689b58d9599b40aa6f1aca77f4",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -34,10 +36,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:04:54.688Z",
       "message": null
     }
   }

@@ -21,14 +21,17 @@
     "rsl"
   ],
   "tags": [
-    "robust-locomotion"
+    "robust-locomotion",
+    "trip-entrapment",
+    "unstable-ground"
   ],
   "tldr": {
-    "en": "==new:A policy that sees only joint-encoder and IMU history==, trained with teacher-student learning and an adaptive terrain curriculum. The authors report ==result:no failures in forest tests and DARPA missions==.",
-    "ko": "==new:관절 엔코더와 IMU의 이력만 보는 정책==을 teacher-student 방식과 적응형 지형 커리큘럼으로 학습했다. ==result:숲 실험과 DARPA 임무에서 실패가 없었다==고 보고한다."
+    "en": "A blind quadruped controller is trained in simulation by ==new:distilling a teacher that sees terrain and contacts into a student that sees only a 2 s proprioceptive history==. On real ANYmal robots it ==result:walks at 0.452 m/s on moss and 0.338 m/s in mud, against 0.199 and 0.197 m/s for a model-based baseline==.",
+    "ko": "지형과 접촉을 보는 teacher를 2 s 길이의 고유수용 이력만 보는 student로 ==new:증류==하는 방식으로 시뮬레이션에서 시각 없는 사족 보행 제어기를 학습시킨다. 실제 ANYmal 로봇에서 이 제어기는 ==result:이끼 위에서 0.452 m/s, 진흙에서 0.338 m/s로 걷고 모델 기반 baseline은 각각 0.199 m/s와 0.197 m/s였다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "b12bb269e7bf9254de11f4b485718c318b5de5bb1f17fff5f336efc2150af82b",
+  "hero": "F4.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -38,10 +41,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:50:54.155Z",
       "message": null
     }
   }

@@ -1,0 +1,818 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A three-link model of human double stance ==new:turns foot placement after a stumble into limits on the hip torque that can hold the trunk up==. In treadmill trials, ==result:the hip lands 0.32 m behind the front foot's pressure center after an elevating step, against 0.12 m and 0.04 m after lowering and delayed lowering==, so short steps leave little torque margin and need a quick second step.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "People who stumble either carry the blocked leg over the obstacle or put it down early and step over with the other leg. Earlier work described these strategies and when they occur, but not which mechanical limits make one of them better or cause a fall.",
+    "proposal": "The authors assume that recovery means controlling the forward flexion of the trunk while both feet are on the ground. ==new:They express the available hip torque through the hip's position relative to each foot's center of pressure==, so each strategy gets its own torque limits.",
+    "validation": "Four healthy men walked on a treadmill at 1.1 m/s while a rope blocked the left leg during swing. ==result:Normal steps keep the required hip torque well inside the limits, while a delayed lowering step does not==. ==caveat:The effect of a slower step is simulated from a single measured trial, and only one fall occurred=="
+  },
+  "contributions": [
+    "A double-stance model that ==new:links step length directly to the maximal flexion and extension torque at the hip==.",
+    "The notion of a false double stance: both feet are down, but the hip is already ahead of the front foot's center of pressure, so the trunk cannot be controlled without accelerating the body.",
+    "Measured hip positions, trunk motion and ground forces for elevating, lowering and delayed lowering recoveries and one fall.",
+    "A mechanical argument that the ability to make quick steps limits recovery, and could serve as a measure of it."
+  ],
+  "terms": [
+    {
+      "term": "Elevating strategy",
+      "definition": "The blocked leg continues its step over the obstacle. Typical after a perturbation in early swing."
+    },
+    {
+      "term": "Lowering strategy",
+      "definition": "The blocked leg is put on the ground early and the other leg passes the obstacle. More frequent after a perturbation in mid or late swing."
+    },
+    {
+      "term": "Delayed lowering",
+      "definition": "An elevating attempt that fails and turns into lowering, after a perturbation in early swing."
+    },
+    {
+      "term": "CoPR, CoPL",
+      "definition": "Centers of pressure under the right and left foot. The left leg is the perturbed one and normally the leading limb at the next double stance; the right is the trailing limb."
+    },
+    {
+      "term": "GRF",
+      "definition": "Ground reaction force."
+    },
+    {
+      "term": "hsL, toR",
+      "definition": "Left heel strike and right toe-off: the start and end of the first double stance after the perturbation."
+    },
+    {
+      "term": "False double stance",
+      "definition": "A double stance with the hip ahead of the leading center of pressure. Only horizontal forces and leg weight can then extend the trunk."
+    },
+    {
+      "term": "Hip margin",
+      "definition": "The horizontal distance between the hip and a center of pressure. It is the lever arm of the vertical force. In the data, positive means the hip is ahead."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.642,
+        "x1": 0.79,
+        "y1": 0.902
+      },
+      "what": "The three-link sagittal model: a trunk and two variable-length legs that meet at the hip.",
+      "howToRead": "The upper ellipse is the trunk, the lower two are the legs. Each leg ends at a center of pressure (XCoPR, XCoPL), where horizontal and vertical ground forces act. Angles are measured from the horizontal.",
+      "finding": "The horizontal distance from the hip to each center of pressure is the lever arm of that foot's vertical force.",
+      "originalCaption": "Fig. 1. Three-link model used for the interpretation and simulation of the recovery",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 4,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.333,
+        "x1": 0.47,
+        "y1": 0.608
+      },
+      "what": "Stick figures of the perturbation and the two main recovery postures.",
+      "howToRead": "Left: left toe-off, then the left leg blocked in swing. Right: posture at left heel strike after elevating (top) and lowering (bottom). Compare the dotted hip line with the front foot.",
+      "finding": "Elevating puts the front foot well ahead of the hip. Lowering lands it almost under the hip.",
+      "originalCaption": "Fig. 2. Stick diagram representation of the perturbation and the possible recovery reactions",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.68,
+        "x1": 0.495,
+        "y1": 0.903
+      },
+      "what": "Length and duration of the perturbed left step for each trial, grouped by strategy.",
+      "howToRead": "Horizontal axis: step time; vertical axis: step length. Both are divided by the subject's normal value, so 1.0 is a normal step. Filled triangles are lowering, open triangles elevating, crosses delayed lowering.",
+      "finding": "Elevating steps are close to normal length but mostly slower. Lowering steps are short and mostly quick; delayed lowering steps are the shortest group on average, with step times scattered on both sides of normal.",
+      "originalCaption": "Fig. 3. Normalized step length and step time with the corresponding classification according to the strategy",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.622,
+        "x1": 0.925,
+        "y1": 0.847
+      },
+      "what": "Hip position relative to both feet at left heel strike after the perturbation.",
+      "howToRead": "Horizontal axis: hip relative to the right foot; vertical axis: hip relative to the left foot. Negative on the vertical axis means the hip is still behind the left foot. Small dots are normal steps.",
+      "finding": "Elevating trials lie near normal gait. Lowering and delayed lowering move up toward zero margin, and the fall sits alone in the upper left.",
+      "originalCaption": "Fig. 4. Hip positions with respect to the left (CoPL) and right (CoPR) limbs at the heel strike left after the perturbation. The normal gait values (No pert) are also included. In the fall, the hip was ahead of the CoPL (0.29 m) and behind the CoPR (−0.08 m). The step length was negative; thus CoPL was the trailing limb in this case. There are several trials where the hip was ahead of the leading limb but with values smaller than 0.035 m",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.407,
+        "x1": 0.92,
+        "y1": 0.64
+      },
+      "what": "Torque limits and measured hip torque in a normal double stance.",
+      "howToRead": "Time runs from heel strike at 0 s to toe-off at 0.16 s (vertical line). The thick dashed curves are the extension and flexion limits; the lines near zero are the measured torque.",
+      "finding": "With a 0.59 m step, the measured torque stays far from both limits.",
+      "originalCaption": "Fig. 6. Maximal hip torques versus the hip torques during a normal double-stance phase. Heel strike occurs at 0 s and toe-off at 0.16 s (dashed vertical line). The measured moments correspond to the torque calculated with the model presented here (solid) and to the moment calculated with the eight-segment model used only for the measurements",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.12,
+        "x1": 0.49,
+        "y1": 0.352
+      },
+      "what": "The same torque comparison after a delayed lowering recovery.",
+      "howToRead": "Same layout as Fig. 6, but with a different torque scale. Toe-off is at 0.125 s. Compare the measured curves with the upper dashed limit.",
+      "finding": "With a 0.11 m step, ==result:the measured torque lies above the extension limit for almost the whole phase, unlike in normal gait==.",
+      "originalCaption": "Fig. 7. Maximal hip torques versus the hip torques during the double-stance phase after a perturbation with a delayed lowering strategy. Heel strike occurs at 0 s and toe-off at 0.125 s (dashed vertical line). The measured moments correspond to the torque calculated with the model presented here (solid) and to the moment calculated with the eight-segment model used only for the measurements. The configuration of the body exceeds the model predictions",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.643,
+        "x1": 0.485,
+        "y1": 0.867
+      },
+      "what": "Hip position and total horizontal ground force at the end of the first double stance.",
+      "howToRead": "Horizontal axis: hip relative to the left foot, positive when the hip is ahead. Vertical axis: total horizontal force; positive pushes the body forward.",
+      "finding": "Normal and elevating steps end with a braking force. When the hip is near or past the front foot, the force pushes forward.",
+      "originalCaption": "Fig. 8. Scatter plot of the hip position with respect to the leading limb (CoPL) and the total horizontal GRF at the end of the double stance after the perturbation (toR). The responses are classified according to the strategy. Normal walking (No pert) and the falling case (Fall) are also included",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "What mechanically decides between recovering and falling after a stumble?",
+      "kind": "intro",
+      "lead": "Recovery strategies had been described by what the legs do, but control of the trunk appears to decide the outcome. The paper asks how the foot placement of each strategy limits that control.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Three reactions to a blocked swing leg are known:\n\n- **Elevating:** continue the perturbed step, mostly after a perturbation in early swing.\n- **Lowering:** put the leg down and pass the obstacle with the other leg, mostly in mid or late swing.\n- **Delayed lowering:** start elevating, fail, then lower.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "These names cover only the legs during one step, while recovery takes several steps and depends on trunk flexion. An earlier model of the lowering strategy in the elderly found that body tilt must stay below 25° to recover within the step, and that tilt depends more on response time than on gait speed. It did not predict falls that happen in later recovery steps.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors therefore ==new:write the trunk torque in terms of the ground forces and where they act==. Since foot placement sets where they act, the limits of each strategy follow from it.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and methods",
+      "heading": "From foot placement to the torque that can hold the trunk",
+      "kind": "method",
+      "lead": "Treadmill trials supply step lengths, hip positions and trunk states. A three-link model turns them into the largest flexion and extension torque available at the hip.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "Experiments: blocking the left leg"
+        },
+        {
+          "type": "text",
+          "md": "Four healthy young men walked at 1.1 m/s on a treadmill. A rope tied to the left lower leg was blocked without warning during swing, in random order and at random intervals. Blocks lasted 250 ms or 450 ms in early swing, and 250 ms in mid or late swing. A loose harness caught falls; a tensed rope counted as a fall.",
+          "sources": [
+            {
+              "section": "2.1",
+              "table": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Five VICON cameras recorded motion, and pressure insoles recorded vertical force and centers of pressure at 50 Hz. Inverse dynamics on a separate eight-segment body model gave the joint forces and moments used for comparison.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "Model: three links and two contact points"
+        },
+        {
+          "type": "text",
+          "md": "The input is the position of both feet and the hip; the output is the range of possible hip torque. As Fig. 1 shows, the trunk is an inverted pendulum on the hip, and each leg is a link of variable length from the hip to the center of pressure.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{hip}=(I_{CT}+a_T^2 m_T)\\,\\ddot{\\theta}_T+m_T a_T\\left((\\ddot{y}_{hip}+g)\\cos\\theta_T-\\ddot{x}_{hip}\\sin\\theta_T\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{hip}",
+              "meaning": "hip torque acting on the trunk"
+            },
+            {
+              "symbol": "I_{CT}",
+              "meaning": "trunk inertia about its center of mass"
+            },
+            {
+              "symbol": "m_T",
+              "meaning": "trunk mass"
+            },
+            {
+              "symbol": "a_T",
+              "meaning": "distance from the hip to the trunk's center of mass"
+            },
+            {
+              "symbol": "\\theta_T",
+              "meaning": "trunk angle from the horizontal"
+            },
+            {
+              "symbol": "x_{hip}, y_{hip}",
+              "meaning": "horizontal and vertical hip position"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravity, 9.81 m/s²"
+            }
+          ],
+          "purpose": "Links trunk motion to hip torque. It is integrated forward to see where the trunk goes under a given torque."
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{hip}=F^{x}_{gR}\\,y_{hip}+F^{x}_{gL}\\,y_{hip}-F^{y}_{gR}(x_{hip}-x_{CoPR})+F^{y}_{gL}(x_{CoPL}-x_{hip})+m_L g\\,(b_R\\cos\\theta_R+b_L\\cos\\theta_L)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{hip}",
+              "meaning": "hip torque"
+            },
+            {
+              "symbol": "F^{x}_{gR}, F^{x}_{gL}",
+              "meaning": "horizontal ground force under the right and left foot"
+            },
+            {
+              "symbol": "F^{y}_{gR}, F^{y}_{gL}",
+              "meaning": "vertical ground force under the right and left foot"
+            },
+            {
+              "symbol": "x_{hip}, y_{hip}",
+              "meaning": "horizontal and vertical hip position"
+            },
+            {
+              "symbol": "x_{CoPR}, x_{CoPL}",
+              "meaning": "center of pressure of the right and left foot"
+            },
+            {
+              "symbol": "m_L",
+              "meaning": "mass of one leg, equal for both"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravity"
+            },
+            {
+              "symbol": "b_R, b_L",
+              "meaning": "distance from the hip to each leg's center of mass"
+            },
+            {
+              "symbol": "\\theta_R, \\theta_L",
+              "meaning": "leg angles from the horizontal"
+            }
+          ],
+          "purpose": "Expresses the same hip torque through the ground forces and the distances between hip and feet."
+        },
+        {
+          "type": "text",
+          "md": "Vertical force can only push, and body weight and vertical acceleration bound it. Horizontal force is bounded by friction. With the hip between the feet, the extremes occur when all vertical force is on one foot: the front foot extends the trunk, the rear foot flexes it.",
+          "sources": [
+            {
+              "section": "2.2",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{flex}=F^{y}_{g}\\,(x_{CoPR}-x_{hip}),\\qquad M^{z}_{ext}=F^{y}_{g}\\,(x_{CoPL}-x_{hip})",
+          "number": "5a, 5b",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{flex}, M^{z}_{ext}",
+              "meaning": "maximal flexion (5a) and extension (5b) torque at the hip; the paper writes both as M_hip"
+            },
+            {
+              "symbol": "F^{y}_{g}",
+              "meaning": "maximal vertical ground force"
+            },
+            {
+              "symbol": "x_{CoPR}",
+              "meaning": "center of pressure of the trailing right foot"
+            },
+            {
+              "symbol": "x_{CoPL}",
+              "meaning": "center of pressure of the leading left foot"
+            },
+            {
+              "symbol": "x_{hip}",
+              "meaning": "horizontal hip position"
+            }
+          ],
+          "purpose": "Gives the torque limits from step length and hip path alone. A front foot close to the hip leaves almost no extension torque."
+        },
+        {
+          "type": "text",
+          "md": "If the hip is ahead of the front foot's center of pressure, both vertical forces flex the trunk. The authors call this a false double stance: only horizontal force and leg weight can still extend the trunk, and that force also accelerates the body forward.",
+          "sources": [
+            {
+              "section": "2.2.2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.3",
+          "text": "Simulation: what if the step were slower?"
+        },
+        {
+          "type": "text",
+          "md": "Swing speed and swing time set the step length. The model computes the torque limits from it, then integrates the trunk motion under those limits. Trunk starting values come from measurements, and the hip moves forward at 1.1 m/s. ==caveat:The centers of pressure are assumed not to move during double stance==.",
+          "sources": [
+            {
+              "section": "2.2.1",
+              "page": 3
+            },
+            {
+              "section": "2.3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.4",
+          "text": "Data analysis"
+        },
+        {
+          "type": "text",
+          "md": "K-means clustering on step length and time, normalized to each subject's normal gait, sorted the trials into three strategies. ANOVA with a post hoc test at the 0.05 level compared hip positions and trunk angles between strategies.",
+          "sources": [
+            {
+              "section": "2.4",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "Which strategies leave enough torque to stop the trunk?",
+      "kind": "experiment",
+      "lead": "Elevating steps land the front foot nearly as far ahead of the hip as normal steps do. Lowering and delayed lowering steps are so short that the trunk cannot be stopped in the first double stance, and a slower next step fails too.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Elevating",
+              "definition": "6 trials. The blocked leg completes its step."
+            },
+            {
+              "name": "Lowering",
+              "definition": "18 trials. The blocked leg is put down early."
+            },
+            {
+              "name": "Delayed lowering",
+              "definition": "12 trials. An elevating attempt ends in lowering."
+            },
+            {
+              "name": "Fall",
+              "definition": "1 trial, subject A, at the first perturbation."
+            },
+            {
+              "name": "No pert",
+              "definition": "79 normal steps for reference."
+            },
+            {
+              "name": "Hip position",
+              "definition": "Hip minus center of pressure, in meters. Positive means the hip is ahead of that foot."
+            },
+            {
+              "name": "Reference torque",
+              "definition": "Hip torque from inverse dynamics on the eight-segment model, compared with the three-link model."
+            }
+          ],
+          "source": {
+            "section": "3.1",
+            "table": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Experimental results"
+        },
+        {
+          "type": "text",
+          "md": "Body posture at the next double stance depends on the strategy, as Fig. 2 sketches. In Fig. 3, elevating steps stay near normal length, while the other two strategies give clearly shorter steps.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "2",
+              "page": 4
+            },
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Mean hip position relative to each foot, in m (SD)",
+          "columns": [
+            "Strategy",
+            "Trailing foot (CoPR), hsL",
+            "Trailing foot (CoPR), toR",
+            "Leading foot (CoPL), hsL",
+            "Leading foot (CoPL), toR"
+          ],
+          "rows": [
+            [
+              "Elevating (n = 6)",
+              "0.21 (0.04)",
+              "0.33 (0.05)",
+              "−0.32 (0.04)",
+              "−0.20 (0.04)"
+            ],
+            [
+              "Lowering (n = 18)",
+              "0.10 (0.06)",
+              "0.15 (0.10)",
+              "−0.12 (0.08)",
+              "−0.05 (0.08)"
+            ],
+            [
+              "Delayed lowering (n = 12)",
+              "0.1 (0.03)",
+              "0.15 (0.06)",
+              "−0.04 (0.03)",
+              "−0.01 (0.05)"
+            ],
+            [
+              "Fall (n = 1)",
+              "−0.08",
+              "−0.11",
+              "0.26",
+              "0.29"
+            ],
+            [
+              "No pert (n = 79)",
+              "0.18 (0.04)",
+              "0.33 (0.05)",
+              "−0.39 (0.04)",
+              "−0.26 (0.02)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:At heel strike the hip is 0.32 m behind the front foot after elevating, but only 0.12 m after lowering and 0.04 m after delayed lowering==. Normal gait has 0.39 m. The paper reports the differences between strategies as significant, without test statistics. In the fall, the left foot landed behind the right one, so the left foot was the trailing limb (Fig. 4).",
+          "sources": [
+            {
+              "table": "2",
+              "page": 5
+            },
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "The trunk also leans and rotates more in the hard cases:\n\n- **Trunk angle at heel strike:** 82° for delayed lowering, against 87° for elevating and 86° for lowering (90° is upright).\n- **Trunk angular velocity:** 19 °/s (extension) for elevating, −21 °/s for lowering and −30 °/s for delayed lowering (both flexion).",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Simulation of the recovery double stance"
+        },
+        {
+          "type": "text",
+          "md": "In normal gait the measured torque stays well inside the limits (Fig. 6). At heel strike the extension limit is ~370 N m (Fig. 6), while the measured torque is close to zero.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 shows a delayed lowering trial with a 0.11 m step. The hip passes the front foot, the extension limit turns negative, and ==result:the measured torque exceeds what vertical force could supply, whereas in normal gait it stays inside==. The missing part has to come from horizontal force.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 supports this. At the end of double stance the total horizontal force is negative for normal and elevating steps, and becomes positive when the hip is close to or past the front foot. That force helps extend the trunk but pushes the body forward and shortens the double stance.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "The next step must then be quick. In one measured delayed lowering trial, the recovery step covered 0.74 m in 0.38 s, or 1.9 m/s. The authors simulated 1.7 m/s with a swing time of 0.3 s, which gives a shorter step. ==result:At the reduced speed even the maximal torque could not extend the trunk, while the measured step recovered==. ==caveat:Swing time was changed together with speed, so the result is not due to speed alone==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 6
+            },
+            {
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "Is step speed the real limit on recovery?",
+      "kind": "experiment",
+      "lead": "The model explains why elevating can end the disturbance in one step while lowering needs at least one more. The authors conclude that the ability to step quickly limits recovery, though they do not measure maximal step speed.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1-4.2",
+          "text": "One long step or several quick ones"
+        },
+        {
+          "type": "text",
+          "md": "For a normal step length, vertical force alone controls the trunk, independently of forward body acceleration. ==result:An elevating step is long enough to do this in the first double stance; the shorter lowering steps need one or more quick extra steps==. Longer blocks slow the step more and should be harder to survive, which agrees with earlier experiments on stumble duration.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 6
+            },
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two implications follow. The distance between hip and center of pressure can serve as a measure of recovery. Sensing the center of pressure under the foot should also matter for balance, which fits reports of altered gait after loss of plantar sensation. The treadmill is considered valid because earlier studies saw similar strategies on the ground.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            },
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "The one fall"
+        },
+        {
+          "type": "text",
+          "md": "The hip was too far ahead of the supporting foot at the end of double stance, and the following step was not quick enough. The authors argue that falling after one step and falling after several steps share this mechanism and differ only in how fast the person can step. ==caveat:This rests on a single fall==.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 7
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.4",
+          "text": "Horizontal force and friction"
+        },
+        {
+          "type": "text",
+          "md": "With the hip between the feet, horizontal force hardly changes the maximal torque. Its influence grows as the margins shrink. Once the hip is ahead of the front foot, extending the trunk requires a forward push, in effect a jump. Very low friction limits this force, so on ice steps must be very short and weight transfer very quick.",
+          "sources": [
+            {
+              "section": "4.4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.5",
+          "text": "Maximal step speed"
+        },
+        {
+          "type": "text",
+          "md": "The blocked leg stops while the hip keeps moving, so the immediate goal is to place a foot ahead of the hip. How quickly a person can do that bounds the recovery.",
+          "sources": [
+            {
+              "section": "4.5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Conclusions",
+      "heading": "Put a foot far enough ahead of the hip, and do it quickly",
+      "kind": "conclusion",
+      "lead": "Adequate foot placement is a necessary condition for stopping trunk flexion after a stumble. If the step is too slow, the hip extension torque is too small and several quick steps are needed.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The position of the front foot sets the ability to keep the trunk upright, which the authors see as the main objective in avoiding a fall. They conclude that ==result:the ability to make quick steps determines the outcome of the recovery==. The abstract suggests using it as a measure of a person's ability to recover.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            },
+            {
+              "page": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "The horizontal distance from the hip to the front foot's center of pressure is a simple recovery margin: it is the lever arm for stopping the trunk.",
+    "Both feet on the ground does not mean control. If the hip is past the front foot, vertical force can only tip the trunk further.",
+    "Elevating can absorb the disturbance in one step; lowering trades that for a quick second step.",
+    "For a biped controller, the model suggests checking reachable step length and swing speed before choosing between elevating and lowering. The paper itself studies only humans.",
+    "Horizontal force can rescue the trunk, but it accelerates the body forward and depends on friction."
+  ],
+  "limitations": [
+    {
+      "text": "The vertical-force torque limit is not valid once the hip passes the front foot; the authors note that the delayed lowering posture exceeds the model predictions.",
+      "by": "author"
+    },
+    {
+      "text": "The model is simplified by assuming that the centers of pressure do not move during double stance.",
+      "by": "author"
+    },
+    {
+      "text": "Only four healthy young men were tested, although the motivation is falls in the elderly. Nothing shows that the step speed limits transfer.",
+      "by": "reading"
+    },
+    {
+      "text": "The claim about step speed rests on one simulated variation of one trial, in which swing speed and swing time changed together. No threshold speed is given.",
+      "by": "reading"
+    },
+    {
+      "text": "Only one fall occurred, so the model's link between hip position and falling is not tested statistically.",
+      "by": "reading"
+    },
+    {
+      "text": "The limits come from geometry and vertical force. Muscle strength and torque build-up time are not modeled, and the value used for the maximal vertical force is not reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The Fig. 4 caption puts the hip 0.29 m ahead of CoPL at heel strike in the fall. Table 2 lists 0.26 m at heel strike and 0.29 m at toe-off.",
+    "Equation (5a) is labeled maximal flexion torque and (5b) maximal extension torque, but Section 3.2 uses (5a) for the maximal (extension) torque and (5b) for the minimal one.",
+    "Table 1 prints a mean age of 26 (SD 3) and a mean height of 179 cm. The listed ages 28, 40, 22 and 24 average 28.5 with a much larger spread, and the listed heights average 178 cm.",
+    "Section 3.1 gives the elevating strategy a mean trunk velocity of 19 °/s, then attaches a mean of −21 °/s to 'the elevating and lowering strategies'. The digest reads −21 °/s as the lowering value.",
+    "Section 4.4 cites Fig. 9 for the change of horizontal force during normal double stance, but Fig. 9 shows stick diagrams of a delayed lowering recovery."
+  ]
+}

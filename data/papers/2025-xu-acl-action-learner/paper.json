@@ -12,20 +12,23 @@
   "date": "2025-03",
   "links": {
     "arxiv": "2503.21401",
+    "project": "https://github.com/ACT-legmotion/ACL-ActionLearner",
     "code": "https://github.com/ACT-legmotion/ACL-ActionLearner"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "A single policy that ==new:uses fault-specific teachers as a style reward instead of strict imitation==. A Go2 ==result:walks with one or two failed joints==. ==caveat:No quantitative metrics reported==.",
-    "ko": "고장별 teacher의 동작을 ==new:강제로 모방하지 않고 스타일 보상으로 쓰는 단일 정책==이다. Go2에서 ==result:관절 하나나 둘이 고장 나도 걷는 모습==을 보였다. ==caveat:정량 지표는 없다==."
+    "en": "AcL trains one teacher policy per fault case and ==new:uses the teachers' actions as a style reward, not as targets to copy==, so a single student policy learns all limping gaits. A Unitree Go2 with torque-free joints ==result:switches from normal to limping gait and back without an external command==, but ==caveat:the paper reports no success rates or baseline comparison==.",
+    "ko": "AcL은 고장 사례마다 teacher 정책을 하나씩 학습시키고 ==new:teacher의 행동을 따라 하는 목표가 아니라 스타일 보상으로 사용해서== 하나의 student 정책이 모든 절뚝거리는 보행을 익히게 한다. 관절 토크를 잃은 Unitree Go2는 ==result:외부 명령 없이 정상 보행에서 절뚝거리는 보행으로 전환하고 다시 돌아온다==. 다만 ==caveat:논문은 성공률도 baseline 비교도 보고하지 않는다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "b7b9b51d951747f53f2a1c6f6a124c8aba3908ca5286b16da624622660fc5411",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -35,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:29:57.056Z",
       "message": null
     }
   }

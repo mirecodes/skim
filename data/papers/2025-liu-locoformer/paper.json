@@ -7,24 +7,26 @@
     "Deepak Pathak",
     "Ananye Agarwal"
   ],
-  "venue": "CoRL",
+  "venue": "CoRL 2025",
   "date": "2025-09",
   "links": {
     "arxiv": "2509.23745",
-    "project": "https://generalist-locomotion.github.io/"
+    "project": "https://generalist-locomotion.github.io"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
     "fault-tolerance",
-    "robust-locomotion"
+    "robust-locomotion",
+    "biped-humanoid"
   ],
   "tldr": {
-    "en": "==new:Trains on procedurally generated robots with a long memory that spans trials==. On ten unseen robots, ==result:normalized displacement is 0.96, close to the expert's 0.99==.",
-    "ko": "==new:절차적으로 만든 로봇들로 학습하고 시도를 넘나드는 긴 이력을 기억==한다. 처음 보는 로봇 10종에서 ==result:정규화 변위 0.96으로 전용 정책의 0.99에 근접==했다."
+    "en": "One Transformer-XL policy, trained with RL on procedurally generated robots, ==new:adapts to an unseen body using seconds of history that carries over from failed trials==. On ten unseen simulated robots it ==result:scores 0.96 zero-shot and 0.98 after 5 s, against 0.99 for per-robot experts==.",
+    "ko": "절차적으로 생성한 로봇에서 RL로 학습한 단일 Transformer-XL 정책은 ==new:실패한 시행에서 이어지는 수 초의 이력으로 처음 보는 로봇 몸체에 적응한다==. 처음 보는 시뮬레이션 로봇 10종에서 ==result:zero-shot 0.96, 5초 적응 후 0.98을 기록해 로봇별 expert의 0.99에 근접한다==."
   },
-  "hero": "hero.webp",
+  "koSource": "da4f065d9323e39058e5f0c06d86b9f4e618c70e5e08b296936f35ee1b8a60cb",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -35,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:25:03.681Z",
       "message": null
     }
   }

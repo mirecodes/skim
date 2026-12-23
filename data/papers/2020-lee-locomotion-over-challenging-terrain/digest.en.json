@@ -1,0 +1,1056 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A blind quadruped controller is trained in simulation by ==new:distilling a teacher that sees terrain and contacts into a student that sees only a 2 s proprioceptive history==. On real ANYmal robots it ==result:walks at 0.452 m/s on moss and 0.338 m/s in mud, against 0.199 and 0.197 m/s for a model-based baseline==.",
+  "heroFigure": "F4",
+  "overview": {
+    "problem": "Natural ground deforms, slips and hides obstacles, and cameras or LiDAR cannot measure friction or compliance reliably. Conventional controllers answer with state machines, contact estimators and scripted reflexes, which grow complex and still fail in corner cases.",
+    "proposal": "The controller uses only joint encoders and an IMU. ==new:A temporal convolutional network learns from a privileged teacher, on terrains that a particle filter keeps at medium difficulty==. No contact or slip detector is built in.",
+    "validation": "The same policy per robot generation runs outdoors, in the DARPA Subterranean Challenge and in indoor tests with steps, payload and slippery ground. ==result:It had no failures in four 60-minute missions, and it climbs steps that stop the baseline==. ==caveat:Ablations are in simulation only, and each hardware step height has 10 trials==."
+  },
+  "contributions": [
+    "A proprioceptive policy that ==new:reads up to 2 s of history with a TCN== instead of a snapshot of the current state, and so needs no explicit contact or slip estimation.",
+    "Two-stage privileged training for rough terrain: ==new:the teacher is itself trained by reinforcement learning, without expert demonstrations==.",
+    "An adaptive terrain curriculum that ==new:tracks terrain parameters of medium traversability with a particle filter==.",
+    "Zero-shot transfer from rigid simulated terrain to mud, snow, moss, rubble, vegetation and running water on two ANYmal generations."
+  ],
+  "terms": [
+    {
+      "term": "Proprioception",
+      "definition": "Sensing of the robot's own body. Here: joint encoders and IMU, plus base velocity and orientation from a state estimator that uses them."
+    },
+    {
+      "term": "Privileged information (x_t)",
+      "definition": "Noiseless simulator data the real robot cannot measure: terrain normals and heights around each foot, contact states and forces, friction coefficients and external force on the base."
+    },
+    {
+      "term": "Teacher and student",
+      "definition": "The teacher is trained by RL with privileged information. The student imitates it from proprioception alone and is the policy deployed on the robot."
+    },
+    {
+      "term": "TCN-N",
+      "definition": "Student with a temporal convolutional network that sees N past steps of 0.02 s. TCN-100 covers 2 s and is the deployed default."
+    },
+    {
+      "term": "Traversability",
+      "definition": "Share of state transitions on a terrain in which the robot moves in the commanded direction faster than 0.2 m/s, from 0 to 1."
+    },
+    {
+      "term": "Terrain desirability",
+      "definition": "Probability that the traversability of a terrain lies between 0.5 and 0.9, meaning neither too hard nor too easy."
+    },
+    {
+      "term": "Foot trajectory generator (FTG)",
+      "definition": "A fixed function that turns a leg's phase into a vertical stepping motion. The policy changes its frequency and adds position residuals."
+    },
+    {
+      "term": "Foot-trapping reflex",
+      "definition": "Learned reaction in which a foot that hits a step is lifted higher in the next swing. It was not specified in training."
+    },
+    {
+      "term": "Mechanical COT",
+      "definition": "Dimensionless cost of transport: positive actuator power divided by weight times speed. Lower is better."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The model-based ANYmal controller of refs. [1, 26], which takes a target base velocity. It is called state of the art by the authors."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F4",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.213,
+        "x1": 0.934,
+        "y1": 0.663
+      },
+      "what": "The full method: two-stage policy training, terrain curriculum and control architecture.",
+      "howToRead": "Panel A shows the teacher on top and the student below; red arrows are the two imitation targets. Panel B is the particle filter loop, read top to bottom. Panel C is the controller, with motion generation on the left and tracking on the right.",
+      "finding": "The student copies the teacher's action and its latent terrain code, and it inherits the teacher's final MLP layers.",
+      "originalCaption": "Fig. 4. Overview of the presented approach. (A) Two-stage training process. (B) An adaptive terrain curriculum synthesizes terrains at an appropriate level of difficulty during the course of training. (C) Architecture of the locomotion controller.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.522,
+        "y0": 0.055,
+        "x1": 0.934,
+        "y1": 0.347
+      },
+      "what": "Real deployments in nature and in the DARPA Subterranean Challenge.",
+      "howToRead": "Each panel is named above the photo. A-C show ANYmal-C, D-G show ANYmal-B. Panels D-F are the three places measured in Table 1.",
+      "finding": "Snow, loose rock, water, moss, mud and vegetation were all absent from training. The stairs in G have an 18 cm rise and a slope of about 45°.",
+      "originalCaption": "Fig. 2. A number of specific deployments. (A-F) Zero-shot generalization to slippery and deforming terrain. (G) Steep descent during the DARPA Subterranean Challenge. The stair rise is 18 cm and the slope is ∼ 45°.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.066,
+        "y0": 0.107,
+        "x1": 0.925,
+        "y1": 0.765
+      },
+      "what": "Indoor hardware tests: debris, foot trapping, steps, payload and direction tracking.",
+      "howToRead": "A-C are photo sequences; red curves trace the foot. In E, compare success rate at the same step height. F and G are polar plots over command direction, with 0° at the front; a round, centred curve is good in F, and a small one is good in G.",
+      "finding": "The learned controller climbs higher steps than the baseline, and ==result:its heading error stays within 10° with payload, against ~30° (Fig. 3) for the baseline sideways==.",
+      "originalCaption": "Fig. 3. Evaluation in an indoor environment. (A) Locomotion over unstable debris. (B) The policy exhibits a foot-trapping reflex and overcomes a 16.8 cm step. (C) The policy learns to appropriately handle obstructions irrespective of the contact location. (D) Controlled experiments with steps and payload. (E) Success rates for different step heights. (F) Mean linear speed for different command directions on flat terrain. (G) Mean heading errors for different command directions on flat terrain.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.066,
+        "y0": 0.098,
+        "x1": 0.925,
+        "y1": 0.76
+      },
+      "what": "Simulation ablations of memory length, privileged training and the adaptive curriculum.",
+      "howToRead": "Panel A shows the test setups. B-D compare memory lengths, E-G training with and without a teacher, H-J the teacher with and without the curriculum. Error bars are 95 % confidence intervals over 5 seeds.",
+      "finding": "Memory length matters on steps but hardly on slopes, while the curriculum helps on both. Without privileged training the TCN-20 policy scores zero on slopes and steps.",
+      "originalCaption": "Fig. 5. Ablation studies. We trained each model 5 times using different random seeds. Error bars denote 95 % confidence intervals. (A) Test setups. (B-D) Importance of memory length N in the TCN-N encoder. (E-G) Importance of privileged training. (H-J) Importance of the adaptive curriculum.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.137,
+        "x1": 0.934,
+        "y1": 0.722
+      },
+      "what": "What the student policy knows and attends to while its left front foot is trapped by a 16.8 cm step.",
+      "howToRead": "Columns i-v are moments in time. Row B shows decoded terrain: red ellipsoids are height estimates, taller means less certain. Row C plots how strongly each past instant affects the foot height command; FT marks the collision. Panel D splits this over input channels at 3.4 s.",
+      "finding": "The collision at about 2.1 s keeps influencing the foot height command during the step-up, mainly through the joint measurements of the trapped leg.",
+      "originalCaption": "Fig. 6. Analysis of the emergent foot-trapping reflex. FT denotes the first contact of the LF foot with the step (foot-trapping event). (A) The LF foot hits the step and then manifests higher foot clearance. (B) Reconstructed terrain information from TCN embeddings. (C) Input saliency at different moments. (D) Saliency map unrolled across input channels at 3.4 s.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Can a blind robot walk on ground it was never trained on?",
+      "kind": "intro",
+      "lead": "Rough natural ground defeats both external sensing and hand-built reflex logic. The paper argues that a policy with memory, a privileged teacher and an adaptive curriculum is enough, even when training uses only rigid terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Natural terrain is irregular, soft, slippery and cluttered. Cameras and LiDAR cannot measure friction or compliance, and snow, water and plants block them. The robot must therefore depend on proprioception, the sensing of its own body.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two lines of earlier work fall short:\n\n- Conventional controllers use state machines with contact and slip estimators. Their tuned thresholds become erratic in mud, snow or vegetation, and complexity grows with each scenario.\n- Reinforcement learning (RL) had simplified controller design, but mostly on flat or mildly textured laboratory floors.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors keep two known tools for sim-to-real transfer, a learned actuator model and randomized physics. They found these insufficient on rough terrain and ==new:added a history-based policy, a privileged teacher and an adaptive terrain curriculum==.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Results",
+      "heading": "Does it hold up outdoors and against a model-based controller?",
+      "kind": "experiment",
+      "lead": "The learned controller was faster and more efficient than the baseline on moss and mud, and the authors report no failures in the forest or in competition. Indoors it climbed higher steps and tolerated a 10 kg payload that the baseline could not handle on steps.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "The TCN-100 student policy, trained only in simulation. Robots of the same generation use exactly the same controller everywhere, without tuning."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Model-based ANYmal controller of refs. [1, 26]. Commanded at 0.2 m/s and 0.6 m/s (its maximum) on steps, and at 0.4 m/s in the tracking test."
+            },
+            {
+              "name": "Robots",
+              "definition": "ANYmal-B (forest and DARPA challenge) and ANYmal-C (snow, rocks, stream and indoor tests), with different kinematics, inertia and actuators."
+            },
+            {
+              "name": "Outdoor test",
+              "definition": "Average speed and mechanical COT on moss, mud and vegetation. Falls of the baseline are not counted; an operator resets it. Number of runs: not reported."
+            },
+            {
+              "name": "Step test",
+              "definition": "The robot is driven straight at one step for 10 s. Success means front and hind legs both cross it. 10 trials per height."
+            },
+            {
+              "name": "Payload test",
+              "definition": "A 10 kg load, 22.7 % of robot weight, never simulated in training."
+            },
+            {
+              "name": "Tracking test",
+              "definition": "Flat ground, 8 command directions. Heading error is the angle between commanded and actual base velocity. Method of measuring ground truth: not reported."
+            }
+          ],
+          "source": {
+            "section": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "Natural environments"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the main deployments. The ground deforms, crumbles and pulls on the legs, and ==new:none of these properties appeared in training==. In the forest the baseline managed flat, open patches but often failed at loose branches, thick vegetation and mud.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "Locomotion in the forest",
+          "columns": [
+            "Terrain",
+            "Speed, ours (m/s)",
+            "Speed, baseline (m/s)",
+            "COT, ours",
+            "COT, baseline"
+          ],
+          "rows": [
+            [
+              "Moss",
+              "0.452",
+              "0.199",
+              "0.423",
+              "0.625"
+            ],
+            [
+              "Mud",
+              "0.338",
+              "0.197",
+              "0.692",
+              "0.931"
+            ],
+            [
+              "Vegetation",
+              "0.248",
+              "–",
+              "1.23",
+              "–"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The learned controller is faster and has a lower COT than the baseline on both moss and mud==. ==caveat:The baseline numbers cover only the stretches where it did not fall==, so the table understates the gap. No baseline value is given for vegetation.",
+          "sources": [
+            {
+              "section": "2",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "DARPA Subterranean Challenge"
+        },
+        {
+          "type": "text",
+          "md": "Team CERBERUS used the controller in the Urban Circuit in place of its earlier model-based one. It drove two ANYmal-B robots in ==result:four missions of 60 minutes with a zero failure rate==, including a steep staircase. Operators could steer remotely but not touch the robots.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Indoor experiments"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 collects the indoor tests. The robot walks in all directions over loose boards that shift under its feet. It also shows a foot-trapping reflex: when a foot is caught by a 16.8 cm step, the policy lifts it higher. ==new:The reflex emerged without being specified==, and it also works for a hit at mid-shin, where a trigger based on foot contact would not fire.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Maximum foot clearance per leg",
+          "columns": [
+            "Leg",
+            "Flat terrain (cm)",
+            "At the step (cm)"
+          ],
+          "rows": [
+            [
+              "Left front",
+              "12.9",
+              "22.5"
+            ],
+            [
+              "Right front",
+              "13.6",
+              "18.5"
+            ],
+            [
+              "Left hind",
+              "13.5",
+              "16.6"
+            ],
+            [
+              "Right hind",
+              "9.06",
+              "15.9"
+            ]
+          ],
+          "source": {
+            "section": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "For the front legs, the step value is the clearance during foot trapping. For the hind legs, it is the clearance while the front legs are already above the step.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Success rate when stepping up",
+          "columns": [
+            "Step height",
+            "Ours",
+            "Ours, 10 kg",
+            "Baseline 0.2 m/s",
+            "Baseline 0.6 m/s"
+          ],
+          "rows": [
+            [
+              "6.6 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~70% (Fig. 3)"
+            ],
+            [
+              "10.1 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~30% (Fig. 3)"
+            ],
+            [
+              "13.4 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ],
+            [
+              "17.1 cm",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ],
+            [
+              "20.1 cm",
+              "~20% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3E",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "With the 10 kg payload ==result:the learned controller still crosses steps up to 13.4 cm, while the baseline crosses none==. Stepping down is easier: the learned controller succeeds at every tested height, and the baseline without payload degrades from 15.7 cm upward.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3E",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On flat ground the learned controller moves at around 0.4 m/s in every direction, with or without payload. ==result:Its average heading error stays within 10°, while the baseline reaches ~30° in the lateral direction==. The baseline fails with the payload at 0.6 m/s.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3F-G",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On a wet whiteboard the baseline loses balance and falls, while the learned controller adapts and keeps going in the commanded direction. ==caveat:The comparison with the baseline is shown only as a video, without success rates==.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Discussion",
+      "heading": "Simple rigid training worlds can be enough, but blindness has limits",
+      "kind": "conclusion",
+      "lead": "The results suggest that mud, snow or plants need not be simulated for a policy to cope with them. The controller still knows only one gait and cannot foresee danger.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Simulators handle soft contact, slippage and crumbling ground poorly, and accurate models would be too slow for RL. ==new:Training here used only rigid terrain without vegetation or compliance==, yet the policy coped with the field conditions.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors name two limits:\n\n- Only a trot appears, although the robot can perform other gaits. Training that rewards diversity might bring them out.\n- ==caveat:A blind robot walks off a cliff if told to==, and its gait is conservative because it must feel the ground with its body.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The next step they propose is a hybrid controller that uses vision when it is available and falls back on proprioception when it is not.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Materials and Methods",
+      "heading": "How a privileged teacher, memory and a terrain curriculum make a blind policy",
+      "kind": "method",
+      "lead": "A teacher learns by RL with access to the true terrain, then a student learns to match it from proprioceptive history. Ablations show that removing memory, the teacher or the curriculum hurts; shorter memory hurts mainly on steps, the other two on slopes as well.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "A",
+          "text": "Overview"
+        },
+        {
+          "type": "text",
+          "md": "The command is a horizontal direction and a turning direction (-1, 0 or 1). It contains no target speed, because the feasible speed on rough ground is unknown. Fig. 4 shows the training stages, the curriculum and the controller. After training, the student is deployed without fine-tuning.",
+          "sources": [
+            {
+              "section": "4-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "text": "Motion synthesis"
+        },
+        {
+          "type": "text",
+          "md": "The controller follows the Policies Modulating Trajectory Generators design. Each leg has a phase that advances at a base frequency of 1.25 Hz plus an offset chosen by the policy. A fixed foot trajectory generator turns the phase into a stepping motion, and the policy adds a position residual.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi_i=\\left(\\phi_{i,0}+(f_0+f_i)\\,t\\right)\\bmod 2\\pi,\\qquad r_{f_i,T}=F(\\phi_i)+\\Delta r_{f_i,T}",
+          "symbols": [
+            {
+              "symbol": "\\phi_i",
+              "meaning": "phase of leg i; contact in [0, π), swing in [π, 2π)"
+            },
+            {
+              "symbol": "\\phi_{i,0}",
+              "meaning": "initial phase of leg i"
+            },
+            {
+              "symbol": "t",
+              "meaning": "time"
+            },
+            {
+              "symbol": "f_0",
+              "meaning": "common base frequency, 1.25 Hz"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "frequency offset of leg i, output by the policy"
+            },
+            {
+              "symbol": "F",
+              "meaning": "foot trajectory generator"
+            },
+            {
+              "symbol": "\\Delta r_{f_i,T}",
+              "meaning": "foot position residual, output by the policy"
+            },
+            {
+              "symbol": "r_{f_i,T}",
+              "meaning": "target position of foot i"
+            }
+          ],
+          "purpose": "Turns the 16-dimensional policy output (4 frequencies and 12 residuals) into foot targets."
+        },
+        {
+          "type": "text",
+          "md": "Foot targets are defined in a frame below each hip that follows the robot's yaw but not its roll and pitch. This reduces the effect of body tilt and stabilizes early training. Analytic inverse kinematics gives joint targets, which a PD controller tracks. A learned model of the joint PD controller stands in for the actuators in simulation.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Teacher policy"
+        },
+        {
+          "type": "text",
+          "md": "The teacher receives the robot measurements and privileged information: heights at 9 points on a 10 cm circle around each foot, contact states and forces, friction and external forces. An MLP encoder compresses the privileged part into a latent vector; a second MLP combines this with the measurements and outputs the action. It is trained with TRPO and rewarded for advancing in the commanded direction.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            },
+            {
+              "table": "S4",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Student policy"
+        },
+        {
+          "type": "text",
+          "md": "The student never sees the privileged data. The key assumption is that the latent terrain vector can be partly recovered from the recent history of body signals. A TCN encoder with three dilated causal convolutions, interleaved with strided ones, reads that history. Training is supervised with DAgger: the student drives, and the teacher labels every visited state.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            },
+            {
+              "section": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}=\\left(\\bar a_t(o_t,x_t)-a_t(o_t,H)\\right)^2+\\left(\\bar l_t(o_t,x_t)-l_t(H)\\right)^2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\bar a_t,\\ \\bar l_t",
+              "meaning": "action and latent vector of the teacher"
+            },
+            {
+              "symbol": "a_t,\\ l_t",
+              "meaning": "action and latent vector of the student"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "measurements available on the robot"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "privileged information"
+            },
+            {
+              "symbol": "H",
+              "meaning": "history of N proprioceptive measurements"
+            }
+          ],
+          "purpose": "Trains the student to match both what the teacher does and how it encodes the terrain."
+        },
+        {
+          "type": "subheading",
+          "text": "Adaptive terrain curriculum"
+        },
+        {
+          "type": "text",
+          "md": "Terrains are hills, steps and stairs, each generated from a few parameters. A transition counts as success when the robot moves faster than 0.2 m/s in the commanded direction, and as failure when it is slower or the episode terminates. Averaging this label gives the traversability.",
+          "sources": [
+            {
+              "section": "4",
+              "equation": "2-3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "Tr(c_T,\\pi)=\\mathbb{E}_{\\xi\\sim\\pi}\\{\\nu(s_t,a_t,s_{t+1}\\mid c_T)\\},\\qquad Td(c_T,\\pi)=\\Pr\\left(Tr(c_T,\\pi)\\in[0.5,0.9]\\right)",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "c_T",
+              "meaning": "terrain parameter vector"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "current policy"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "trajectories generated by the policy"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "success label of one transition, 1 or 0"
+            },
+            {
+              "symbol": "s_t,\\ a_t",
+              "meaning": "state and action at time t"
+            },
+            {
+              "symbol": "Tr",
+              "meaning": "traversability, from 0 to 1"
+            },
+            {
+              "symbol": "Td",
+              "meaning": "terrain desirability"
+            }
+          ],
+          "purpose": "Scores each terrain by whether it is neither too easy nor too hard for the current policy."
+        },
+        {
+          "type": "text",
+          "md": "==new:A particle filter keeps a set of terrain parameters with high desirability==. Particles are weighted by desirability, resampled, and moved to neighbouring values by a random walk. The training trajectories themselves supply the scores, so no extra evaluation runs are needed. The curriculum is used for both teacher and student.",
+          "sources": [
+            {
+              "section": "4",
+              "equation": "6-7",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Validation of the method"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "TCN-1, TCN-20, TCN-100",
+              "definition": "Students with 0.02 s, 0.4 s and 2.0 s of memory."
+            },
+            {
+              "name": "Without privileged training",
+              "definition": "TCN-20 trained directly by TRPO with the teacher's reward and hyperparameters."
+            },
+            {
+              "name": "Without adaptive curriculum",
+              "definition": "Teacher trained on terrains drawn uniformly from the whole parameter space."
+            },
+            {
+              "name": "Tests",
+              "definition": "Simulation, 10 s runs, 100 trials per test: slopes, single steps, and a 50 N lateral push for 5 s. Friction is drawn from 0.4 to 1.0."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Speed on slopes, success rate on steps (front and hind legs must cross), and deviation from the walking direction under the push."
+            },
+            {
+              "name": "Seeds",
+              "definition": "5 training runs per model; error bars are 95 % confidence intervals."
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 10
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows all three ablations. Memory hardly matters on uniform slopes, but it matters on steps, above all when the hind legs arrive. ==result:Under the lateral push, TCN-100 deviates 35.5 % less than TCN-1==.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "5B-D",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Ablations: success rate on a single step",
+          "columns": [
+            "Model",
+            "16 cm step",
+            "18 cm step"
+          ],
+          "rows": [
+            [
+              "TCN-1",
+              "~86% (Fig. 5)",
+              "~22% (Fig. 5)"
+            ],
+            [
+              "TCN-20",
+              "~92% (Fig. 5)",
+              "~67% (Fig. 5)"
+            ],
+            [
+              "TCN-100 (deployed)",
+              "~95% (Fig. 5)",
+              "~78% (Fig. 5)"
+            ],
+            [
+              "TCN-20 without privileged training",
+              "0",
+              "0"
+            ],
+            [
+              "Teacher without curriculum",
+              "~80% (Fig. 5)",
+              "~48% (Fig. 5)"
+            ],
+            [
+              "Teacher with curriculum",
+              "~98% (Fig. 5)",
+              "~97% (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 10
+          }
+        },
+        {
+          "type": "text",
+          "md": "Without privileged training ==result:the same TCN-20 network never learns to balance and fails every slope and step test==. Without the curriculum the teacher levels off at a lower reward, because many random terrains are too hard and episodes end early. ==caveat:Its confidence intervals on steps are very wide==, so the size of this effect is uncertain.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "5E-J",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Further analysis of emergent behavior"
+        },
+        {
+          "type": "text",
+          "md": "To see what the student knows, the authors freeze it and train a decoder that reconstructs the privileged information from an intermediate layer. Fig. 6 shows the result for foot trapping. When the foot hits the step, the estimated height ahead rises and becomes less certain, and the decoded terrain normal marks the hit as frontal.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "6B",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "A saliency map measures how much each past input changes the commanded foot height. The collision stays influential through the following swing, especially the joint measurements of the trapped leg. This indicates that ==result:the policy uses its memory of the collision to step higher==.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "6C-D",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "Which training details and extra comparisons matter?",
+      "kind": "appendix",
+      "lead": "Training takes about 16 hours on one desktop computer. A recurrent student comes close to the TCN but trains more slowly, and dropping the latent loss lowers success on steps.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "Implementation"
+        },
+        {
+          "type": "text",
+          "md": "- Simulator: RaiSim, with an actuator network trained for each robot. Friction, disturbances and observation noise are randomized.\n- Training time: ≈ 12 hrs for the teacher and ≈ 4 hrs for the student, on an i7-8700K CPU and a GeForce RTX 2080 GPU.\n- Curriculum: 10 particles per terrain type, 6 trajectories per particle, transition probability 0.8, update every 10 policy iterations. A replay memory (probability 0.05) guards against forgetting.\n- A small state machine stops the leg phases when the command is zero for 0.5 s.",
+          "sources": [
+            {
+              "section": "S2",
+              "page": 15
+            },
+            {
+              "table": "S1, S3",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S4",
+          "text": "Teacher reward"
+        },
+        {
+          "type": "text",
+          "md": "The reward is a weighted sum:\n\n- linear velocity along the command (0.05), saturating at 0.6 m/s\n- turning rate (0.05), saturating at 0.6\n- base stability (0.04)\n- swing foot clearance (0.01)\n- body collision penalty (0.02)\n- smooth foot targets (0.025)\n- joint torque penalty (2 · 10⁻⁵)",
+          "sources": [
+            {
+              "section": "S4",
+              "equation": "12-18",
+              "page": 15
+            },
+            {
+              "section": "S4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S5",
+          "text": "Terrain ranges"
+        },
+        {
+          "type": "results",
+          "title": "Training terrain parameters",
+          "columns": [
+            "Terrain",
+            "Friction (mean, std)",
+            "Parameters"
+          ],
+          "rows": [
+            [
+              "Hills",
+              "0.7, 0.2",
+              "roughness 0.0-0.05 m, frequency 0.2-1.0, amplitude 0.2-3.0 m"
+            ],
+            [
+              "Slippery Hills",
+              "0.3, 0.1",
+              "same as Hills"
+            ],
+            [
+              "Steps",
+              "0.7, 0.2",
+              "width 0.1-0.5 m, height 0.05-0.3 m"
+            ],
+            [
+              "Stairs",
+              "0.7, 0.2",
+              "width 0.1-0.5 m, height 0.02-0.2 m"
+            ]
+          ],
+          "source": {
+            "table": "S2",
+            "page": 20
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "S7-S9",
+          "text": "Extra analysis"
+        },
+        {
+          "type": "text",
+          "md": "The decoder also recovers a lower friction estimate when a foot starts to slip on the wet whiteboard; the estimate rises again about 2 s after the robot is back on normal ground. It reads a downward force under the 10 kg payload and a backward force in dense vegetation.",
+          "sources": [
+            {
+              "section": "S7",
+              "figure": "S2",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A GRU student performs between TCN-20 and TCN-100. It matches TCN-100 on slopes but not on steps, and ==result:one gradient step takes 1.52e-1 s, against 5.07e-2 s for TCN-100==. A TCN-100 trained without the latent loss is similar on slopes and under pushes but has lower success on steps.",
+          "sources": [
+            {
+              "section": "S8",
+              "page": 16
+            },
+            {
+              "section": "S9",
+              "page": 17
+            },
+            {
+              "table": "S6",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Train first with information only the simulator has, then distill. Direct RL on the same student network failed completely.",
+    "Two seconds of proprioceptive history can replace explicit contact and slip detectors, and reflexes such as lifting a trapped foot emerge from it.",
+    "Keep training terrain at medium difficulty, scored by success rate rather than by reward.",
+    "Rigid but varied terrain was enough for transfer to mud, snow and vegetation, so soft ground need not always be simulated.",
+    "Decoding privileged variables from the frozen policy is a cheap way to check what a blind controller has inferred."
+  ],
+  "limitations": [
+    {
+      "text": "The controller only trots, although the robots can perform other gaits.",
+      "by": "author"
+    },
+    {
+      "text": "It is blind: it cannot avoid cliffs, and its gait is conservative because it must feel the ground.",
+      "by": "author"
+    },
+    {
+      "text": "The outdoor comparison leaves out baseline falls. The number of runs and the failure counts are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "There is one main baseline, a model-based controller from the same robot family. No other learned controller is tested on hardware.",
+      "by": "reading"
+    },
+    {
+      "text": "Hardware step tests use 10 trials per height, and the slip test on the whiteboard has no numbers.",
+      "by": "reading"
+    },
+    {
+      "text": "The three training ideas are ablated only in simulation, so their share in the outdoor robustness is not measured.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 4C labels the neural network policy side with 50 Hz and motion tracking with 400 Hz, but Section S2 says the neural network policy runs at 400 Hz.",
+    "The history vector is stated as 60-dimensional, but the entries marked for it in Table S4 add up to 48. Fig. 6D also lists joint position errors, which Table S4 does not mark for this vector.",
+    "The history H is written as h(t-1) to h(t-N-1), which is N+1 entries, while Fig. 4 ends at h(t-N) and the text speaks of N measurements.",
+    "Fig. S1 shows Hills examples with roughness 0.15 and frequencies 0.1 and 1.2, outside the ranges in Table S2 (0.0 to 0.05 and 0.2 to 1.0).",
+    "Section 2 claims higher speed in all three outdoor conditions, but Table 1 gives no baseline value for vegetation.",
+    "Two equation references look wrong: Algorithm S1 cites Eq. 9 (saliency) for the measurement probability, and Fig. S3 cites Eq. 19 (GRU loss) for the naive imitation loss, which is Eq. 20."
+  ]
+}

@@ -20,11 +20,12 @@
     "fall-recovery"
   ],
   "tldr": {
-    "en": "==new:Uses the robot's arm to soften a fall and help it get up==. In simulation it ==result:recovers from 98.9% of initial falling configurations==, and it is also tested on the ALMA robot.",
-    "ko": "==new:로봇 팔까지 써서 낙상 충격을 줄이고 일어나는 정책==이다. 시뮬레이션에서 ==result:초기 낙상 자세의 98.9%에서 회복==했고 ALMA 실물에서도 시험했다."
+    "en": "One reinforcement learning policy ==new:uses the arm of a legged manipulator both to soften a fall and to push the robot back up==, trained with a privileged critic and task rewards that are active only in the last 2 s. In simulation ==result:it recovers from 98.9% of falls, against 95.2% for a policy that keeps the arm frozen==.",
+    "ko": "하나의 강화학습 정책이 ==new:legged manipulator의 팔로 넘어지는 충격을 줄이는 동시에 로봇을 다시 밀어 일으켜 세운다==. 이 정책은 privileged critic과 마지막 2 s에만 활성화되는 task reward로 학습되며 시뮬레이션에서 ==result:팔을 고정한 정책의 95.2%보다 높은 98.9%의 넘어짐에서 회복한다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "8dfbe55354e8d3d2eab28742e536bb9bfa3810e2cc5ad4ba619409a6cb9daa2b",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -34,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:11:33.372Z",
       "message": null
     }
   }

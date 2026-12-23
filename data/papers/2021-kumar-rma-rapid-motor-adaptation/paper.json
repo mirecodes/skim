@@ -18,14 +18,17 @@
     "rsl"
   ],
   "tags": [
-    "robust-locomotion"
+    "robust-locomotion",
+    "unstable-ground",
+    "slip"
   ],
   "tldr": {
-    "en": "==new:An adaptation module infers the environment from the last 0.5 s of history==. In simulation, ==result:success is 73.5% against 62.4% for the strongest baseline==.",
-    "ko": "==new:직전 0.5초의 이력으로 환경 정보를 추정하는 적응 모듈==을 쓴다. 시뮬레이션 성공률은 ==result:73.5%로 가장 강한 비교 방법의 62.4%보다 높다==."
+    "en": "A walking policy is conditioned on a compact code of the environment, and ==new:a second network estimates that code online from 0.5 s of states and actions==. In simulation, ==result:success is 73.5%, against 52.1% without adaptation and 76.2% for an expert with the true code==.",
+    "ko": "보행 정책이 환경을 압축한 코드에 조건화되며 ==new:두 번째 네트워크가 0.5 s 분량의 상태와 행동으로 이 코드를 온라인으로 추정한다==. 시뮬레이션에서 ==result:성공률은 73.5%로 적응이 없을 때의 52.1%보다 높고 참 코드를 아는 expert의 76.2%에 근접한다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "5593dd1d5a09883a700f44d59d5ea9ec1fdccc566ba2752fb0d86ab8c6158c10",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -35,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:01:16.215Z",
       "message": null
     }
   }

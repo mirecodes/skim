@@ -1,0 +1,738 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "K-Access clusters static robot poses by ==new:how quickly one pose can be reached from another==, and the cluster centers become the initial states for reinforcement learning of fall recovery. In simulation, ==result:99.4% of test falls are recovered within 3 s after 1200 episodes, against at most 94.6% after 1600 for the baselines==.",
+  "heroFigure": "F4",
+  "overview": {
+    "problem": "Learning fall recovery depends strongly on the poses from which training episodes start. Random starts waste samples on common poses and neglect rare ones, while a few hand-picked poses can miss important cases.",
+    "proposal": "The authors sample static poses, estimate how long a PD controller needs to move between each pair, and cluster the poses with that directed measure. ==new:The cluster centers are found automatically and used as initial states== for Soft Actor-Critic (SAC) training.",
+    "validation": "Six initial state distributions are compared on the 8-DoF quadruped Bittle in PyBullet, for fall recovery, and five of them for backflips. ==result:Success within 3 s is 99.4%, against 91.6% to 94.6% for the other five==. ==caveat:There is no hardware experiment==."
+  },
+  "contributions": [
+    "An accessibility metric that ==new:measures the difficulty of moving from one robot state to another, with direction==.",
+    "K-Access, a clustering algorithm adapted from K-Means++ that ==new:works on a matrix of directed accessibility values==, with an index to choose the number of clusters.",
+    "A pipeline that finds initial states automatically before training, shown on fall recovery and backflipping."
+  ],
+  "terms": [
+    {
+      "term": "Accessibility",
+      "definition": "A value from 0 to 1 that falls exponentially with the minimal time needed to go from one state to another. It is directed: A to B can differ from B to A."
+    },
+    {
+      "term": "Effective exploration region",
+      "definition": "All states that can be reached from an initial state in less than a time t0, so an agent starting there can explore them easily."
+    },
+    {
+      "term": "Hard exploration",
+      "definition": "Exploration where rewards are sparse, delayed or deceptive, so useful states are rarely found."
+    },
+    {
+      "term": "Redundant exploration",
+      "definition": "Visiting some regions of the state space too often during training because the collected data are skewed."
+    },
+    {
+      "term": "Static pose",
+      "definition": "Joint positions, roll, pitch and body height of the robot after it has been dropped and has come to rest."
+    },
+    {
+      "term": "Intra- and inter-cluster accessibility",
+      "definition": "Intra: the lowest accessibility from a centroid to any pose in its cluster. Inter: the mean accessibility from the poses of one cluster to the centroid of another."
+    },
+    {
+      "term": "KA, KM, WKM",
+      "definition": "Initial states from K-Access, from K-Means++, and from K-Means++ with the gravity vector weighted by 2."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.06,
+        "x1": 0.49,
+        "y1": 0.223
+      },
+      "what": "A counterexample to Euclidean distance between robot poses.",
+      "howToRead": "Each column is one pose, with its joint positions and gravity vector below. The bottom row gives the distance between neighbouring columns.",
+      "finding": "The two standing poses are √2π apart, while the forward-leaning and the lying pose are only 2 apart, although recovering from lying is much harder.",
+      "originalCaption": "Fig. 1. An erroneous case of using Euclidean distance metric. The distance between a backward leaning stance and a forward leaning stance should be smaller than that between a forward leaning stance and a lying pose.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.06,
+        "x1": 0.482,
+        "y1": 0.403
+      },
+      "what": "Four ways to place initial states in the state space.",
+      "howToRead": "The yellow area is the state space. Each orange disc is the region easily explored from one initial state, and the black dot is the target state.",
+      "finding": "Random starts overlap too much (case I). The goal is case IV, where a few discs cover the space and the target with little overlap.",
+      "originalCaption": "Fig. 3. Different cases of initial state distributions. The target state is what the agent is expected to achieve during exploration (see II-E). Randomized initialization corresponds to case I, and we expect the auto-discovered initial states are similar to case IV.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "overview",
+      "page": 4,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.24
+      },
+      "what": "The full pipeline from pose sampling to policy learning.",
+      "howToRead": "Read left to right: (a) sampled static poses, (b) accessibility between every pair, (c) cluster centroids, (d) SAC training that starts from the centroids.",
+      "finding": "Steps (a) to (c) run once, before training, and do not depend on the policy.",
+      "originalCaption": "Fig. 4. Pipeline of the proposed method. First, static poses are randomly sampled. Second, the estimated accessibility values are obtained via simulation. Third, the proposed K-Access algorithm selects and discovers the optimal initial states. Finally, the DRL agent learns fall recovery through exploration based on the discovered initial states.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.216,
+        "x1": 0.905,
+        "y1": 0.498
+      },
+      "what": "Accessibility between the 20 largest clusters.",
+      "howToRead": "Each numbered point on the circle is a cluster, with its pose next to it. Bands connect clusters; values above 0.15 are highlighted and values below 0.05 are left out.",
+      "finding": "The clusters correspond to different contact cases, and only some pairs are strongly connected.",
+      "originalCaption": "Fig. 7. Visualization of the inter-cluster accessibility of top-20 clusters. Inter-cluster accessibility values above 0.15 are highlighted, and those values below 0.05 are omitted here for clarity.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.302,
+        "x1": 0.494,
+        "y1": 0.424
+      },
+      "what": "Learning curves for fall recovery with six initial state distributions.",
+      "howToRead": "The x axis is learning steps, the y axis is test episode reward. Lines are means over 3 seeds and shading is one standard deviation. Compare how early each curve flattens; KA is the uppermost curve.",
+      "finding": "KA rises first and flattens earliest. Most other curves come close to it only near the end.",
+      "originalCaption": "Fig. 9. Learning curves of fall recovery for different initial state distributions. The proposed method (KA) shows the highest data efficiency. There are 300 steps per episode, the discount factor is 0.987. Averaged over 3 random seeds, with ±1 SD. in shadow.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.061,
+        "x1": 0.904,
+        "y1": 0.276
+      },
+      "what": "Snapshots and joint signals of a fall recovery and of continuous backflips.",
+      "howToRead": "Row (a) is fall recovery and rows (b) are backflips, with the time in each frame. Plots (c) and (d) show joint positions and torques for (a) and (b).",
+      "finding": "In the example shown, the robot is standing at 1.24 s.",
+      "originalCaption": "Fig. 8. Snapshots of (a) fall recovery and (b) continuous backflips. (c) shows the joint positions and torques for (a), and (d) shows those for (b).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.512,
+        "y0": 0.302,
+        "x1": 0.914,
+        "y1": 0.424
+      },
+      "what": "Learning curves for backflipping with five initial state distributions.",
+      "howToRead": "Same axes as the fall recovery curves, over 600k learning steps. Compare the final height of the curves; KA is the uppermost curve.",
+      "finding": "KA separates clearly from the others only after roughly half of training and ends highest. The 9-Pose baseline is not shown.",
+      "originalCaption": "Fig. 10. Learning curves of backflipping for different initial state distributions. Averaged over 3 random seeds, with ±1 SD. in shadow.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do initial states matter for learning fall recovery?",
+      "kind": "intro",
+      "lead": "A fallen robot can be in very many poses, so the choice of starting poses decides what the agent explores. The paper proposes to find these poses by clustering, with a measure that respects how the robot can actually move.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Hand-designed recovery motions take much work and may fail in new environments. Optimization-based methods must handle dynamics and complex contacts, which makes real-time use difficult. Model-free reinforcement learning avoids both, but it explores poorly in this task: some useful states are hard to find, and others are visited far too often.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "There are three common ways to choose initial states:\n\n- **Demonstrations** limit the policy to the examples shown.\n- **Random distributions** waste samples and can leave corner cases underexplored.\n- **Predefined poses** are efficient but can miss states and generalize badly.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "I-A",
+          "text": "Why existing clustering does not fit"
+        },
+        {
+          "type": "text",
+          "md": "K-Means and DBSCAN need a distance, usually Euclidean. Fig. 1 shows how this fails for poses made of joint angles and a gravity vector: the features are coupled and their scales are arbitrary. Distance also has no direction, whereas falling from standing is easy and getting up is hard.",
+          "sources": [
+            {
+              "section": "I-A",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "I-B",
+          "text": "What was tried and what is proposed"
+        },
+        {
+          "type": "text",
+          "md": "The authors also tried graph clustering on the pose transitions. Directed Louvain did not handle edge direction properly, Infomap put mutually unreachable states in one cluster, and spectral clustering gave too few clusters. They therefore ==new:design a clustering method around directed transition difficulty==.",
+          "sources": [
+            {
+              "section": "I-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology",
+      "heading": "From sampled poses to a small set of initial states",
+      "kind": "method",
+      "lead": "Transition time between poses is turned into an accessibility matrix, and K-Access picks centroids from which every pose in the cluster is easy to reach. These centroids then serve as the initial states for training a policy with SAC.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 4 shows the pipeline. The input is a set of static poses from simulation. Processing consists of pairwise accessibility estimation and clustering. The output is a set of centroid poses from which the training episodes start.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Accessibility"
+        },
+        {
+          "type": "text",
+          "md": "States that can be reached from an initial state within a time t0 form its effective exploration region. ==new:Accessibility turns the minimal transition time into a directed score between 0 and 1==. A score of 0 means unreachable, and 1 means the two states are the same. The minimal time is hard to obtain, so it is approximated by PD tracking.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{access}(s_i,s_j)=e^{-t(s_i,s_j)}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "s_i, s_j",
+              "meaning": "start state and goal state"
+            },
+            {
+              "symbol": "t(s_i,s_j)",
+              "meaning": "minimal time in seconds to go from the start to the goal state"
+            }
+          ],
+          "purpose": "Scores how easy it is to reach one state from another. It replaces Euclidean distance in the clustering."
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "What makes good initial states"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 compares four cases. Too much overlap between exploration regions wastes data, an uncovered target makes exploration hard, and uncovered corners reduce robustness. Good clusters therefore have high accessibility inside a cluster and low accessibility between clusters.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "K-Access"
+        },
+        {
+          "type": "text",
+          "md": "The inputs are the number of clusters k and the n × n matrix A, where A[i, j] is the accessibility from pose i to pose j. The algorithm follows K-Means++:\n\n1. **Initialize.** Pick the first centroid at random. Each next one is the pose with the lowest summed accessibility, in both directions, to the centroids already chosen.\n2. **Assign.** Put each pose in the cluster whose centroid reaches it most easily. Only the direction from centroid to pose counts.\n3. **Update.** Make the pose with the best worst-case accessibility to its cluster members the new centroid.\n4. Repeat steps 2 and 3 until the assignment no longer changes.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The update ==new:uses the minimum accessibility instead of an average==, so a centroid cannot ignore a pose that is hard to reach. The output is the list of centroids and the cluster of each pose.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "I=\\overline{\\log(A_{\\mathrm{intra}})}-\\overline{\\log(A_{\\mathrm{inter}})}-\\alpha\\cdot|\\Lambda|",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "I",
+              "meaning": "clustering index; larger is better"
+            },
+            {
+              "symbol": "\\overline{\\,\\cdot\\,}",
+              "meaning": "mean over the entries of the array"
+            },
+            {
+              "symbol": "A_{\\mathrm{intra}}",
+              "meaning": "array of k values: the lowest accessibility from each centroid to a pose in its cluster"
+            },
+            {
+              "symbol": "A_{\\mathrm{inter}}",
+              "meaning": "k × k array: mean accessibility from the poses of cluster i to the centroid of cluster j, set to 1 on the diagonal"
+            },
+            {
+              "symbol": "\\Lambda",
+              "meaning": "set of clusters that contain only one pose"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "weight of the penalty; the recommended value is 1"
+            }
+          ],
+          "purpose": "Selects the number of clusters. It rewards easy transitions within clusters, and penalizes overlap between clusters and clusters with a single pose."
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Learning fall recovery"
+        },
+        {
+          "type": "text",
+          "md": "The policy reads 14 values: the normalized gravity vector, the body angular velocity and the 8 joint positions. Two hidden layers of 256 ReLU units and a tanh output give 8 target joint positions at 25 Hz. PD controllers turn these into torques at 300 Hz. The policy is trained with SAC in PyBullet.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The reward is a sum of nine terms. Body height (weight 0.667) and orientation (0.333) dominate because they define standing. Smaller terms cover angular velocity, joint torque, joint velocity, contact, foot lift, jumping and the gap between target and measured joint positions. All except the contact term use the kernel below.",
+          "sources": [
+            {
+              "section": "II-D",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{RBF}(x,y,\\alpha)=\\exp\\left(\\alpha\\cdot\\lVert x-y\\rVert_2^2\\right)",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "measured quantity, for example body height"
+            },
+            {
+              "symbol": "y",
+              "meaning": "its target value"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "negative sharpness factor set per reward term, not the α of the clustering index"
+            }
+          ],
+          "purpose": "Turns the error of each reward term into a value between 0 and 1."
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "Using the method for other tasks"
+        },
+        {
+          "type": "text",
+          "md": "The authors give three rules:\n\n- Cluster in a subspace that contains only feasible and necessary dimensions. Velocities, for example, are not suitable.\n- Make sure that the target state has the highest expected return in that subspace.\n- Balance time and accuracy when estimating accessibility. PD response time can be wrong, for example when large torques make the robot fly.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 4
+            },
+            {
+              "section": "II-E",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Implementation and Results",
+      "heading": "Do the discovered initial states speed up learning and improve recovery?",
+      "kind": "experiment",
+      "lead": "K-Access gives the fastest learning curve and the highest success rate of the six initial state distributions. All results come from simulation, and the robustness table uses only the best seed of each method.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "KA (proposed)",
+              "definition": "43 centroids found by K-Access."
+            },
+            {
+              "name": "KM",
+              "definition": "33 centroids from K-Means++, with the number chosen by the generalized Dunn's index ν43."
+            },
+            {
+              "name": "WKM",
+              "definition": "14 centroids from K-Means++ with the gravity vector weighted by 2, also chosen by ν43."
+            },
+            {
+              "name": "9-Pose",
+              "definition": "Nine initial poses taken from Yang et al. (2020)."
+            },
+            {
+              "name": "1-Pose",
+              "definition": "One lying pose."
+            },
+            {
+              "name": "RND",
+              "definition": "Random static poses."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "Fall recovery and backflipping with the 8-DoF Bittle in PyBullet. Static poses were sampled on flat ground."
+            },
+            {
+              "name": "Learning curves",
+              "definition": "Test episode reward on the same test samples for all methods, averaged over 3 random seeds. Fall recovery episodes have 300 steps."
+            },
+            {
+              "name": "Robustness test",
+              "definition": "The best seed of each method on another 500 static poses, 75 steps (3 seconds) per episode. Metrics are episode reward and success rate in 3 s. The exact success criterion is not reported."
+            }
+          ],
+          "source": {
+            "section": "III-D",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Sampling poses"
+        },
+        {
+          "type": "text",
+          "md": "The robot is dropped from 0.35 m with random roll, pitch and joint positions, and the pose is kept if it comes to rest within 2 seconds. This gives 2.4k static poses in under an hour on a desktop machine with 12× multiprocessing.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Estimating accessibility"
+        },
+        {
+          "type": "text",
+          "md": "For a pair A to B, the robot starts in A and the PD controllers receive the joint positions of B. If it settles close to B within 3 seconds, the accessibility is computed from the time taken. Otherwise it is set to 10⁻⁸. ==caveat:The 1k×1k matrix for 1k selected poses takes up to 20 hours to compute==, a cost paid once before training.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Clusters"
+        },
+        {
+          "type": "text",
+          "md": "With α = 1 the index peaks at k = 43. Cluster sizes have a long tail: the largest holds ~140 poses (Fig. 6) and many hold only a few. Fig. 7 shows that the 20 largest clusters differ in how the robot touches the ground.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "6",
+              "page": 5
+            },
+            {
+              "figure": "7",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Fall recovery"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 compares learning speed. ==result:KA passes a reward of ~350 at ~85k steps (Fig. 9), well before every other distribution==. Most of the other curves approach the same level by the end, so the gain is mainly in speed.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "9",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "results",
+          "title": "Fall recovery on 500 test poses",
+          "columns": [
+            "Initial states",
+            "Training episodes",
+            "Reward mean",
+            "Reward SD",
+            "Success in 3 s (%)"
+          ],
+          "rows": [
+            [
+              "KA (proposed)",
+              "1200",
+              "81.93",
+              "11.84",
+              "99.4"
+            ],
+            [
+              "KM",
+              "1600",
+              "74.84",
+              "20.14",
+              "91.8"
+            ],
+            [
+              "WKM",
+              "1600",
+              "79.04",
+              "18.20",
+              "94.4"
+            ],
+            [
+              "9-Pose",
+              "1600",
+              "73.35",
+              "17.01",
+              "91.6"
+            ],
+            [
+              "1-Pose",
+              "1600",
+              "73.09",
+              "17.75",
+              "92.6"
+            ],
+            [
+              "RND",
+              "1600",
+              "79.97",
+              "17.32",
+              "94.6"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:KA succeeds in 99.4% of cases with 25% less training, against 94.6% for random poses, the best baseline==. Its reward also varies least, with an SD of 11.84. ==caveat:The table reports only the best seed of each method==. Random poses do better than both K-Means++ variants, so clustering with an unsuitable metric does not help here.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows one recovery that ends in standing at 1.24 s, and a sequence of continuous backflips.",
+          "sources": [
+            {
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Backflipping"
+        },
+        {
+          "type": "text",
+          "md": "For backflips, only static poses with a roll angle below 60 deg were clustered. In Fig. 10, ==result:KA ends at a reward of ~770, against ~600 to ~680 for the other four (Fig. 10)==. ==caveat:No success rate is reported for backflips==, and learning details are given only in the video.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "10",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "Better starting poses help, with hardware still to come",
+      "kind": "conclusion",
+      "lead": "The authors conclude that centroids found with a learning-free metric make training more efficient and the policy more robust. Hardware tests and better accessibility estimates are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "They give three reasons why K-Access beats existing clustering: it respects the direction of transitions, every pose in a cluster is easy to reach from its centroid, and the index sets the number of clusters.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The centroids are computed once, and the authors expect them to help with any learning algorithm, hyperparameters or reward. ==caveat:Only SAC on one robot was tested==. Planned work covers other tasks, hardware validation, and accessibility estimation with, for example, neural networks.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Transition time under a simple PD controller is a usable, directed measure of how hard one pose is to reach from another.",
+    "Choosing centroids by worst-case instead of average accessibility favours coverage of rare poses.",
+    "The choice of initial states changes both learning speed and final success, with the policy and reward unchanged.",
+    "Random static poses are a strong baseline: they beat K-Means++ centroids and hand-picked poses in success rate.",
+    "The clustering is reusable across training runs, but pairwise estimation grows with the square of the number of poses."
+  ],
+  "limitations": [
+    {
+      "text": "There is no hardware validation; the authors name it as future work.",
+      "by": "author"
+    },
+    {
+      "text": "PD response time can misjudge accessibility, for example when large torques make the robot fly, and other scenarios may need more complex controllers.",
+      "by": "author"
+    },
+    {
+      "text": "Table II uses the best of only 3 seeds per method, so the spread of success rates between training runs is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "The methods use different numbers of initial states (43, 33, 14, 9 and 1). Without a K-Means++ run at k = 43, the effect of the metric cannot be separated from the effect of the cluster count.",
+      "by": "reading"
+    },
+    {
+      "text": "The data efficiency figures leave out the up to 20 hours of simulation needed for the accessibility matrix.",
+      "by": "reading"
+    },
+    {
+      "text": "Only an 8-DoF robot was tested, with poses sampled on flat ground. Scaling to 12-DoF robots or rough terrain is untested.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract says the method needs only 60% of the training episodes, while Section III-D says 25% fewer steps and Table II lists 1200 against 1600 episodes, which is 75%.",
+    "Table II lists 1200 to 1600 training episodes and Fig. 9 states 300 steps per episode, which would give 360k to 480k steps, but the axis of Fig. 9 ends at 180k learning steps. The relation is not explained.",
+    "Algorithm 1 draws the first centroid with randInt(0, k), although the text says it is a random sample, which would require the range 0 to n.",
+    "The 9-Pose baseline is missing from the backflip comparison in Fig. 10 without explanation.",
+    "The conclusion claims a benefit regardless of learning algorithm, hyperparameters and reward function, but only SAC is tested."
+  ]
+}

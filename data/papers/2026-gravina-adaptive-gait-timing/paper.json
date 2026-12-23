@@ -19,13 +19,15 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Makes gait frequency part of the action so the policy retimes its steps after a fault==. ==result:Validated on a real 68 kg quadruped==. ==caveat:Hardware tests were on flat ground only==.",
-    "ko": "==new:보행 주기를 행동에 넣어 고장에 맞춰 스스로 조절==한다. ==result:68kg 사족 로봇 실물에서 검증==했다. ==caveat:실물 실험은 평지에서만 했다==."
+    "en": "A single RL policy keeps a 68 kg quadruped walking after one joint loses all torque, by inferring the fault from three steps of proprioception and ==new:choosing its own gait frequency as an extra action==. In simulation, ==result:mean survival after a fault is ~17.4 s of 20 s (Fig. 5), against ~15.3 s (Fig. 5) without latent alignment==.",
+    "ko": "하나의 RL 정책이 68 kg 사족보행 로봇의 관절 하나가 토크를 완전히 잃은 뒤에도 보행을 유지한다. 이 정책은 세 스텝의 proprioception으로 고장을 추론하고 ==new:보행 주파수를 추가 행동으로 스스로 선택한다==. 시뮬레이션에서 ==result:고장 후 평균 생존 시간은 20 s 중 약 17.4 s(Fig. 5)이고 latent alignment가 없으면 약 15.3 s(Fig. 5)이다==."
   },
-  "hero": "hero.webp",
+  "koSource": "da80a07ab5438e4d58e2bca336901df9bdc680813686cb067a032e1150066214",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:30:23.047Z",
       "message": null
     }
   }

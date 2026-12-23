@@ -1,0 +1,870 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "하나의 RL 정책이 68 kg 사족보행 로봇의 관절 하나가 토크를 완전히 잃은 뒤에도 보행을 유지한다. 이 정책은 세 스텝의 proprioception으로 고장을 추론하고 ==new:보행 주파수를 추가 행동으로 스스로 선택한다==. 시뮬레이션에서 ==result:고장 후 평균 생존 시간은 20 s 중 약 17.4 s(Fig. 5)이고 latent alignment가 없으면 약 15.3 s(Fig. 5)이다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "다리 관절이 동력을 잃은 로봇은 어느 관절이 고장 났는지 알려 주지 않아도 즉시 보행을 재구성해야 한다. 기존 정책은 대부분 보행 타이밍을 고정하거나 고장 난 다리의 사용을 억제하며 소형 로봇에서 주로 시험되었다. 무거운 로봇은 토크 여유가 적어 빠른 보정 스텝에 의존할 수 없다.",
+    "proposal": "asymmetric actor-critic을 한 단계로 학습한다. critic은 고장 마스크를 보고 latent-alignment 손실은 actor가 자신의 관측 이력으로 critic의 latent 벡터를 재현하게 한다. ==new:행동에 보행 주파수 항이 포함되어 고장에 따라 스텝 타이밍이 바뀔 수 있다==.",
+    "validation": "1024개 에이전트로 시뮬레이션 계단형 피라미드에서 변형들을 비교한 뒤 정책을 두 번째 시뮬레이터와 68 kg Kyon 로봇으로 옮긴다. ==result:전체 방법은 ablation한 두 변형보다 추종 오차가 낮고 생존 시간이 길다==. ==caveat:하드웨어 시험은 평지에 한정되며 수치를 보고하지 않는다==."
+  },
+  "contributions": [
+    "보조 손실로 actor가 고장 관절 마스크를 포함한 privileged 데이터를 인코딩한 latent 벡터를 복원하게 하는 단일 단계 asymmetric actor-critic 학습.",
+    "관절 위치 목표 옆에 ==new:학습 가능한 보행 주파수 항==을 둔 행동 공간이며 고장 난 다리에 대해 미리 정한 전략이 없다.",
+    "관측 이력 길이에 대한 ablation이며 과거 한 스텝만으로 이득의 대부분을 얻음을 보인다.",
+    "계단과 경사로에서 MuJoCo와 XBot2 환경으로의 전이, 그리고 평지에서 ==new:관절 동력이 갑자기 상실되는 68 kg 사족보행 로봇==으로의 zero-shot 전이."
+  ],
+  "terms": [
+    {
+      "term": "Power-loss fault",
+      "definition": "액추에이터가 토크를 내지 못해 관절이 중력과 외력에 따라 자유롭게 흔들리는 고장이다. 부분 상실은 모터가 약해진 경우이다. 움직일 수 없는 잠긴 관절과는 다르다."
+    },
+    {
+      "term": "Torque efficiency",
+      "definition": "각 관절의 PD 토크에 곱해지는 0과 1 사이의 계수이다. 1은 정상이고 0은 동력 완전 상실이다."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "critic은 시뮬레이터에서만 얻는 정보를 받고 actor는 배포 시 사용할 수 있는 정보만 받는 학습 방식이다."
+    },
+    {
+      "term": "Privileged observation",
+      "definition": "proprioception에 베이스 선속도와 가속도, 월드 프레임 각속도, 관절 속도, 토크, 발 접촉, 발 속도, 관절 고장 마스크를 더한 관측이다."
+    },
+    {
+      "term": "Latent alignment",
+      "definition": "actor 인코더의 출력을 critic 인코더의 출력에 가깝게 당기는 평균 제곱 오차 손실이다."
+    },
+    {
+      "term": "Gait-frequency action",
+      "definition": "기본값 1.25 Hz를 중심으로 기준 보행의 주파수를 이동시키는 스칼라 정책 출력이다."
+    },
+    {
+      "term": "Free-gait policy",
+      "definition": "관절 목표만 출력하며 feet-phase 보상 대신 feet air-time 보상으로 학습하는 비교용 정책이다."
+    },
+    {
+      "term": "Oracle",
+      "definition": "actor와 critic이 모두 노이즈 없는 privileged 정보를 전부 보는 변형이다. 배포 가능한 정책이 아니라 상한 기준이다."
+    },
+    {
+      "term": "Kyon",
+      "definition": "여기서 사용한 68 kg 사족보행 로봇이다. 다리 4개에 다리당 구동 관절 3개(hip roll, hip pitch, knee pitch)가 있다."
+    },
+    {
+      "term": "XBot2",
+      "definition": "로봇의 저수준 액추에이터 통신을 처리하는 실시간 미들웨어이다. 정책과 별도의 프로세스에서 1 kHz로 동작한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.492,
+        "y1": 0.215
+      },
+      "what": "위쪽에 actor, 아래쪽에 critic을 둔 학습 아키텍처이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 초록색은 관측 이력이 입력되는 actor 경로, 빨간색은 privileged 데이터가 입력되는 critic 경로, 파란색은 두 head가 모두 받는 지형 관측이다. 검은 상자는 두 손실이며 c로 표시된 원은 concatenation이다.",
+      "finding": "MSE 손실이 두 인코더를 연결하므로 ==new:actor는 단일 학습 단계에서 proprioception만으로 critic의 고장 인식 latent를 학습한다==.",
+      "originalCaption": "Fig. 2. Overview of the proposed training approach based on asymmetric actor-critic framework [19].",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.067,
+        "x1": 0.488,
+        "y1": 0.229
+      },
+      "what": "무작위 동력 상실 고장 뒤 네 변형의 추종 오차와 생존 시간이다.",
+      "howToRead": "행은 선형 오차, 각 오차, 생존 시간이다. 앞의 둘은 낮을수록, 마지막은 높을수록 좋다. 열은 고장 위치로 F 또는 R은 앞 또는 뒤, 이어서 HR은 hip roll, HP는 hip pitch, KP는 knee pitch이다. 마지막 그룹은 모든 고장의 평균이다.",
+      "finding": "==result:전체 방법(빨간색)은 전반적으로 oracle(파란색)에 가장 가깝고 ablation한 두 변형보다 우수하다==. 무릎 고장이 대체로 가장 어렵다.",
+      "originalCaption": "Fig. 5. Simulation evaluation under random actuator power loss. Command tracking error (linear and angular) and survival time under faulty conditions (maximum time is 20 s) are reported for each method. Results are grouped by fault location (front/rear legs and joint type) and aggregated across all faults.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.158
+      },
+      "what": "두 번째 시뮬레이터의 계단과 경사로 스냅샷이다.",
+      "howToRead": "시간은 패널 1에서 5로 흐른다. 초록 화살표는 이동 방향이고 빨간 원은 고장 난 관절이다. 위 행은 오른쪽 앞 hip pitch 고장이 있는 계단이고 아래 행은 오른쪽 뒤 knee pitch 고장이 있으며 후진으로 오르는 13° 경사로이다.",
+      "finding": "hip 고장에서는 다친 다리가 여전히 도움이 된다. knee 고장에서는 로봇이 세 다리 보행으로 바꾼다.",
+      "originalCaption": "Fig. 6. Snapshots from experiments in the MuJoCo simulator with XBot2 integration. Top row: stair climbing on novel step dimensions under power-loss fault at the front-right hip pitch joint. Bottom row: ramp traversal (13°) under rear-right knee pitch fault.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.144
+      },
+      "what": "왼쪽 뒤 무릎이 동력을 잃은 상태로 걷는 실제 Kyon 로봇이다.",
+      "howToRead": "시간 순서의 스냅샷 여섯 장이다. 빨간 원은 고장 난 무릎이다.",
+      "finding": "로봇은 고장 뒤에도 평지에서 계속 걷는다. ==caveat:이는 측정된 오차나 성공률이 없는 스냅샷 한 시퀀스이다==.",
+      "originalCaption": "Fig. 7. Real-world experimental validation of the proposed control policy conducted on the Kyon quadruped robot. The sequence of snapshots shows successful locomotion under power-loss fault at rear-left knee pitch joint.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.204,
+        "x1": 0.488,
+        "y1": 0.342
+      },
+      "what": "관측 이력 길이 다섯 가지의 학습 곡선이다.",
+      "howToRead": "왼쪽은 확대 인셋이 있는 에피소드 총 보상이고 오른쪽은 actor와 critic latent 사이의 코사인 유사도이다. 각 색은 이력 길이 H이고 띠는 다섯 번 실행의 95% 신뢰구간이다.",
+      "finding": "==result:H = 2는 보상과 latent 유사도 모두에서 H = 1보다 분명히 우수하다==. 더 긴 이력은 거의 겹친다.",
+      "originalCaption": "Fig. 8. Episodic total reward and latent cosine similarity, averaged over five training runs. Shaded regions denote the 95% confidence interval. A significant improvement is observed when increasing the proprioceptive history length from H = 1 to H = 2, whereas further increases provide marginal or no performance gains.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F9",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.427,
+        "x1": 0.492,
+        "y1": 0.595
+      },
+      "what": "왼쪽 앞 무릎 고장 전후의 보행 주파수 행동과 발 접촉이다.",
+      "howToRead": "빨간 영역은 고장 구간이다. 위의 그래프는 주파수 행동이다. 아래에서 각 행은 발(RR, RL, FR, FL)이고 막대는 지면 접촉이며 초록색은 제안 정책, 파란색은 free-gait 정책이다.",
+      "finding": "고장 뒤 행동은 규칙적으로 진동한다. ==result:단일 지지에서는 주파수가 높고 이중 지지에서는 낮다==. 초록색 접촉이 파란색보다 길고 더 주기적이다.",
+      "originalCaption": "Fig. 9. Analysis of the learnable gait frequency. Shaded red regions indicate the faulty condition. Top: profile of the gait-frequency action term a^ν. Bottom: comparison of the foot-contact sequences generated by our gait-adaptive policy (green) and the free-gait policy (blue). After a fault occurs at the front-left knee joint, the gait-frequency action exhibits a periodic behavior, with higher frequencies during single support and lower frequencies during double support.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.209,
+        "x1": 0.91,
+        "y1": 0.329
+      },
+      "what": "고장 상황에서 제안 정책과 free-gait 정책의 부드러움 비교이다.",
+      "howToRead": "정상 관절에 대한 박스플롯이다. 왼쪽은 관절 가속도이고 오른쪽은 스텝 사이의 관절 행동 변화량이다. 낮을수록 부드럽다.",
+      "finding": "제안 정책은 두 지표 모두에서 중앙값이 낮고 위쪽 수염이 짧다. ==caveat:두 정책의 박스는 서로 겹친다==.",
+      "originalCaption": "Fig. 10. Comparison between our gait-adaptive policy and a free-gait policy. Boxplots of the average joint accelerations (left) and action variation (right), computed over all non-faulty joints. The free-gait policy consistently results in higher values for both metrics, indicating less smooth actuation.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "무거운 사족보행 로봇에서 죽은 관절은 왜 더 다루기 어려운가?",
+      "kind": "intro",
+      "lead": "무거운 로봇은 토크 여유가 얇아 빠르고 공격적인 스텝으로 고장에서 회복할 수 없다. 그래서 이 논문은 고장을 스스로 추론하고 스텝 타이밍을 조절하는 정책 하나를 학습한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "구조화된 공간의 로봇보다 구조, 점검, 배송에 쓰이는 로봇이 관절 고장을 겪을 가능성이 더 크다. 문헌은 주로 두 가지를 다룬다. 하나는 잠긴 관절이고 다른 하나는 부분적이거나 완전할 수 있는 모터 동력 상실이다. 이 논문은 완전히 고장 난 관절이 자유롭게 흔들리는 동력 상실을 다룬다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 학습 기반 고장 허용 제어에서 두 가지 공백을 본다.\n\n- 많은 방법이 미리 정한 보행 생성기를 쓰거나 고장 난 다리의 사용을 억제해 보행을 제한한다.\n- 대부분의 시험은 평지이거나 약간 울퉁불퉁한 지면에서 소형 사족보행 로봇으로 이루어진다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "질량과 관성이 크면 동역학적 결합이 강해지고 가능한 스텝 주파수가 낮아지며 구동 한계가 빠듯해진다. 여기서의 대응은 ==new:스스로 스텝 타이밍을 제어하고 배포 시 고장 신호가 필요 없는 정책==이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 고장 허용 정책은 무엇을 가정하는가?",
+      "kind": "related",
+      "lead": "기존 연구는 고장을 알려 주는 정책에서 privileged 학습으로 고장을 추론하는 정책으로 발전했다. 이들 대부분은 지형을 보지 못하며 일부는 고정된 보행 타이밍이나 고장별 보상을 쓴다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "다리 보행을 위한 강화학습"
+        },
+        {
+          "type": "text",
+          "md": "시뮬레이터에서만 얻는 정보는 두 단계의 teacher-student distillation이나 한 단계의 asymmetric actor-critic으로 활용할 수 있다. actor와 critic의 관측 차이가 크면 보상만으로는 충분하지 않을 수 있다. 최근의 단일 단계 방법은 두 표현을 정렬하는 손실을 더하며 이 논문도 그 흐름을 따른다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "고장 허용 보행"
+        },
+        {
+          "type": "text",
+          "md": "모델 기반 방법은 고장마다 맞춤 모델이 필요하다. 초기 학습 정책은 실제 고장 상태를 받았지만 이는 거의 얻을 수 없다. 이후 방법은 latent 특징의 회귀, 여러 전문가로부터의 distillation, contrastive 예측, 명시적 고장 추정기, 별도 정책들 위의 선택기로 고장을 추론한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 남은 약점 세 가지를 든다.\n\n- 지형을 보지 못하는 정책은 접촉한 뒤에야 지형에 반응한다.\n- 한 가지 고장 유형에 맞춰 쓴 보상은 보행을 편향시킬 수 있다.\n- 타이밍이 일정한 보행 생성기는 고장 상황과 울퉁불퉁한 지면에서 적응을 제한한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "정책은 어떻게 고장을 추론하고 보행 타이밍을 조정하는가?",
+      "kind": "method",
+      "lead": "actor는 짧은 proprioception 이력을 critic의 고장 인식 latent와 일치하도록 학습된 latent 벡터로 인코딩한다. 정책은 50 Hz로 관절 목표와 보행 주파수를 출력하고 curriculum이 고장 강도를 동력 완전 상실까지 높인다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "아키텍처"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2에 나타낸 대로 actor와 critic은 각각 인코더와 head를 가진다. critic 인코더는 privileged 관측을 latent 벡터로 바꾼다. actor 인코더는 최근 $H$개의 proprioception 관측으로 같은 일을 한다. 이후 각 head는 자신의 latent 벡터, 현재 proprioception, 지형 관측을 입력받는다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "입력: 세 가지 관측 집합"
+        },
+        {
+          "type": "text",
+          "md": "관절이 $n_J$개이고 다리가 $n_L$개일 때 입력은 다음과 같다.\n\n- **Proprioception**, 크기 $10+3n_J+5n_L$: 베이스 각속도, 중력 벡터, 기본 자세 및 기준에 대한 관절 각도, 발 위치, 이전 행동, 속도 명령, 보행 위상.\n- **Privileged**, 크기 $19+6n_J+9n_L$: proprioception에 베이스 선속도와 가속도, 월드 프레임 각속도, 관절 속도, 토크, 발 접촉, 발 속도, 정상 관절의 이진 마스크를 더한 것.\n- **지형**, 크기 $26n_L$: 각 발의 지면 위 높이와 각 발 주변의 5 cm 해상도 5×5 높이 격자.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "학습 중 actor의 센서 입력에는 균일 노이즈가 더해지고 critic의 입력에는 더해지지 않는다. ==caveat:배포 시에도 정책이 지형 높이 맵을 가진다고 가정한다==. 이 연구에는 인식 모듈이 구현되어 있지 않다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "출력: 관절 목표와 보행 주파수"
+        },
+        {
+          "type": "text",
+          "md": "행동은 $n_J+1$개의 값이다. 앞의 $n_J$개는 기본 자세로부터의 오프셋이며 $s_q$로 스케일되어 1 kHz PD 제어기가 추종한다. ==new:마지막 값은 기준 보행의 주파수를 정하며== 이 주파수가 다리별 위상을 진행시킨다. 위상은 trot나 walk 같은 선택한 패턴에서 시작하고 명령 속도가 0에 가까우면 리셋된다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\nu_t^{ref}=\\nu^{def}+s_\\nu a_t^{\\nu},\\qquad \\phi_{t+1,\\ell}=\\mathrm{mod}\\left(\\phi_{t,\\ell}+2\\pi\\Delta t\\,\\nu_t^{ref}+\\pi,\\;2\\pi\\right)-\\pi",
+          "symbols": [
+            {
+              "symbol": "\\nu_t^{ref}",
+              "meaning": "스텝 t의 기준 보행 주파수"
+            },
+            {
+              "symbol": "\\nu^{def}",
+              "meaning": "기본 보행 주파수, 1.25 Hz"
+            },
+            {
+              "symbol": "s_\\nu",
+              "meaning": "주파수 행동의 스케일 계수, 1.25"
+            },
+            {
+              "symbol": "a_t^{\\nu}",
+              "meaning": "보행 주파수 행동"
+            },
+            {
+              "symbol": "\\phi_{t,\\ell}",
+              "meaning": "다리 ℓ의 기준 위상이며 −π에서 π 범위로 감긴다"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "제어 시간 간격(정책은 50 Hz로 동작)"
+            }
+          ],
+          "purpose": "정책이 기준 접촉 스케줄을 빠르게 하거나 느리게 하도록 한다. 논문에서 이 식들에는 번호가 없다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "손실과 보상"
+        },
+        {
+          "type": "text",
+          "md": "학습에는 PPO와 두 latent 벡터 사이의 평균 제곱 오차를 함께 쓴다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}=\\mathcal{L}^{\\pi}+\\lambda_1\\mathcal{L}^{V}+\\lambda_2\\mathcal{L}^{\\epsilon}+\\lambda_3\\,\\mathbb{E}\\left[(\\hat{r}_t-r_t)^2\\right]",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}^{\\pi}",
+              "meaning": "PPO surrogate 정책 손실"
+            },
+            {
+              "symbol": "\\mathcal{L}^{V}",
+              "meaning": "가중치 λ1 = 0.25의 가치 함수 손실"
+            },
+            {
+              "symbol": "\\mathcal{L}^{\\epsilon}",
+              "meaning": "가중치 λ2 = 0.01의 엔트로피 정규화 항"
+            },
+            {
+              "symbol": "\\lambda_3",
+              "meaning": "latent alignment의 가중치이며 전체 방법에서 1"
+            },
+            {
+              "symbol": "\\hat{r}_t",
+              "meaning": "actor 인코더의 latent 벡터, 차원 32"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "critic 인코더의 latent 벡터, 차원 32"
+            }
+          ],
+          "purpose": "제어와 고장 추론을 단일 단계로 학습한다. 논문에서는 이를 번호 없는 세 개의 별도 식으로 쓴다."
+        },
+        {
+          "type": "text",
+          "md": "보상 항과 가중치는 다음과 같다.\n\n- **추종:** 선속도 2, 각속도 1.2.\n- **페널티:** 토크 −2e-4, 에너지 −1e-3, 행동 부드러움 −0.01, 종료 −1, 원치 않는 정강이 접촉 −0.5, 발 미끄러짐 −0.1.\n- **보행과 자세:** feet phase 0.5, 서 있는 자세 0.1.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "feet-phase 항은 측정된 접촉이 아래의 기준 스케줄과 일치하는 정도에 보상을 준다. ==new:고장 난 다리는 이 항에서 제외되므로== 정책은 손상된 다리의 사용법을 스스로 찾을 수 있다. 서 있는 자세 항은 명령이 0인 정상 로봇에서만 활성화된다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "II",
+              "equation": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "c^{ref}_{t,\\ell}=\\begin{cases}0,&\\phi_{t,\\ell}\\in(-\\pi,0]\\\\1,&\\phi_{t,\\ell}\\in(0,\\pi]\\end{cases}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "c^{ref}_{t,\\ell}",
+              "meaning": "다리 ℓ의 기준 접촉이며 1은 stance, 0은 swing"
+            },
+            {
+              "symbol": "\\phi_{t,\\ell}",
+              "meaning": "다리 ℓ의 기준 위상"
+            }
+          ],
+          "purpose": "위상을 접촉 스케줄로 바꾸며 feet-phase 보상은 이를 측정된 접촉과 비교한다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "고장 모델과 curriculum"
+        },
+        {
+          "type": "text",
+          "md": "각 학습 에피소드에서 무작위 관절 하나가 무작위 시점에 고장 나고 끝까지 고장 상태로 남는다. 해당 관절의 PD 토크에는 효율 계수가 곱해진다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_j\\leftarrow k_{\\tau,j}\\,\\tau_j,\\qquad k_{\\tau,j}\\leftarrow\\max(k_{\\tau,j}-\\delta_k,\\,0)",
+          "symbols": [
+            {
+              "symbol": "\\tau_j",
+              "meaning": "관절 j에 대해 PD 제어기가 명령한 토크"
+            },
+            {
+              "symbol": "k_{\\tau,j}",
+              "meaning": "관절 j의 torque efficiency, 초기값 0.25"
+            },
+            {
+              "symbol": "\\delta_k",
+              "meaning": "curriculum 스텝, 0.0125"
+            }
+          ],
+          "purpose": "앞부분은 고장을 적용한다. 뒷부분은 다음 에피소드의 고장을 동력 완전 상실에 이를 때까지 더 심하게 만든다. 논문은 두 식을 번호 없이 본문 안에 쓴다."
+        },
+        {
+          "type": "text",
+          "md": "관절의 고장 강도는 에피소드가 종료되지 않았고 고장 중 평균 추종 보상이 임계값(선속도 0.7, 각속도 0.8)을 넘을 때만 올라간다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "고장 추론과 적응형 타이밍은 효과가 있는가?",
+      "kind": "experiment",
+      "lead": "latent alignment와 짧은 이력은 모두 정책을 고장을 아는 oracle에 가깝게 만든다. 학습된 보행 주파수는 free gait보다 규칙적인 접촉을 만들지만 하드웨어 증거는 평지에서의 정성적 시연 한 건이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Oracle",
+              "definition": "actor와 critic이 고장 마스크를 포함한 노이즈 없는 privileged 정보와 노이즈 없는 지형을 모두 본다."
+            },
+            {
+              "name": "Ours",
+              "definition": "이력 길이 H = 3과 alignment 가중치 λ3 = 1을 쓰는 전체 방법이다."
+            },
+            {
+              "name": "Ours w/o latent alignment",
+              "definition": "λ3 = 0이고 H = 3이므로 PPO 손실만 쓴다."
+            },
+            {
+              "name": "Ours w/o observation history",
+              "definition": "H = 1이고 λ3 = 1이므로 인코더가 현재 관측만 본다."
+            },
+            {
+              "name": "Free gait",
+              "definition": "관절 목표만 출력한다. feet-phase 보상을 feet air-time 보상으로 바꾸며 이 보상도 고장 난 다리를 무시한다. 보행 주파수 ablation에서만 쓴다."
+            },
+            {
+              "name": "주요 시뮬레이션 시험",
+              "definition": "변형마다 다섯 번의 학습 중 각 최고 정책을 학습 지형에서 무작위 명령으로 1024개 에이전트에 시험한다. 각 시험은 25 s이며 t = 5 s에 무작위 관절 하나가 동력을 잃는다."
+            },
+            {
+              "name": "지표",
+              "definition": "고장 중 선속도와 각속도 추종 오차(낮을수록 좋음)와 고장 중 생존 시간(높을수록 좋음, 최대 20 s)이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "고장 관절과 발생 시점은 시뮬레이터에서 지정한다. 실제 로봇의 측정 설정은 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "학습 설정"
+        },
+        {
+          "type": "text",
+          "md": "학습은 RTX 5090 한 장에서 MJWarp 엔진을 쓰는 MuJoCo XLA로 8192개의 병렬 에이전트와 함께 실행된다. 지형은 단 높이 4, 8, 12 cm와 너비 1.2, 1, 0.8 m의 계단형 피라미드이며 폭 2 m의 평평한 복도로 구분된다. 에피소드는 20 s이다. 명령은 4 s마다 바뀌며 전진 ±1.5 m/s, 측방 ±0.8 m/s, yaw ±1 rad/s 범위이다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "모든 네트워크는 MLP이다.\n\n- actor 인코더 [512, 128, 64], actor head [128 × 4].\n- critic 인코더 [128, 64], critic head [256 × 5].\n- PD 게인은 모든 관절에서 300과 10이고 관절 행동 스케일은 0.5이다.\n- PPO는 학습률 3×10⁻⁴, 할인율 0.97, GAE 계수 0.95, clip 범위 0.3을 쓴다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "III",
+              "page": 5
+            },
+            {
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Domain randomization은 PD 게인, 관절 댐핑, 마찰, 회전자 관성, 0.4에서 1.0 사이의 지면 마찰, ×0.8에서 ×1.2의 링크 질량, −5에서 +10 kg의 몸통 질량, ±0.10 m의 몸통 무게중심, ±0.05 rad의 초기 관절 위치를 포함한다.",
+          "sources": [
+            {
+              "table": "V",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "ablation한 변형과의 비교"
+        },
+        {
+          "type": "text",
+          "md": "학습 곡선의 순서는 oracle, 전체 방법, 이력 없음, alignment 없음이다. Fig. 5는 고장 후에도 같은 순서를 보여 준다. 논문은 값을 인쇄하지 않으므로 아래의 전체 평균은 추정치이다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 5
+            },
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "무작위 동력 상실 고장 시 전체 성능",
+          "columns": [
+            "변형",
+            "선형 오차 (m/s)",
+            "각 오차 (rad/s)",
+            "생존 시간 (s, 최대 20)"
+          ],
+          "rows": [
+            [
+              "Oracle",
+              "~0.28 (Fig. 5)",
+              "~0.13 (Fig. 5)",
+              "~17.6 (Fig. 5)"
+            ],
+            [
+              "Ours",
+              "~0.32 (Fig. 5)",
+              "~0.15 (Fig. 5)",
+              "~17.4 (Fig. 5)"
+            ],
+            [
+              "Ours w/o observation history",
+              "~0.38 (Fig. 5)",
+              "~0.18 (Fig. 5)",
+              "~16.5 (Fig. 5)"
+            ],
+            [
+              "Ours w/o latent alignment",
+              "~0.45 (Fig. 5)",
+              "~0.21 (Fig. 5)",
+              "~15.2 (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:전체 지표 세 가지 모두에서 latent alignment를 제거하는 편이 이력을 제거하는 편보다 손실이 크다==. 무릎 고장이 대체로 가장 다루기 어렵다. ==caveat:oracle도 평균 생존 시간이 20 s에 못 미치므로== 고장 후 일부 에이전트가 넘어진다. 넘어지는 비율은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B.1",
+          "text": "Sim-to-sim: 학습에서 보지 못한 계단과 경사로"
+        },
+        {
+          "type": "text",
+          "md": "정책은 표준 MuJoCo 시뮬레이터로 옮겨지며 XBot2가 별도의 1 kHz 프로세스에서 액추에이터 통신을 처리한다. 이로 인해 학습에서 모델링하지 않은 비동기 타이밍이 추가된다. ==result:로봇은 높이 10 cm, 너비 0.7 m의 계단과 최대 13°의 경사로를 처리하며 모두 학습에서 보지 못한 것이다==. 성공률은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 전략이 관절에 따라 달라짐을 보여 준다. 무릎 고장 뒤에는 로봇이 흔히 세 다리 보행으로 바꾼다. 엉덩이 고장 뒤에는 다친 다리가 남은 관절로 여전히 균형을 돕는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B.2",
+          "text": "Sim-to-real: 평지"
+        },
+        {
+          "type": "text",
+          "md": "정책은 재학습 없이 실제 Kyon에서 실행된다. Fig. 7은 왼쪽 뒤 knee pitch 관절이 갑자기 동력을 잃은 뒤 걷는 모습을 보여 준다. ==caveat:로봇에 인식 모듈이 없어 지형 입력을 0으로 두므로== 평지만 시험된다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            },
+            {
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C.1",
+          "text": "Ablation: 이력은 얼마나 필요한가?"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8에서 이력 길이 1, 2, 3, 5, 7을 비교한다. ==result:H = 1에서 H = 2로 갈 때 보상과 latent 유사도의 향상이 가장 크다==. 더 긴 이력은 거의 보탬이 없다. 저자들은 한 스텝에 걸친 변화만으로 privileged latent를 추론하기에 충분하다고 결론짓는다. 네트워크 크기와의 절충으로 H = 3을 유지한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C.2",
+          "text": "Ablation: 보행 주파수 행동은 도움이 되는가?"
+        },
+        {
+          "type": "text",
+          "md": "제안 정책과 free-gait 정책은 평지에서 0.7 m/s로 걷고 왼쪽 앞 knee pitch 관절이 고장 난다. 둘 다 Fig. 9에 나타낸 대로 세 다리 보행으로 바꾼다. ==result:제안 정책은 swing과 stance 구간이 더 길고 주기적인 반면 free gait는 불필요한 접촉을 만든다==. 이는 주로 오른쪽 뒤 다리에서 나타난다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "9",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "차이는 주파수 행동으로 설명된다. 주파수는 단일 지지에서 오르고 이중 지지에서 내린다. Fig. 10은 고장 중 정상 관절의 부드러움을 비교한다. ==result:관절 가속도의 중앙값은 약 23 rad/s²(Fig. 10)로 free gait의 약 27 rad/s²(Fig. 10)보다 낮고== 스텝 사이의 행동 변화도 더 작다. ==caveat:이 비교는 평지에서 한 가지 속도와 한 개의 고장 관절만 다룬다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "9",
+              "page": 7
+            },
+            {
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "적응형 타이밍은 무거운 로봇에 적합하지만 인식은 아직 없다",
+      "kind": "conclusion",
+      "lead": "저자들은 latent alignment, 짧은 이력, 학습 가능한 보행 주파수가 함께 작용해 고장 난 다리에 대한 정해진 전략 없이 고장 허용을 달성한다고 결론짓는다. 실제 로봇의 울퉁불퉁한 지형에는 온보드 인식이 필요하며 이는 이후 과제로 남는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 가벼운 로봇에서 통하는 빠른 반응이 구동 한계가 빠듯하고 결합이 강한 무거운 로봇으로는 확장되지 않는다고 주장한다. 그래서 액추에이터가 저하되면 스텝 타이밍이 중요해진다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "향후 과제는 온보드 지형 복원, 고장 허용 보행과 낙상 회복을 하나로 다루는 정책, 하이브리드 휠-다리 로봇의 고장 허용이다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "고장을 아는 critic의 latent에 actor의 latent를 정렬하는 것이 여기서는 관측 이력을 추가하는 것보다 더 중요하다.",
+    "연속된 두 번의 proprioception 관측이 고장에 관한 정보의 대부분을 담고 있으며 긴 이력은 거의 보탬이 없다.",
+    "정책이 기준 보행의 주파수를 정하게 하면 세 다리 보행을 허용하면서도 접촉이 주기적으로 유지된다.",
+    "고장 난 다리를 접촉 보상에서 제외하면 손상된 다리가 무엇을 해야 하는지 미리 정해 둘 필요가 없다.",
+    "최선의 대응은 관절에 따라 다르다. 무릎 고장은 흔히 세 다리 보행으로 이어지고 엉덩이 고장은 다리를 부분적으로 쓸 수 있게 남긴다."
+  ],
+  "limitations": [
+    {
+      "text": "정책은 지형 높이 맵이 필요하지만 인식 모듈은 아직 없다. 로봇에서는 지형 입력을 0으로 두며 시험은 평지에 머문다.",
+      "by": "author"
+    },
+    {
+      "text": "실제 로봇의 증거는 왼쪽 뒤 무릎 고장의 스냅샷 모음이다. 시행 횟수, 성공률, 추종 오차는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "이미 발표된 고장 허용 방법을 baseline으로 쓰지 않았다. 모든 비교는 저자들 자신의 변형과 이루어진다.",
+      "by": "reading"
+    },
+    {
+      "text": "보행 주파수 ablation은 평지, 한 가지 속도, 한 개의 고장 관절을 쓴다. 울퉁불퉁한 지형에서의 이점은 주장되지만 분리되어 검증되지 않았고 추종과 생존도 free gait와 비교되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "free-gait 정책은 보상도 다르게 쓰므로 주파수 행동의 효과가 feet-phase 보상의 효과와 섞여 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "에피소드마다 관절 하나만 고장 나며 항상 동력 상실이다. 잠긴 관절과 다중 고장은 시험되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table I은 중력 벡터를 월드 프레임으로 나열하는데 월드 프레임에서는 일정하여 정보가 없으므로 베이스 프레임을 뜻했을 가능성이 크다.",
+    "Section III-B는 관절 속도를 배포 시 얻을 수 없는 양으로 나열하지만 같은 절의 PD 법칙은 관측된 관절 속도를 사용한다.",
+    "Fig. 10 캡션은 free gait가 일관되게 더 높은 값을 보인다고 하지만 두 플롯 모두에서 두 정책의 박스가 겹친다."
+  ]
+}

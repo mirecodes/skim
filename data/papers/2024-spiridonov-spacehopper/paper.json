@@ -31,10 +31,11 @@
     "planetary-space"
   ],
   "tldr": {
-    "en": "A 5.2 kg three-legged robot for asteroids. ==new:It reorients in flight with its legs alone, without gyroscopes or flywheels==. In a gimbal test, ==result:it reached a safe landing orientation within 9.7 degrees==.",
-    "ko": "소행성 탐사용 5.2kg 세 발 로봇이다. ==new:자이로 장치 없이 다리만 움직여 공중 자세를 바꾼다==. 회전 짐벌 실험에서 ==result:착지 자세를 9.7도 이내로 맞췄다==."
+    "en": "SpaceHopper is a 5.2 kg robot for asteroids and moons that ==new:jumps on three legs and uses only those legs to turn its body in flight==, controlled by reinforcement learning. In simulated Ceres gravity ==result:it lands on average 0.316 m from targets 6 m away==; on hardware, only reorientation in a gimbal and vertical jumps on a counterweight were tested.",
+    "ko": "SpaceHopper는 소행성과 위성을 위한 5.2 kg 로봇으로 ==new:세 다리로 점프하고 공중에서 오직 그 다리만으로 몸체의 방향을 바꾸며==, 제어에는 강화학습을 쓴다. 시뮬레이션한 Ceres 중력에서 ==result:6 m 떨어진 목표에 평균 0.316 m 오차로 착지한다==. 하드웨어에서는 짐벌 안의 자세 재정렬과 카운터웨이트를 단 수직 점프만 시험했다."
   },
-  "hero": "hero.webp",
+  "koSource": "37a9a24d74128dbc6ddbe79b2ce2ea4bc8974376fdec4e53f819f54e0419b65a",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -45,10 +46,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:18:11.202Z",
       "message": null
     }
   }

@@ -3,7 +3,7 @@
   "id": "2004-forner-cordero-recovery-from-stumbling",
   "title": "Mechanical model of the recovery from stumbling",
   "authors": [
-    "Arturo Forner Cordero",
+    "A. Forner Cordero",
     "H. J. F. M. Koopman",
     "F. C. T. van der Helm"
   ],
@@ -21,10 +21,11 @@
     "biped-humanoid"
   ],
   "tldr": {
-    "en": "Models human recovery from stumbling with three links. ==new:Foot placement sets the limit on the torque available to the trunk==. Recovery is concluded to depend on the ability to take fast steps.",
-    "ko": "사람이 걸려 넘어질 뻔할 때의 회복을 3-링크 모델로 분석했다. ==new:발을 딛는 위치가 몸통에 낼 토크의 한계를 정한다==. 회복은 빠르게 다음 발을 내딛는 능력에 달려 있다고 본다."
+    "en": "A three-link model of human double stance ==new:turns foot placement after a stumble into limits on the hip torque that can hold the trunk up==. In treadmill trials, ==result:the hip lands 0.32 m behind the front foot's pressure center after an elevating step, against 0.12 m and 0.04 m after lowering and delayed lowering==, so short steps leave little torque margin and need a quick second step.",
+    "ko": "사람의 양발 지지기(double stance)를 세 링크 모델로 나타내면 ==new:넘어질 뻔한 뒤의 발 디딤 위치가 몸통을 받칠 수 있는 고관절 토크의 한계로 바뀐다==. 트레드밀 실험에서 ==result:elevating 스텝 뒤에는 엉덩이가 앞발 압력중심보다 0.32 m 뒤에 놓인 반면 lowering과 delayed lowering 뒤에는 각각 0.12 m와 0.04 m 뒤에 놓였다==. 보폭이 짧으면 토크 여유가 거의 없어 빠른 두 번째 스텝이 필요하다."
   },
-  "hero": "hero.webp",
+  "koSource": "1c5196059b0fc5d849c4c1913b4c4cc356f6c652023a99fd4bf278d31ba88654",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -33,12 +34,12 @@
     "pdfFile": "2004 Forner Cordero - Recovery from Stumbling.pdf",
     "pdfSha256": "dc1a1a8dc037fef0483d3ebb426be84a5794562ba9d7629239c160ca3fae95ea",
     "readingStatus": "unset",
-    "license": null,
+    "license": "http://www.springer.com/tdm",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:46:18.434Z",
       "message": null
     }
   }

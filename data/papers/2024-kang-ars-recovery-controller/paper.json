@@ -28,11 +28,12 @@
     "fall-recovery"
   ],
   "tldr": {
-    "en": "==new:Compresses a multi-network recovery controller into a single network==. ==result:Success stays at 90.0% against 90.4%, and compute time falls from 519 to 247 µs==. ==caveat:Simulation figures==.",
-    "ko": "여러 네트워크로 된 회복 제어기를 ==new:단일 네트워크로 압축==한다. ==result:성공률은 90.4%에서 90.0%로 비슷하고 계산은 519µs에서 247µs로 줄었다==. ==caveat:시뮬레이션 수치==다."
+    "en": "ARS trains ==new:one network to do both self-righting and standing up, by adding an imitation loss on a three-network controller to PPO==. In simulation ==result:it recovers in 90.0% of falls against 90.4% for that controller, at 247 instead of 519 µs per step==, and it runs on a 60 kg quadruped.",
+    "ko": "ARS는 ==new:3개 네트워크 제어기를 모방하는 손실을 PPO에 더해 하나의 네트워크가 self-righting과 standing up을 모두 수행하게 학습시킨다==. 시뮬레이션에서 ==result:낙상의 90.0%에서 복구에 성공하며 이는 해당 제어기의 90.4%와 비슷하고 스텝당 연산 시간은 519 µs에서 247 µs로 줄어든다==. 이 정책은 60 kg 사족 로봇에서 구동된다."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "be4f37b8d8d65f7584d50491acc4d594b018e9b29b57b47d22c2d5626049f88f",
+  "hero": "F1.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -40,12 +41,12 @@
     "pdfFile": "2024 Kang - ARS Recovery Controller.pdf",
     "pdfSha256": "0df6e668ad804bb04fb9e2faba9a6b11d510f5f737d85f054cd7593ca7226492",
     "readingStatus": "unset",
-    "license": null,
+    "license": "https://creativecommons.org/licenses/by/4.0/",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:16:00.682Z",
       "message": null
     }
   }

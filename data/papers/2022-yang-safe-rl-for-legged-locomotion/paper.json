@@ -23,11 +23,12 @@
     "safety-viability"
   ],
   "tldr": {
-    "en": "==new:Switches to a recovery policy near danger and predicts when control can be handed back==. ==result:Falls drop by 48.6% on average==. ==caveat:Simulation figures==.",
-    "ko": "==new:위험해지면 복구 정책으로 바꾸고, 돌려줘도 되는 시점을 예측해 제어권을 넘긴다==. ==result:낙상이 평균 48.6% 적었다==. ==caveat:시뮬레이션 수치==다."
+    "en": "A recovery policy takes over when a learning quadruped nears a fall, and ==new:a model rollout decides when the learner gets control back==. The authors report ==result:48.6% fewer falls on average than the baselines in simulation==, and fewer than five falls while learning on a real robot.",
+    "ko": "학습 중인 사족 로봇이 넘어지기 직전에 이르면 recovery 정책이 제어를 넘겨받고 ==new:모델 rollout이 learner에게 제어를 돌려줄 시점을 정한다==. 저자들은 ==result:시뮬레이션에서 baseline보다 평균 48.6% 적은 넘어짐==을 보고하며 실제 로봇에서 학습하는 동안에는 넘어진 횟수가 5회 미만이었다고 한다."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "fa0f036b641870e072557f82ead2c368f22f97e90e767c6f5a557c8cb361596b",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -37,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:08:10.023Z",
       "message": null
     }
   }

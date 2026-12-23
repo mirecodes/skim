@@ -1,0 +1,769 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A stance foot is flagged as slipping when both its velocity error and its position error exceed a threshold, ==new:using only desired and measured foot motion in the body frame==. On the 90 kg HyQ robot crawling over a soapy patch, ==result:it raises no false alarm, while the earlier kinematic detector flags a leg that did not slip==.",
+  "heroFigure": "F13",
+  "overview": {
+    "problem": "Controllers and state estimators for legged robots usually assume that stance feet do not move. Earlier kinematic slip detectors either handle one slipping leg only, or need the base velocity in the world frame, which drifts because it is integrated from the IMU.",
+    "proposal": "Each foot is checked on its own in the body frame. A speed-scaled velocity error and a position error must both exceed their thresholds during stance, so ==new:no world-frame estimate is needed and several legs can be flagged together==.",
+    "validation": "The detector is compared with Focchi et al. in Gazebo (crawl and trot onto low-friction patches) and on the real HyQ (crawl onto a soapy board). ==result:Its flags cover the whole slip, while the baseline is slower or raises false alarms==. ==caveat:The comparison is made on flag plots only; no detection rate or delay is reported==."
+  },
+  "contributions": [
+    "A slip detector that ==new:works per leg from body-frame foot position and velocity==, without world-frame states or IMU integration.",
+    "A velocity error scaled by the desired foot velocity in each direction, so that one threshold can hold when the robot changes speed.",
+    "A second condition on foot position error that suppresses touchdown transients and disturbances caused by another slipping leg.",
+    "Tests with crawl and trot in simulation and with crawl on the HyQ robot, against an existing detector."
+  ],
+  "terms": [
+    {
+      "term": "Body frame B",
+      "definition": "Frame fixed at the geometric center of the torso, also called the base frame. Foot motion in it follows from the joint encoders and leg kinematics."
+    },
+    {
+      "term": "World frame W",
+      "definition": "Inertial frame that coincides with the base frame at the start, apart from a vertical offset equal to the robot height."
+    },
+    {
+      "term": "Scaled velocity error",
+      "definition": "Written as ΔV with a bar. The difference between desired and actual foot velocity, with each component divided by the desired speed plus a margin. It has no unit."
+    },
+    {
+      "term": "Position error ΔP",
+      "definition": "Absolute difference between the length of the desired and the actual foot position vector in the body frame. It also serves as a measure of slip length."
+    },
+    {
+      "term": "Slip flag β",
+      "definition": "One value per leg: 1 when slip is detected, 0 otherwise."
+    },
+    {
+      "term": "Contact state α",
+      "definition": "One value per leg: 1 when the estimated ground reaction force exceeds a threshold, 0 otherwise. It separates stance from swing."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The detector of Focchi et al. (reference 27). It has one strategy for a single slipping leg and another for several legs."
+    },
+    {
+      "term": "HyQ",
+      "definition": "Hydraulic, torque-controlled quadruped of IIT with 12 joints, 1 m tall and about 90 kg."
+    },
+    {
+      "term": "LF, RF, LH, RH",
+      "definition": "Left-front, right-front, left-hind and right-hind leg."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.455,
+        "x1": 0.87,
+        "y1": 0.56
+      },
+      "what": "The HyQ robot and the two reference frames.",
+      "howToRead": "Panel (a) is the robot. Panels (b) and (c) are the top and side views, with the base frame in blue and the world frame in red.",
+      "finding": "The base frame sits in the torso and moves with it. The detector uses only this frame.",
+      "originalCaption": "Figure 1. (a) HyQ robot, (b,c): location of robot base frame (blue) and world frame (red). LF, RF, LH, and RH are the Left-Front, Right-Front, Left-Hind, and Right-Hind legs, respectively.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.472,
+        "x1": 0.61,
+        "y1": 0.614
+      },
+      "what": "Velocity error before and after scaling, in a trot without slip.",
+      "howToRead": "Time runs from 0 to 30 s. The top plot is the plain error in m/s, the bottom plot is the scaled error without unit. Compare the peaks in the middle, where the robot trots faster, with those at both ends.",
+      "finding": "Plain peaks roughly double at higher speed, from ~0.1 to ~0.22 m/s (Fig. 3). ==result:The scaled error keeps nearly the same level, unlike the plain error==.",
+      "originalCaption": "Figure 3. ∆V (top) and scaled ∆V (bottom) in a simple trotting task with variable feed rate (no slippage). The higher peaks in the top-figure correspond to a higher linear velocity along the x-axis.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 8,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.113,
+        "x1": 0.608,
+        "y1": 0.268
+      },
+      "what": "Desired and actual velocity of one foot during a simulated crawl without slip.",
+      "howToRead": "The three plots are the x, y and z components in the body frame. Blue is desired, red is actual, and shaded areas are stance. Look at the dotted circles at touchdown.",
+      "finding": "Desired and actual velocity briefly disagree when the foot lands, although nothing slips. Velocity alone would therefore cause false alarms.",
+      "originalCaption": "Figure 4. Desired (blue line) and actual (red line) foot velocity in a simulation task of crawling (no slippage). Velocity v = [vx vy vz] is expressed wrt B. The shaded areas indicate that the foot is in stance.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.681,
+        "x1": 0.85,
+        "y1": 0.794
+      },
+      "what": "Slip flags of both methods in the simulated crawl.",
+      "howToRead": "One plot per leg, 0 to 25 s. Blue is the proposed flag and red the baseline flag. Grey-blue shading is stance and red shading is the real slip.",
+      "finding": "The proposed flag reacts to the slips on all four legs, while no baseline pulse is visible on RF at ~3.5 s (Fig. 7). The baseline also fires on LH at ~17 s (Fig. 7), where the proposed flag stays at 0.",
+      "originalCaption": "Figure 7. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicates the ground truth.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.721,
+        "x1": 0.776,
+        "y1": 0.845
+      },
+      "what": "Slip flags of both methods in the simulated trot.",
+      "howToRead": "Same layout as Fig. 7, over 5 s. Compare the width of the blue and red pulses with the red shaded slip periods.",
+      "finding": "==result:Blue pulses span the slip periods of LF and RF, while red pulses are short and late==. Both methods stay at 0 for the hind legs.",
+      "originalCaption": "Figure 10. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicate the ground truth.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F12",
+      "role": "scene",
+      "page": 11,
+      "crop": {
+        "x0": 0.278,
+        "y0": 0.701,
+        "x1": 0.645,
+        "y1": 0.832
+      },
+      "what": "HyQ crawling over a whiteboard sprinkled with soap.",
+      "howToRead": "Read the frames from top left to bottom right; the time is in the corner of each frame. Red arrows mark slipping feet.",
+      "finding": "The slippery area is one small board, so only part of the robot stands on it at a time.",
+      "originalCaption": "Figure 12. Experiment of the HyQ robot traversing slippery terrain patches with a crawl gait (low friction patches obtained by sprinkling a whiteboard with soap). The image sequence starts from the top left to right and continues at the bottom left. The red arrows indicate slipping feet.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.11,
+        "x1": 0.776,
+        "y1": 0.234
+      },
+      "what": "Slip flags of both methods on the real robot.",
+      "howToRead": "One plot per leg over 10 s. Blue is the proposed flag, red the baseline flag, grey-blue shading is stance and red shading is the real slip. Look first at LH, which did not slip.",
+      "finding": "==result:The baseline fires on LH at ~8.5 s (Fig. 13) while the proposed flag stays at 0==. On RH only the proposed method shows a visible flag during the slip.",
+      "originalCaption": "Figure 13. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicate the ground truth.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Why look for slip in the body frame?",
+      "kind": "intro",
+      "lead": "Existing detectors need fragile foot sensors or a world-frame velocity that drifts. The paper checks each foot in the body frame instead, and leaves the reaction to slip for later work.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Control and state estimation for legged robots usually assume ground that is not slippery. When this fails, the robot must notice it before it can react. The paper covers only this first step, with proprioceptive sensors.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.1",
+          "text": "Related work on slip detection and recovery"
+        },
+        {
+          "type": "text",
+          "md": "Earlier work takes several routes:\n\n- **Special feet and foot sensors:** anti-skid pads, MEMS slip sensors and accelerometers. The authors expect repeated impacts to damage such sensors and touchdown to disturb force signals.\n- **Gait and force adaptation:** TITAN-VIII changes its gait parameters and adds force to return to the friction cone. This relies on a correct normal force estimate.\n- **Filters:** Kalman filters on Cassie and StarlETH fuse leg kinematics with inertial data and tolerate some slip.\n- **Probabilistic detection:** a Hidden Markov Model estimates contact and slip on ANYmal, tested on frozen ground.\n- **Kinematic detection on HyQ:** Focchi et al., used here as the baseline.",
+          "sources": [
+            {
+              "section": "1.1",
+              "page": 2
+            },
+            {
+              "section": "1.1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.2",
+          "text": "Contributions"
+        },
+        {
+          "type": "text",
+          "md": "Many detectors test whether the foot velocity stays constant in the world frame. Errors in the state estimate then look like slip. ==new:This method uses foot position and velocity relative to the body and treats every leg separately==, so it does not depend on the gait or on how many legs slip.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 3
+            },
+            {
+              "section": "1.2",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Modelling and Sensing",
+      "heading": "What does the robot measure, and how does it know a foot is in stance?",
+      "kind": "background",
+      "lead": "HyQ provides joint encoders, joint torque sensors and a trunk IMU; no foot sensor is used. A foot counts as in stance when its estimated ground reaction force exceeds a threshold.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "HyQ is a hydraulic quadruped of about 90 kg with three torque-controlled joints per leg. Fig. 1 shows the robot, the base frame in the torso and the inertial world frame.",
+          "sources": [
+            {
+              "section": "2.1",
+              "figure": "1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Ground reaction forces are estimated with an earlier method of the group, based on the robot dynamics. The contact state of a leg is 1 when the force exceeds a minimum, which is 50 N in the hardware experiments. ==caveat:The detector depends on this contact estimate, which lags the real touchdown slightly==.",
+          "sources": [
+            {
+              "section": "2.3",
+              "equation": "2",
+              "page": 5
+            },
+            {
+              "section": "3.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The robot walks with the Reactive Controller Framework. It has four blocks: motion generation, whole-body control, joint-level control and state estimation. Two gaits are available: a trot, which moves legs in pairs, and a slower crawl in the order LH, LF, RH, RF.",
+          "sources": [
+            {
+              "section": "2.4",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Slip Detection Method",
+      "heading": "Two thresholds per leg, both in the body frame",
+      "kind": "method",
+      "lead": "The detector compares the desired and actual motion of each stance foot and requires both a velocity error and a position error. Scaling the velocity error makes it less dependent on walking speed, and the position check removes short transients.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Baseline approach"
+        },
+        {
+          "type": "text",
+          "md": "The baseline has two strategies:\n\n- **One leg slipping:** take the median of the stance foot speeds in the body frame. The leg that deviates most, beyond a threshold, is slipping.\n- **Several legs slipping:** compute each stance foot velocity in the world frame. It should be close to zero if the foot does not slip.",
+          "sources": [
+            {
+              "section": "3.1.1",
+              "page": 6
+            },
+            {
+              "section": "3.1.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "0 \\simeq \\dot{x}_f^w = \\dot{x}_b^w + R_b^w\\left(\\dot{x}_f^b + \\omega \\times x_f^b\\right)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\dot{x}_f^w",
+              "meaning": "foot velocity in the world frame"
+            },
+            {
+              "symbol": "\\dot{x}_b^w",
+              "meaning": "base linear velocity in the world frame, from short-time integration of the IMU acceleration"
+            },
+            {
+              "symbol": "R_b^w",
+              "meaning": "rotation from the base frame to the world frame"
+            },
+            {
+              "symbol": "x_f^b,\\ \\dot{x}_f^b",
+              "meaning": "foot position and velocity in the base frame"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "angular velocity from the IMU"
+            }
+          ],
+          "purpose": "The baseline's test for several slipping legs: a stance foot that does not slip has zero world velocity."
+        },
+        {
+          "type": "text",
+          "md": "The authors see three weaknesses. The median test does not suit a trot, where leg pairs move at different speeds. The world-frame test inherits drift from the integrated acceleration. The baseline was also tested only in simulation, with a crawl.",
+          "sources": [
+            {
+              "section": "3.1.3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Input and velocity check"
+        },
+        {
+          "type": "text",
+          "md": "The inputs per foot are the desired and actual position and velocity in the body frame. The actual values come from direct sensor measurements such as the encoders. A plain velocity error grows with walking speed because tracking gets worse, so its threshold would need retuning. Each component is therefore divided by the desired foot speed in that direction, plus a margin.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 6
+            },
+            {
+              "section": "3.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\overline{\\Delta V}=\\sqrt{\\sum_{i=x,y,z}\\left(\\frac{{}_d\\dot{x}^b_{f_i}-\\dot{x}^b_{f_i}}{|{}_d\\dot{x}^b_{f_i}|+m}\\right)^2}>\\epsilon_v",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "scaled velocity error of one foot, without unit"
+            },
+            {
+              "symbol": "{}_d\\dot{x}^b_{f_i}",
+              "meaning": "desired foot velocity in the base frame, component i"
+            },
+            {
+              "symbol": "\\dot{x}^b_{f_i}",
+              "meaning": "actual foot velocity in the base frame, component i"
+            },
+            {
+              "symbol": "m",
+              "meaning": "margin that keeps the denominator above zero, tuned by experiment (0.3 in all tests)"
+            },
+            {
+              "symbol": "\\epsilon_v",
+              "meaning": "velocity threshold, see Eq. 5"
+            }
+          ],
+          "purpose": "First slip condition. It measures how far the foot velocity is from the commanded one, relative to the commanded speed."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the effect in a trot without slip whose speed rises and falls again. The plain error follows the speed, while the scaled error stays at a similar level.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\epsilon_v=\\begin{cases}\\infty & \\text{swing phase}\\\\ \\text{percentile}(\\overline{\\Delta V},p) & \\text{stance phase}\\end{cases}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\epsilon_v",
+              "meaning": "velocity threshold, constant for each leg during stance"
+            },
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "scaled velocity error from Eq. 4"
+            },
+            {
+              "symbol": "p",
+              "meaning": "tuned percentage (95% or 99% in the tests)"
+            }
+          ],
+          "purpose": "Switches detection off in swing and sets the stance threshold so that only the highest peaks pass."
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Position check"
+        },
+        {
+          "type": "text",
+          "md": "The velocity error also jumps for a moment at touchdown, as the circles in Fig. 4 show. Possible causes are a tiny real slip, control delay or late contact detection. Foot motion of about 1–2 cm in this interval is treated as negligible. A second condition on position filters it out.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\Delta P=\\Big|\\,\\|{}_dx^b_{f_i}\\|-\\|x^b_{f_i}\\|\\,\\Big|>\\epsilon_p",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "\\Delta P",
+              "meaning": "position error of one foot, also used as slip length"
+            },
+            {
+              "symbol": "{}_dx^b_{f_i}",
+              "meaning": "desired foot position in the base frame"
+            },
+            {
+              "symbol": "x^b_{f_i}",
+              "meaning": "actual foot position in the base frame"
+            },
+            {
+              "symbol": "\\epsilon_p",
+              "meaning": "position threshold, constant and tuned by experiment (0.03 or 0.04)"
+            }
+          ],
+          "purpose": "Second slip condition. It ignores slips that are too short to matter."
+        },
+        {
+          "type": "subheading",
+          "text": "Output: one flag per leg"
+        },
+        {
+          "type": "text",
+          "md": "For every stance leg, Algorithm 1 sets the slip flag to 1 only if both conditions hold. ==new:Each leg is decided independently, so any number of legs can be flagged at once==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Simulation Results",
+      "heading": "Does it work for both crawl and trot on ice?",
+      "kind": "experiment",
+      "lead": "In Gazebo, the detector flags the slipping legs in both gaits and keeps the flag up for the length of the slip. The evidence is one flag plot per gait, without error rates.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "Velocity and position checks in the body frame, Algorithm 1."
+            },
+            {
+              "name": "Baseline",
+              "definition": "The authors' implementation of Focchi et al.: the one-leg strategy for the crawl, the multiple-leg strategy for the trot."
+            },
+            {
+              "name": "Crawl scenario",
+              "definition": "HyQ walks from flat ground (μ = 0.8) onto ice slabs (μ = 0.08). One leg slips at a time."
+            },
+            {
+              "name": "Trot scenario",
+              "definition": "HyQ trots over four low-friction patches (μ = 0.08)."
+            },
+            {
+              "name": "Metric",
+              "definition": "Visual comparison of slip flags over time. Detection rate, false alarm rate and delay are not reported."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Slip periods marked by hand by the authors while watching the simulation."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 9
+          }
+        },
+        {
+          "type": "results",
+          "title": "Parameters used in each test",
+          "columns": [
+            "Test",
+            "Velocity percentile p",
+            "Position threshold",
+            "Margin m",
+            "Baseline strategy",
+            "Baseline threshold"
+          ],
+          "rows": [
+            [
+              "Simulated crawl",
+              "99%",
+              "0.03",
+              "0.3",
+              "One leg",
+              "0.04"
+            ],
+            [
+              "Simulated trot",
+              "95%",
+              "0.03",
+              "0.3",
+              "Multiple legs",
+              "1"
+            ],
+            [
+              "HyQ crawl (Section 5)",
+              "95%",
+              "0.04",
+              "0.3",
+              "Multiple legs",
+              "1"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "4.1, 4.2, 5",
+            "page": 9
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Crawling onto patches of ice"
+        },
+        {
+          "type": "text",
+          "md": "When one foot slips, the body moves, and the velocity error of the other feet rises too. The position condition keeps those legs from being flagged. In Fig. 7, ==result:the authors find the proposed flag faster than the baseline and active for the whole slip==.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "7",
+              "page": 9
+            },
+            {
+              "section": "4.1",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Trotting onto patches of ice"
+        },
+        {
+          "type": "text",
+          "md": "The same method is used for the trot with a different percentile. As Fig. 10 shows, ==result:it covers the full slip periods better than the baseline==, and the legs that do not slip stay at 0. ==caveat:Only the two front legs slip in this run==, so simultaneous slip is barely tested.",
+          "sources": [
+            {
+              "section": "4.2",
+              "figure": "10",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experimental Results",
+      "heading": "Does it hold on the real HyQ?",
+      "kind": "experiment",
+      "lead": "On a soapy board the detector flags the real slips and stays silent on the leg that did not slip, while the baseline raises false alarms. The thresholds were tuned offline on the same recordings, and only the crawl was tested.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "The detector with position threshold 0.04, margin 0.3 and the 95% percentile."
+            },
+            {
+              "name": "Baseline",
+              "definition": "The multiple-leg strategy of Focchi et al., based on world-frame foot velocity, with threshold 1."
+            },
+            {
+              "name": "Experiment 1",
+              "definition": "HyQ crawls on ground that is not slippery."
+            },
+            {
+              "name": "Experiment 2",
+              "definition": "HyQ crawls over a whiteboard sprinkled with soap. Friction coefficient: not reported."
+            },
+            {
+              "name": "Metric",
+              "definition": "Visual comparison of slip flags over time, including false alarms."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Red shaded slip periods in the plots. How they were obtained on hardware is not reported."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 12 shows the slippery run. Data from both experiments were recorded and used offline for tuning. The authors looked for the smallest thresholds that give no detection in the first run and find 95% of the actual slips in the second. ==caveat:The 95% is a tuning target on the test recording, not an independent result==.",
+          "sources": [
+            {
+              "section": "5",
+              "figure": "12",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        },
+        {
+          "type": "text",
+          "md": "Two legs slip at the same time and RH slips as well; one leg does not slip. In Fig. 13, ==result:the proposed method has no false positives, while the baseline reports slip on LH, which did not slip==. The proposed flags also show how long each slip lasts.",
+          "sources": [
+            {
+              "section": "5",
+              "figure": "13",
+              "page": 11
+            },
+            {
+              "figure": "13",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusions and Future Works",
+      "heading": "Detection is shown; recovery is still open",
+      "kind": "conclusion",
+      "lead": "The authors conclude that body-frame foot motion is enough to detect slip quickly and without drift. How much slip is tolerable and how to react to it remain future work.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors argue that a kinematic method suits legged robots better than one that needs 6-axis force/torque sensors at the feet. They also stress that it applies to different gaits and to changing speed.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned next steps:\n\n- find the largest slip that still preserves stability;\n- estimate ground friction while walking and choose a more or less cautious gait;\n- fuse vision to get a prior for friction and roughness;\n- build a recovery strategy.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Comparing desired and actual foot motion in the body frame avoids the drift of world-frame velocity.",
+    "Dividing the velocity error by the desired speed makes one threshold usable over a range of walking speeds.",
+    "Velocity reacts at touchdown and when another leg slips. A second check on position removes most of these false triggers.",
+    "The method is simple enough to serve as a baseline, but thresholds must be retuned for gait and robot.",
+    "The paper gives no detection rates, so a comparison with it needs a new implementation and new metrics."
+  ],
+  "limitations": [
+    {
+      "text": "The paper covers detection only. Recovery and the amount of slip that is still tolerable are left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "The hardware experiments use only the crawl gait; the trot was tested only in simulation.",
+      "by": "author"
+    },
+    {
+      "text": "Results are flag plots from single runs. Without precision, recall or delay, the claims of being faster and more reliable cannot be checked.",
+      "by": "reading"
+    },
+    {
+      "text": "The hardware thresholds were tuned on the same recordings that are used to show the result, so generalization is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "The velocity threshold is a percentile of recorded errors, so it depends on how much slip the recording contains. How to set it online on unknown ground is not explained.",
+      "by": "reading"
+    },
+    {
+      "text": "The position check compares only vector lengths, so a slip that keeps the foot at the same distance from the base center could be missed.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 5 says that LH and RF slipped at the same time, and then that LH was the only leg that did not slip. Figs. 11 and 13 show slip on LF and none on LH, so the first LH is probably meant to be LF.",
+    "Section 4.1 gives the slip order as LH-RF-LH-RH, while Fig. 6 shows LF slipping first. The order is probably LF-RF-LH-RH.",
+    "Section 2.4 says that both gaits were used in simulation and experiments, but Section 5 states that only the crawl was used on the robot.",
+    "Section 5 says the parameters were chosen after the first experiment, but also describes tuning them on data from both experiments.",
+    "The Jacobian is given as 18×12, but Eq. 1 uses its transpose to map the 12 contact forces to 18 coordinates, which requires a 12×18 Jacobian.",
+    "In Fig. 5, the last frame of the top row is labeled 0s although it follows the frame at 4s."
+  ]
+}

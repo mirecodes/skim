@@ -15,7 +15,9 @@
   "links": {
     "arxiv": "2604.12006"
   },
-  "projects": [],
+  "projects": [
+    "rsl"
+  ],
   "tags": [
     "unstable-ground",
     "trip-entrapment",

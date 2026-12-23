@@ -1,0 +1,818 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "사람의 양발 지지기(double stance)를 세 링크 모델로 나타내면 ==new:넘어질 뻔한 뒤의 발 디딤 위치가 몸통을 받칠 수 있는 고관절 토크의 한계로 바뀐다==. 트레드밀 실험에서 ==result:elevating 스텝 뒤에는 엉덩이가 앞발 압력중심보다 0.32 m 뒤에 놓인 반면 lowering과 delayed lowering 뒤에는 각각 0.12 m와 0.04 m 뒤에 놓였다==. 보폭이 짧으면 토크 여유가 거의 없어 빠른 두 번째 스텝이 필요하다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "넘어질 뻔한 사람은 막힌 다리를 장애물 위로 계속 넘기거나 일찍 내려놓고 반대쪽 다리로 장애물을 넘는다. 기존 연구는 이런 전략과 발생 시점을 기술했지만 어떤 역학적 한계가 한 전략을 더 낫게 하거나 넘어짐을 일으키는지는 설명하지 못했다.",
+    "proposal": "저자들은 회복이 두 발이 모두 지면에 있는 동안 몸통의 전방 굴곡을 제어하는 일이라고 가정한다. ==new:이들은 각 발의 압력중심에 대한 고관절의 위치로 사용 가능한 고관절 토크를 표현하며== 이에 따라 전략마다 고유한 토크 한계가 생긴다.",
+    "validation": "건강한 남성 네 명이 1.1 m/s로 트레드밀을 걷는 동안 유각기에 밧줄로 왼쪽 다리를 막았다. ==result:정상 스텝에서는 필요한 고관절 토크가 한계 안쪽에 충분히 머물지만 delayed lowering 스텝에서는 그렇지 않았다==. ==caveat:더 느린 스텝의 효과는 측정된 단일 시행으로부터 시뮬레이션한 것이며 넘어짐도 한 번만 발생했다=="
+  },
+  "contributions": [
+    "스텝 길이를 ==new:고관절의 최대 굴곡 토크와 신전 토크에 직접 연결하는== 양발 지지기 모델.",
+    "false double stance라는 개념. 두 발이 모두 지면에 있지만 엉덩이가 이미 앞발의 압력중심보다 앞에 있어 몸을 가속하지 않고는 몸통을 제어할 수 없는 상태이다.",
+    "elevating, lowering, delayed lowering 회복과 한 번의 넘어짐에 대해 측정한 고관절 위치, 몸통 운동, 지면 반력.",
+    "빠른 스텝을 내딛는 능력이 회복을 제한하며 회복 능력의 척도로 쓸 수 있다는 역학적 논증."
+  ],
+  "terms": [
+    {
+      "term": "Elevating strategy",
+      "definition": "막힌 다리가 장애물을 넘어 스텝을 계속한다. 유각 초기의 외란 뒤에 전형적으로 나타난다."
+    },
+    {
+      "term": "Lowering strategy",
+      "definition": "막힌 다리를 일찍 지면에 내려놓고 반대쪽 다리가 장애물을 지나간다. 유각 중기나 후기의 외란 뒤에 더 자주 나타난다."
+    },
+    {
+      "term": "Delayed lowering",
+      "definition": "유각 초기의 외란 뒤에 elevating을 시도하다 실패하여 lowering으로 바뀌는 경우이다."
+    },
+    {
+      "term": "CoPR, CoPL",
+      "definition": "오른발과 왼발 아래의 압력중심. 왼쪽 다리가 외란을 받은 다리이며 다음 양발 지지기에서 보통 앞다리(leading limb)가 되고 오른쪽 다리는 뒷다리(trailing limb)가 된다."
+    },
+    {
+      "term": "GRF",
+      "definition": "지면 반력(ground reaction force)."
+    },
+    {
+      "term": "hsL, toR",
+      "definition": "왼발 heel strike와 오른발 toe-off. 외란 뒤 첫 양발 지지기의 시작과 끝이다."
+    },
+    {
+      "term": "False double stance",
+      "definition": "엉덩이가 앞쪽 압력중심보다 앞에 있는 양발 지지기. 이때는 수평 힘과 다리 무게만 몸통을 신전시킬 수 있다."
+    },
+    {
+      "term": "Hip margin",
+      "definition": "엉덩이와 압력중심 사이의 수평 거리. 수직 힘의 모멘트 팔에 해당한다. 데이터에서는 양수가 엉덩이가 앞에 있음을 뜻한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.642,
+        "x1": 0.79,
+        "y1": 0.902
+      },
+      "what": "시상면 세 링크 모델. 몸통 하나와 고관절에서 만나는 길이 가변의 다리 두 개로 이루어진다.",
+      "howToRead": "위쪽 타원이 몸통이고 아래쪽 두 개가 다리이다. 각 다리는 수평 및 수직 지면 힘이 작용하는 압력중심(XCoPR, XCoPL)에서 끝난다. 각도는 수평선에서 잰다.",
+      "finding": "고관절에서 각 압력중심까지의 수평 거리가 그 발의 수직 힘에 대한 모멘트 팔이다.",
+      "originalCaption": "Fig. 1. Three-link model used for the interpretation and simulation of the recovery",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 4,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.333,
+        "x1": 0.47,
+        "y1": 0.608
+      },
+      "what": "외란과 주된 두 회복 자세를 나타낸 스틱 그림.",
+      "howToRead": "왼쪽은 왼발 toe-off 뒤 유각 중에 왼쪽 다리가 막히는 장면이다. 오른쪽은 elevating(위)과 lowering(아래) 뒤 왼발 heel strike 시점의 자세이다. 점선으로 표시한 엉덩이 선을 앞발과 비교한다.",
+      "finding": "Elevating은 앞발을 엉덩이보다 훨씬 앞에 놓는다. Lowering은 앞발을 엉덩이 거의 바로 아래에 놓는다.",
+      "originalCaption": "Fig. 2. Stick diagram representation of the perturbation and the possible recovery reactions",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.68,
+        "x1": 0.495,
+        "y1": 0.903
+      },
+      "what": "전략별로 묶은 시행마다의 외란 받은 왼쪽 스텝의 길이와 지속 시간.",
+      "howToRead": "가로축은 스텝 시간이고 세로축은 스텝 길이이다. 둘 다 피험자의 정상값으로 나누었으므로 1.0이 정상 스텝이다. 채운 삼각형은 lowering, 빈 삼각형은 elevating, 가위표는 delayed lowering이다.",
+      "finding": "Elevating 스텝은 길이가 정상에 가깝지만 대체로 더 느리다. Lowering 스텝은 짧고 대체로 빠르다. Delayed lowering 스텝은 평균적으로 가장 짧은 집단이며 스텝 시간이 정상값 양쪽에 흩어져 있다.",
+      "originalCaption": "Fig. 3. Normalized step length and step time with the corresponding classification according to the strategy",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.622,
+        "x1": 0.925,
+        "y1": 0.847
+      },
+      "what": "외란 뒤 왼발 heel strike 시점에서 두 발에 대한 엉덩이 위치.",
+      "howToRead": "가로축은 오른발에 대한 엉덩이 위치이고 세로축은 왼발에 대한 엉덩이 위치이다. 세로축에서 음수는 엉덩이가 아직 왼발보다 뒤에 있다는 뜻이다. 작은 점은 정상 스텝이다.",
+      "finding": "Elevating 시행은 정상 보행 근처에 있다. Lowering과 delayed lowering은 여유 0 쪽으로 위로 이동하며 넘어짐은 왼쪽 위에 홀로 놓인다.",
+      "originalCaption": "Fig. 4. Hip positions with respect to the left (CoPL) and right (CoPR) limbs at the heel strike left after the perturbation. The normal gait values (No pert) are also included. In the fall, the hip was ahead of the CoPL (0.29 m) and behind the CoPR (−0.08 m). The step length was negative; thus CoPL was the trailing limb in this case. There are several trials where the hip was ahead of the leading limb but with values smaller than 0.035 m",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.407,
+        "x1": 0.92,
+        "y1": 0.64
+      },
+      "what": "정상 양발 지지기에서의 토크 한계와 측정된 고관절 토크.",
+      "howToRead": "시간은 0 s의 heel strike에서 0.16 s의 toe-off(수직선)까지 흐른다. 굵은 점선 곡선이 신전 한계와 굴곡 한계이고 0 근처의 선이 측정된 토크이다.",
+      "finding": "스텝 길이 0.59 m에서 측정된 토크는 두 한계에서 모두 멀리 떨어져 있다.",
+      "originalCaption": "Fig. 6. Maximal hip torques versus the hip torques during a normal double-stance phase. Heel strike occurs at 0 s and toe-off at 0.16 s (dashed vertical line). The measured moments correspond to the torque calculated with the model presented here (solid) and to the moment calculated with the eight-segment model used only for the measurements",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.12,
+        "x1": 0.49,
+        "y1": 0.352
+      },
+      "what": "delayed lowering 회복 뒤의 같은 토크 비교.",
+      "howToRead": "Fig. 6과 같은 구성이지만 토크 눈금이 다르다. Toe-off는 0.125 s이다. 측정된 곡선을 위쪽 점선 한계와 비교한다.",
+      "finding": "스텝 길이 0.11 m에서 ==result:측정된 토크는 정상 보행과 달리 거의 전 구간에서 신전 한계보다 위에 있다==.",
+      "originalCaption": "Fig. 7. Maximal hip torques versus the hip torques during the double-stance phase after a perturbation with a delayed lowering strategy. Heel strike occurs at 0 s and toe-off at 0.125 s (dashed vertical line). The measured moments correspond to the torque calculated with the model presented here (solid) and to the moment calculated with the eight-segment model used only for the measurements. The configuration of the body exceeds the model predictions",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.643,
+        "x1": 0.485,
+        "y1": 0.867
+      },
+      "what": "첫 양발 지지기 종료 시점의 엉덩이 위치와 전체 수평 지면 힘.",
+      "howToRead": "가로축은 왼발에 대한 엉덩이 위치이며 엉덩이가 앞에 있으면 양수이다. 세로축은 전체 수평 힘이며 양수는 몸을 앞으로 미는 힘이다.",
+      "finding": "정상 스텝과 elevating 스텝은 제동력으로 끝난다. 엉덩이가 앞발 근처에 있거나 앞발을 지나면 힘이 앞으로 민다.",
+      "originalCaption": "Fig. 8. Scatter plot of the hip position with respect to the leading limb (CoPL) and the total horizontal GRF at the end of the double stance after the perturbation (toR). The responses are classified according to the strategy. Normal walking (No pert) and the falling case (Fall) are also included",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "넘어질 뻔한 뒤 회복과 넘어짐을 역학적으로 가르는 것은 무엇인가?",
+      "kind": "intro",
+      "lead": "회복 전략은 지금까지 다리가 하는 일로 기술되었지만 결과를 결정하는 것은 몸통 제어로 보인다. 이 논문은 각 전략의 발 디딤 위치가 그 제어를 어떻게 제한하는지 묻는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "유각 다리가 막혔을 때의 반응은 세 가지가 알려져 있다.\n\n- **Elevating:** 외란 받은 스텝을 계속한다. 주로 유각 초기의 외란 뒤에 나타난다.\n- **Lowering:** 다리를 내려놓고 반대쪽 다리로 장애물을 지나간다. 주로 유각 중기나 후기에 나타난다.\n- **Delayed lowering:** elevating을 시작했다가 실패한 뒤 내려놓는다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 이름들은 한 스텝 동안의 다리만 다루지만 회복에는 여러 스텝이 걸리고 몸통 굴곡에 좌우된다. 고령자의 lowering 전략을 다룬 기존 모델은 스텝 안에 회복하려면 몸의 기울기가 25° 아래로 유지되어야 하고 그 기울기는 보행 속도보다 반응 시간에 더 크게 좌우된다는 점을 밝혔다. 그러나 이후 회복 스텝에서 일어나는 넘어짐은 예측하지 못했다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "그래서 저자들은 ==new:몸통 토크를 지면 힘과 그 힘이 작용하는 위치로 나타낸다==. 힘의 작용 위치는 발 디딤 위치가 정하므로 각 전략의 한계도 여기서 도출된다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and methods",
+      "heading": "발 디딤 위치에서 몸통을 받칠 수 있는 토크까지",
+      "kind": "method",
+      "lead": "트레드밀 실험에서 스텝 길이, 엉덩이 위치, 몸통 상태를 얻는다. 세 링크 모델은 이를 고관절에서 낼 수 있는 가장 큰 굴곡 토크와 신전 토크로 바꾼다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "실험: 왼쪽 다리 막기"
+        },
+        {
+          "type": "text",
+          "md": "건강한 젊은 남성 네 명이 트레드밀에서 1.1 m/s로 걸었다. 왼쪽 종아리에 묶은 밧줄을 유각 중에 예고 없이 무작위 순서와 무작위 간격으로 막았다. 막는 시간은 유각 초기에 250 ms 또는 450 ms이고 유각 중기나 후기에는 250 ms였다. 느슨한 하네스가 넘어짐을 받았으며 밧줄이 팽팽해지면 넘어짐으로 처리했다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "table": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "VICON 카메라 다섯 대가 움직임을 기록했고 압력 인솔이 수직 힘과 압력중심을 50 Hz로 기록했다. 별도의 8분절 신체 모델에 역동역학을 적용해 비교용 관절 힘과 모멘트를 얻었다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "모델: 링크 세 개와 접촉점 두 개"
+        },
+        {
+          "type": "text",
+          "md": "입력은 두 발과 엉덩이의 위치이고 출력은 가능한 고관절 토크의 범위이다. Fig. 1에서 보듯이 몸통은 고관절 위의 도립진자이며 각 다리는 고관절에서 압력중심까지 길이가 변하는 링크이다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{hip}=(I_{CT}+a_T^2 m_T)\\,\\ddot{\\theta}_T+m_T a_T\\left((\\ddot{y}_{hip}+g)\\cos\\theta_T-\\ddot{x}_{hip}\\sin\\theta_T\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{hip}",
+              "meaning": "몸통에 작용하는 고관절 토크"
+            },
+            {
+              "symbol": "I_{CT}",
+              "meaning": "몸통 질량중심에 대한 몸통 관성"
+            },
+            {
+              "symbol": "m_T",
+              "meaning": "몸통 질량"
+            },
+            {
+              "symbol": "a_T",
+              "meaning": "고관절에서 몸통 질량중심까지의 거리"
+            },
+            {
+              "symbol": "\\theta_T",
+              "meaning": "수평선에서 잰 몸통 각도"
+            },
+            {
+              "symbol": "x_{hip}, y_{hip}",
+              "meaning": "고관절의 수평 및 수직 위치"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력가속도, 9.81 m/s²"
+            }
+          ],
+          "purpose": "몸통 운동을 고관절 토크에 연결한다. 주어진 토크에서 몸통이 어디로 가는지 보기 위해 시간에 따라 적분한다."
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{hip}=F^{x}_{gR}\\,y_{hip}+F^{x}_{gL}\\,y_{hip}-F^{y}_{gR}(x_{hip}-x_{CoPR})+F^{y}_{gL}(x_{CoPL}-x_{hip})+m_L g\\,(b_R\\cos\\theta_R+b_L\\cos\\theta_L)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{hip}",
+              "meaning": "고관절 토크"
+            },
+            {
+              "symbol": "F^{x}_{gR}, F^{x}_{gL}",
+              "meaning": "오른발과 왼발 아래의 수평 지면 힘"
+            },
+            {
+              "symbol": "F^{y}_{gR}, F^{y}_{gL}",
+              "meaning": "오른발과 왼발 아래의 수직 지면 힘"
+            },
+            {
+              "symbol": "x_{hip}, y_{hip}",
+              "meaning": "고관절의 수평 및 수직 위치"
+            },
+            {
+              "symbol": "x_{CoPR}, x_{CoPL}",
+              "meaning": "오른발과 왼발의 압력중심"
+            },
+            {
+              "symbol": "m_L",
+              "meaning": "다리 하나의 질량이며 양쪽이 같다"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력가속도"
+            },
+            {
+              "symbol": "b_R, b_L",
+              "meaning": "고관절에서 각 다리의 질량중심까지의 거리"
+            },
+            {
+              "symbol": "\\theta_R, \\theta_L",
+              "meaning": "수평선에서 잰 다리 각도"
+            }
+          ],
+          "purpose": "같은 고관절 토크를 지면 힘과 엉덩이-발 사이 거리로 표현한다."
+        },
+        {
+          "type": "text",
+          "md": "수직 힘은 밀기만 할 수 있으며 체중과 수직 가속도가 그 크기를 제한한다. 수평 힘은 마찰이 제한한다. 엉덩이가 두 발 사이에 있을 때 극값은 수직 힘이 모두 한 발에 실릴 때 나타난다. 앞발은 몸통을 신전시키고 뒷발은 굴곡시킨다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "M^{z}_{flex}=F^{y}_{g}\\,(x_{CoPR}-x_{hip}),\\qquad M^{z}_{ext}=F^{y}_{g}\\,(x_{CoPL}-x_{hip})",
+          "number": "5a, 5b",
+          "symbols": [
+            {
+              "symbol": "M^{z}_{flex}, M^{z}_{ext}",
+              "meaning": "고관절의 최대 굴곡 토크(5a)와 최대 신전 토크(5b). 논문은 둘 다 M_hip으로 표기한다"
+            },
+            {
+              "symbol": "F^{y}_{g}",
+              "meaning": "최대 수직 지면 힘"
+            },
+            {
+              "symbol": "x_{CoPR}",
+              "meaning": "뒤에 있는 오른발의 압력중심"
+            },
+            {
+              "symbol": "x_{CoPL}",
+              "meaning": "앞에 있는 왼발의 압력중심"
+            },
+            {
+              "symbol": "x_{hip}",
+              "meaning": "고관절의 수평 위치"
+            }
+          ],
+          "purpose": "스텝 길이와 엉덩이 경로만으로 토크 한계를 구한다. 앞발이 엉덩이에 가까우면 신전 토크가 거의 남지 않는다."
+        },
+        {
+          "type": "text",
+          "md": "엉덩이가 앞발의 압력중심보다 앞에 있으면 두 수직 힘이 모두 몸통을 굴곡시킨다. 저자들은 이를 false double stance라고 부른다. 몸통을 신전시킬 수 있는 것은 수평 힘과 다리 무게뿐이며 그 힘은 몸을 앞으로 가속하기도 한다.",
+          "sources": [
+            {
+              "section": "2.2.2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.3",
+          "text": "시뮬레이션: 스텝이 더 느렸다면?"
+        },
+        {
+          "type": "text",
+          "md": "스윙 속도와 스윙 시간이 스텝 길이를 정한다. 모델은 이로부터 토크 한계를 계산한 뒤 그 한계 아래에서 몸통 운동을 적분한다. 몸통의 초기값은 측정에서 가져오며 엉덩이는 1.1 m/s로 앞으로 움직인다. ==caveat:압력중심은 양발 지지기 동안 움직이지 않는다고 가정한다==.",
+          "sources": [
+            {
+              "section": "2.2.1",
+              "page": 3
+            },
+            {
+              "section": "2.3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.4",
+          "text": "데이터 분석"
+        },
+        {
+          "type": "text",
+          "md": "각 피험자의 정상 보행으로 정규화한 스텝 길이와 시간에 K-means 군집화를 적용해 시행을 세 전략으로 분류했다. 전략 간 엉덩이 위치와 몸통 각도는 ANOVA와 유의수준 0.05의 사후 검정으로 비교했다.",
+          "sources": [
+            {
+              "section": "2.4",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "어떤 전략에서 몸통을 멈출 토크가 충분히 남는가?",
+      "kind": "experiment",
+      "lead": "Elevating 스텝은 앞발을 정상 스텝과 거의 같은 거리만큼 엉덩이 앞에 놓는다. Lowering과 delayed lowering 스텝은 너무 짧아서 첫 양발 지지기에 몸통을 멈출 수 없고 더 느린 다음 스텝도 실패한다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Elevating",
+              "definition": "6회 시행. 막힌 다리가 스텝을 끝까지 마친다."
+            },
+            {
+              "name": "Lowering",
+              "definition": "18회 시행. 막힌 다리를 일찍 내려놓는다."
+            },
+            {
+              "name": "Delayed lowering",
+              "definition": "12회 시행. elevating 시도가 lowering으로 끝난다."
+            },
+            {
+              "name": "Fall",
+              "definition": "1회 시행. 피험자 A의 첫 외란에서 발생했다."
+            },
+            {
+              "name": "No pert",
+              "definition": "기준용 정상 스텝 79개."
+            },
+            {
+              "name": "Hip position",
+              "definition": "엉덩이 위치에서 압력중심을 뺀 값이며 단위는 미터이다. 양수는 엉덩이가 그 발보다 앞에 있음을 뜻한다."
+            },
+            {
+              "name": "Reference torque",
+              "definition": "8분절 모델에 역동역학을 적용해 얻은 고관절 토크이며 세 링크 모델과 비교한다."
+            }
+          ],
+          "source": {
+            "section": "3.1",
+            "table": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "실험 결과"
+        },
+        {
+          "type": "text",
+          "md": "다음 양발 지지기의 신체 자세는 Fig. 2에 나타낸 것처럼 전략에 따라 달라진다. Fig. 3에서 elevating 스텝은 길이가 정상에 가깝지만 나머지 두 전략은 확연히 더 짧은 스텝을 만든다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "2",
+              "page": 4
+            },
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "각 발에 대한 평균 엉덩이 위치, 단위 m (SD)",
+          "columns": [
+            "전략",
+            "뒷발 (CoPR), hsL",
+            "뒷발 (CoPR), toR",
+            "앞발 (CoPL), hsL",
+            "앞발 (CoPL), toR"
+          ],
+          "rows": [
+            [
+              "Elevating (n = 6)",
+              "0.21 (0.04)",
+              "0.33 (0.05)",
+              "−0.32 (0.04)",
+              "−0.20 (0.04)"
+            ],
+            [
+              "Lowering (n = 18)",
+              "0.10 (0.06)",
+              "0.15 (0.10)",
+              "−0.12 (0.08)",
+              "−0.05 (0.08)"
+            ],
+            [
+              "Delayed lowering (n = 12)",
+              "0.1 (0.03)",
+              "0.15 (0.06)",
+              "−0.04 (0.03)",
+              "−0.01 (0.05)"
+            ],
+            [
+              "Fall (n = 1)",
+              "−0.08",
+              "−0.11",
+              "0.26",
+              "0.29"
+            ],
+            [
+              "No pert (n = 79)",
+              "0.18 (0.04)",
+              "0.33 (0.05)",
+              "−0.39 (0.04)",
+              "−0.26 (0.02)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Heel strike 시점에 엉덩이는 elevating 뒤에는 앞발보다 0.32 m 뒤에 있지만 lowering 뒤에는 0.12 m, delayed lowering 뒤에는 0.04 m만 뒤에 있다==. 정상 보행에서는 0.39 m이다. 논문은 전략 간 차이가 유의하다고 보고하지만 검정 통계량은 제시하지 않는다. 넘어짐에서는 왼발이 오른발보다 뒤에 착지하여 왼발이 뒷다리가 되었다(Fig. 4).",
+          "sources": [
+            {
+              "table": "2",
+              "page": 5
+            },
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "어려운 경우일수록 몸통도 더 많이 기울고 더 많이 회전한다.\n\n- **Heel strike 시점의 몸통 각도:** delayed lowering은 82°이고 elevating은 87°, lowering은 86°이다(90°가 직립이다).\n- **몸통 각속도:** elevating은 19 °/s(신전)이고 lowering은 −21 °/s, delayed lowering은 −30 °/s이다(둘 다 굴곡).",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "회복 양발 지지기의 시뮬레이션"
+        },
+        {
+          "type": "text",
+          "md": "정상 보행에서 측정된 토크는 한계 안쪽에 충분히 머문다(Fig. 6). Heel strike 시점에 신전 한계는 약 370 N m이지만(Fig. 6) 측정된 토크는 0에 가깝다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 스텝 길이 0.11 m의 delayed lowering 시행을 보여 준다. 엉덩이가 앞발을 지나가고 신전 한계는 음수가 되며 ==result:측정된 토크는 정상 보행에서는 한계 안에 머무는 것과 달리 수직 힘이 공급할 수 있는 크기를 넘는다==. 부족한 부분은 수평 힘에서 나와야 한다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8이 이를 뒷받침한다. 양발 지지기가 끝날 때 전체 수평 힘은 정상 스텝과 elevating 스텝에서 음수이고 엉덩이가 앞발 가까이에 있거나 앞발을 지나면 양수가 된다. 그 힘은 몸통 신전을 돕지만 몸을 앞으로 밀고 양발 지지기를 짧게 만든다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "그러면 다음 스텝은 빨라야 한다. 측정된 delayed lowering 시행 하나에서 회복 스텝은 0.38 s 동안 0.74 m를 이동했으며 이는 1.9 m/s이다. 저자들은 스윙 시간 0.3 s에 1.7 m/s를 시뮬레이션했고 이는 더 짧은 스텝을 낳는다. ==result:속도를 낮추면 최대 토크로도 몸통을 신전시킬 수 없었지만 측정된 스텝은 회복했다==. ==caveat:스윙 시간이 속도와 함께 바뀌었으므로 이 결과가 속도만의 효과는 아니다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 6
+            },
+            {
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "스텝 속도가 회복의 진짜 한계인가?",
+      "kind": "experiment",
+      "lead": "이 모델은 elevating이 한 스텝 만에 외란을 끝낼 수 있는 반면 lowering에는 적어도 한 스텝이 더 필요한 이유를 설명한다. 저자들은 빠르게 스텝을 내딛는 능력이 회복을 제한한다고 결론짓지만 최대 스텝 속도를 측정하지는 않았다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1-4.2",
+          "text": "긴 스텝 하나 또는 빠른 스텝 여러 개"
+        },
+        {
+          "type": "text",
+          "md": "정상 스텝 길이에서는 수직 힘만으로 몸의 전방 가속과 무관하게 몸통을 제어한다. ==result:Elevating 스텝은 첫 양발 지지기에서 이를 해낼 만큼 길지만 더 짧은 lowering 스텝은 빠른 추가 스텝이 하나 이상 필요하다==. 막는 시간이 길수록 스텝이 더 느려지고 견디기도 더 어려워야 하며 이는 넘어짐 지속 시간에 관한 기존 실험과 일치한다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 6
+            },
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "여기서 두 가지 시사점이 나온다. 엉덩이와 압력중심 사이의 거리는 회복의 척도로 쓸 수 있다. 발 아래 압력중심을 감지하는 것도 균형에 중요할 것이며 이는 족저 감각을 잃은 뒤 보행이 달라진다는 보고와 맞는다. 기존 연구에서 지면 위에서도 비슷한 전략이 관찰되었으므로 트레드밀은 타당하다고 본다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            },
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "단 한 번의 넘어짐"
+        },
+        {
+          "type": "text",
+          "md": "양발 지지기가 끝날 때 엉덩이가 지지하는 발보다 너무 앞에 있었고 이어진 스텝은 충분히 빠르지 않았다. 저자들은 한 스텝 뒤의 넘어짐과 여러 스텝 뒤의 넘어짐이 이 메커니즘을 공유하며 사람이 얼마나 빠르게 스텝을 내딛을 수 있는지만 다르다고 주장한다. ==caveat:이는 단 한 번의 넘어짐에 근거한다==.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 7
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.4",
+          "text": "수평 힘과 마찰"
+        },
+        {
+          "type": "text",
+          "md": "엉덩이가 두 발 사이에 있을 때 수평 힘은 최대 토크를 거의 바꾸지 않는다. 여유가 줄어들수록 그 영향은 커진다. 엉덩이가 앞발보다 앞에 놓이면 몸통을 신전시키려면 앞으로 미는 힘이 필요하며 사실상 점프이다. 마찰이 아주 낮으면 이 힘이 제한되므로 얼음 위에서는 스텝이 매우 짧아야 하고 체중 이동이 매우 빨라야 한다.",
+          "sources": [
+            {
+              "section": "4.4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.5",
+          "text": "최대 스텝 속도"
+        },
+        {
+          "type": "text",
+          "md": "막힌 다리는 멈추지만 엉덩이는 계속 움직이므로 당장의 목표는 엉덩이보다 앞에 발을 놓는 것이다. 사람이 이를 얼마나 빨리 할 수 있는지가 회복의 한계를 정한다.",
+          "sources": [
+            {
+              "section": "4.5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Conclusions",
+      "heading": "엉덩이보다 충분히 앞에 발을 놓고 그것을 빠르게 하라",
+      "kind": "conclusion",
+      "lead": "적절한 발 디딤 위치는 넘어질 뻔한 뒤 몸통 굴곡을 멈추기 위한 필요조건이다. 스텝이 너무 느리면 고관절 신전 토크가 너무 작아 빠른 스텝이 여러 번 필요하다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "앞발의 위치가 몸통을 세워 두는 능력을 정하며 저자들은 이를 넘어짐을 피하는 주된 목표로 본다. 이들은 ==result:빠른 스텝을 내딛는 능력이 회복의 결과를 결정한다==고 결론짓는다. 초록은 이를 개인의 회복 능력의 척도로 쓰자고 제안한다.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            },
+            {
+              "page": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "앞발 압력중심까지의 엉덩이 수평 거리는 단순한 회복 여유이며 몸통을 멈추는 모멘트 팔이다.",
+    "두 발이 지면에 있다고 제어가 되는 것은 아니다. 엉덩이가 앞발을 지나면 수직 힘은 몸통을 더 기울일 수 있을 뿐이다.",
+    "Elevating은 한 스텝 만에 외란을 흡수할 수 있고 lowering은 그 대신 빠른 두 번째 스텝을 치러야 한다.",
+    "두발 보행 컨트롤러에서는 elevating과 lowering 중 하나를 고르기 전에 도달 가능한 스텝 길이와 스윙 속도를 확인하라고 이 모델은 시사한다. 논문 자체는 사람만 연구한다.",
+    "수평 힘은 몸통을 구할 수 있지만 몸을 앞으로 가속하며 마찰에 좌우된다."
+  ],
+  "limitations": [
+    {
+      "text": "수직 힘에 의한 토크 한계는 엉덩이가 앞발을 지나면 유효하지 않다. 저자들도 delayed lowering 자세가 모델 예측을 넘는다고 밝혔다.",
+      "by": "author"
+    },
+    {
+      "text": "압력중심이 양발 지지기 동안 움직이지 않는다고 가정하여 모델을 단순화했다.",
+      "by": "author"
+    },
+    {
+      "text": "건강한 젊은 남성 네 명만 실험했지만 연구 동기는 고령자의 넘어짐이다. 스텝 속도 한계가 고령자에게 적용된다는 근거는 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "스텝 속도에 관한 주장은 한 시행의 시뮬레이션 변형 하나에 근거하며 여기서는 스윙 속도와 스윙 시간이 함께 바뀌었다. 기준이 되는 속도 값도 제시되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "넘어짐이 한 번뿐이므로 엉덩이 위치와 넘어짐을 연결하는 모델의 주장은 통계적으로 검증되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "한계는 기하와 수직 힘에서 나온다. 근력과 토크 상승 시간은 모델링되지 않았으며 최대 수직 힘에 쓴 값도 보고되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 4 캡션은 넘어짐에서 heel strike 시점의 엉덩이가 CoPL보다 0.29 m 앞에 있다고 쓰지만 Table 2는 heel strike에서 0.26 m, toe-off에서 0.29 m로 적고 있다.",
+    "식 (5a)는 최대 굴곡 토크로 (5b)는 최대 신전 토크로 표기되어 있지만 3.2절은 (5a)를 최대(신전) 토크로 (5b)를 최소 토크로 사용한다.",
+    "Table 1은 평균 나이 26세(SD 3)와 평균 키 179 cm를 싣고 있다. 나열된 나이 28, 40, 22, 24세의 평균은 28.5세이고 산포가 훨씬 크며 나열된 키의 평균은 178 cm이다.",
+    "3.1절은 elevating 전략의 평균 몸통 속도를 19 °/s로 제시한 뒤 'the elevating and lowering strategies'에 평균 −21 °/s를 붙인다. 이 digest는 −21 °/s를 lowering의 값으로 읽는다.",
+    "4.4절은 정상 양발 지지기에서의 수평 힘 변화를 Fig. 9로 인용하지만 Fig. 9는 delayed lowering 회복의 스틱 그림을 보여 준다."
+  ]
+}

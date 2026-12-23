@@ -16,13 +16,15 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "Uses ==new:a curriculum that shifts the fault-sampling range with performance==. ==result:Going from hard to easy gives the best reward and walking distance==. ==caveat:MuJoCo Ant simulation only==.",
-    "ko": "고장 계수의 ==new:샘플링 구간을 성능에 따라 옮기는 커리큘럼==을 쓴다. ==result:어려운 조건에서 쉬운 조건으로 가는 순서가 보상과 거리 모두 가장 좋았다==. ==caveat:MuJoCo Ant 시뮬레이션 결과==다."
+    "en": "ACDR trains one walking policy for a simulated quadruped with a weakened leg, and ==new:shifts the failure range from hard to easy as the return improves==. In the MuJoCo Ant task, ==result:it has the highest mean reward and distance of six methods, with a healthy or a damaged leg==.",
+    "ko": "ACDR은 한쪽 다리가 약해진 시뮬레이션 4족 로봇을 위해 보행 정책 하나를 학습시키며 ==new:평균 return이 오를수록 고장 계수의 범위를 어려운 쪽에서 쉬운 쪽으로 옮긴다==. MuJoCo Ant 과제에서 ==result:다리가 멀쩡하든 손상되었든 여섯 방법 가운데 평균 보상과 이동 거리가 가장 높다==."
   },
-  "hero": "hero.webp",
+  "koSource": "9e486b0265944792c6b7a43a10c8e39eeb006bdb2360ffaa70849bf78374e86b",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -33,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:00:59.506Z",
       "message": null
     }
   }

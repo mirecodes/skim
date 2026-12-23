@@ -25,10 +25,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:Predicts slip ahead of time and switches to a safer gait==, using 3.6 s of proprioceptive history. ==result:95% precision and 77% recall at 720 ms ahead==.",
-    "ko": "고유감각 이력 3.6초로 ==new:슬립을 미리 예측해 안전한 보행으로 바꾼다==. ==result:720ms 앞선 예측에서 정밀도 95%, 재현율 77%==를 냈다."
+    "en": "An ensemble of decision trees reads 3.6 s of joint positions, velocities and efforts from a Spot robot and ==new:predicts slip before a human annotator would mark it==. On field data, ==result:the F-score is 82% at 720 ms look-ahead, against 84% with no look-ahead==.",
+    "ko": "결정 트리 앙상블이 Spot 로봇의 관절 위치, 속도, 토크를 3.6 s 동안 읽어 ==new:사람 라벨러가 표시했을 시점보다 먼저 slip을 예측한다==. 현장 데이터에서 ==result:F-score는 look-ahead가 없을 때 84%이고 720 ms look-ahead에서는 82%이다==."
   },
-  "hero": "hero.webp",
+  "koSource": "fed747ab18b4d48afe8ccd73b30384f1d329409807e75a019a9da1499a6bece2",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -39,10 +40,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:04:37.109Z",
       "message": null
     }
   }

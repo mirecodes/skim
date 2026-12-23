@@ -1,0 +1,564 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A small autoencoder ==new:learns intact pronking from a real quadruped's proprioception and flags a lost limb by its reconstruction error==. Run offline, ==result:it flags 99.89% (left-front) and 96.86% (right-front) of damaged samples, but passes only 84.39% and 82.48% of normal ones==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "A quadruped that loses a limb in a remote place can switch to a three-legged gait only if it knows which limb is gone. The authors' earlier recovery gaits assumed that the damaged limb was already known. Data gathered in the field would also have no labels.",
+    "proposal": "The authors treat limb loss as anomaly detection. An autoencoder is trained only on gait data from the intact robot, and a sample whose reconstruction error exceeds a threshold is flagged as damaged. Separate models are used for individual limbs.",
+    "validation": "The data are 170 recorded pronking trials of a physical Minitaur robot, intact or with one limb missing. ==result:At least 96.86% of damaged samples are flagged in the two reported cases, against at least 82.48% of normal samples passed==. ==caveat:Results cover only the two front limbs, offline, with no baseline method==."
+  },
+  "contributions": [
+    "An offline, unsupervised detector for the loss of a single limb that ==new:needs no dynamic model of the robot and no damage labels for training the network==.",
+    "A dataset of 170 fore-aft pronking trials from a physical quadruped, covering the intact robot and the loss of each of the four limbs.",
+    "A proposed loop in which the detected condition selects normal or tripedal locomotion. The loop is described, not tested."
+  ],
+  "terms": [
+    {
+      "term": "Autoencoder",
+      "definition": "A neural network that squeezes its input through a narrow layer and then rebuilds it. It rebuilds data like its training data well and unfamiliar data poorly."
+    },
+    {
+      "term": "Reconstruction loss",
+      "definition": "The mean squared error between the input and the rebuilt output. Here it serves as the anomaly score."
+    },
+    {
+      "term": "Anomaly",
+      "definition": "A sample whose reconstruction loss is above the threshold. In this paper it stands for limb damage."
+    },
+    {
+      "term": "Fore-aft pronking",
+      "definition": "A gait in which the legs push off together while the robot travels forward or backward (general definition; the paper does not define it). The damaged robot uses a three-legged (tripedal) version."
+    },
+    {
+      "term": "Damage conditions",
+      "definition": "None (N), left-front (LF), right-front (RF), left-back (LB) and right-back (RB) limb missing."
+    },
+    {
+      "term": "Anticipated and unanticipated faults",
+      "definition": "Anticipated faults are predicted in advance, usually in simulation, and a gait is prepared for each. Unanticipated faults are not listed beforehand."
+    },
+    {
+      "term": "Minitaur",
+      "definition": "The quadruped robot used for the data. The recorded currents come from two hip motors per limb, called α and β."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.674,
+        "x1": 0.465,
+        "y1": 0.889
+      },
+      "what": "The proposed loop between fault detection and gait selection.",
+      "howToRead": "Start at the top with the condition set to None. The diamond chooses normal or tripedal locomotion, both branches send sensor measurements to the detector, and the line on the right returns the next condition.",
+      "finding": "The detector's output becomes the robot's next assumed condition, which selects the gait. ==caveat:This closed loop is a plan and was not run in the paper==.",
+      "originalCaption": "Fig. 1: Flowchart of Proposed Fault Recovery Framework",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.52,
+        "y0": 0.724,
+        "x1": 0.902,
+        "y1": 0.882
+      },
+      "what": "Sensor values of the intact robot and their reconstruction during pronking.",
+      "howToRead": "The horizontal axis is the sample number and the vertical axis is the scaled sensor value. Blue is the actual input and red the reconstruction, according to the caption. Each colour has four lines: limb position, limb velocity and the two motor currents.",
+      "finding": "The reconstruction follows the large periodic swings of the gait, while some channels are rebuilt as nearly flat lines.",
+      "originalCaption": "Fig. 2: Actual input values (blue) Vs. Reconstructed input values (red) for the intact quadrupedal robot pronking",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.512,
+        "y0": 0.076,
+        "x1": 0.908,
+        "y1": 0.434
+      },
+      "what": "Sensor values and their reconstruction when the left-front limb is missing.",
+      "howToRead": "Same axes and colours as Fig. 2. Panel (a) shows the full record and panel (b) a short window of it. Look for places where blue and red separate.",
+      "finding": "The upper blue channel often lies clearly above its red reconstruction, while the lowest channel is followed closely. The mismatch raises the reconstruction loss.",
+      "originalCaption": "Fig. 5: Actual input values (blue) vs Reconstructed input values (red) for LF Limb Missing: (a) Plot of scaled sensor measurements over the number of samples; (b) A small time window of data from the original plot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.457,
+        "x1": 0.478,
+        "y1": 0.887
+      },
+      "what": "Histograms of reconstruction loss for normal and damaged data, with the decision threshold.",
+      "howToRead": "Blue is normal data, orange is damaged data and the dashed red line is the threshold. Panel (a) is the left-front case and panel (b) the right-front case. Blue to the right of the line is a false alarm; orange to the left is a missed fault.",
+      "finding": "==result:Almost all damaged samples lie above the threshold, while most normal samples lie below it==. A long tail of normal samples crosses the line and causes the false alarms.",
+      "originalCaption": "Fig. 8: Distribution of reconstruction loss for normal and anomalous data along with the threshold: (a) LF Limb Missing; (b) RF Limb Missing",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "How can a robot find out that it has lost a limb?",
+      "kind": "intro",
+      "lead": "A robot in a remote, dangerous place must identify limb damage before it can use a recovery gait. The authors choose unsupervised deep learning because it needs neither an accurate robot model nor labeled data.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robots could replace people in wildfire suppression, infrastructure inspection, radiation monitoring and disaster response. The same conditions can damage the robot. The authors designed recovery gaits for a damaged quadruped in earlier work, but the robot first has to know what is broken.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The paper groups earlier work on legged robots by the type of fault:\n\n- **Unanticipated faults** are mostly handled with model-based optimization, and less often with machine learning. According to the authors, these methods need a highly accurate model of the robot or its leg.\n- **Anticipated faults** are mostly handled in simulation, where evolutionary algorithms prepare a gait for each predicted failure. The search is slow and computationally expensive. One exception combines meta-learning with situation embeddings.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors want a detector that is cheap, runs online, needs no full dynamic model, handles large amounts of gait data and covers unanticipated faults. Their contribution is ==new:an offline unsupervised method that detects and locates a single limb failure using data from a physical robot==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Learning Task",
+      "heading": "What must be detected, and from which data?",
+      "kind": "background",
+      "lead": "The task is to tell from proprioceptive gait data whether a limb is missing, so that the controller can pick the right gait. The data are 170 real pronking trials, spread unevenly over five conditions.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 1 shows where the detector fits. The robot starts with the condition None and walks normally. Sensor measurements go to the detector, whose output sets the next condition. If a limb is reported missing, the controller switches to a tripedal gait made for that case.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Building the Data Set"
+        },
+        {
+          "type": "text",
+          "md": "Each data point is one trial of fore-aft pronking over 1 or 2 meters, at various speeds. For each limb it holds the limb number, time, limb position and velocity in body coordinates, and the currents of hip motors α and β. The sampling rate is 60 Hz.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Dataset by damage condition",
+          "columns": [
+            "Condition",
+            "Number of points (trials)",
+            "Size",
+            "Average time per trial"
+          ],
+          "rows": [
+            [
+              "None",
+              "70",
+              "36 MB",
+              "about 90s"
+            ],
+            [
+              "LF",
+              "30",
+              "8 MB",
+              "about 60s"
+            ],
+            [
+              "RF",
+              "15",
+              "8 MB",
+              "about 120s"
+            ],
+            [
+              "LB",
+              "24",
+              "29 MB",
+              "about 90s"
+            ],
+            [
+              "RB",
+              "31",
+              "32 MB",
+              "about 90s"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "The trials differ in length because they come from two experiment series, one with a fixed-angle stepping policy and one with a Raibert stepping policy. Preliminary 1-meter runs are also included, to make the data closer to field conditions. The authors state that periods without motion are filtered out.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Problem Statement"
+        },
+        {
+          "type": "text",
+          "md": "Field data arrive without labels, because the robot collects and processes them at the same time. The authors therefore frame limb loss as anomaly detection: learn what normal gait data look like, then flag what deviates strongly.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methods",
+      "heading": "A small autoencoder whose error signals damage",
+      "kind": "method",
+      "lead": "An autoencoder compresses and rebuilds the sensor data, and its reconstruction error measures how unusual a sample is. Low error means regular behaviour and high error means a fault.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "**Input.** The plots show four scaled measurements per sample: limb position, limb velocity, motor α current and motor β current. The paper does not say whether several time steps are stacked into one input.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Processing.** The network is very small, and all layers use ReLU activation:\n\n- The encoder has three layers with 8, 4 and 2 neurons. The last one is the bottleneck.\n- The decoder has three layers with 4, 8 and 4 neurons.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The network is trained to minimize the mean squared error between input and reconstruction. The same error is then used as the anomaly score, so no example of damage is needed to train the network. Optimizer, learning rate and batch size are not reported.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Does the error separate damaged from intact gaits?",
+      "kind": "experiment",
+      "lead": "For the two front limbs, nearly all damaged samples exceed the threshold. The price is that more than 15% of normal samples are flagged as well, a trade the authors accept on purpose.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Models compared",
+              "definition": "Two individual autoencoder models, one for the left-front (LF) and one for the right-front (RF) limb. No other method is compared."
+            },
+            {
+              "name": "Data split",
+              "definition": "Intact data are split 60:20:20 into training, validation and test sets. Damaged data are used only for validation and testing. Whether the split is by trial or by sample is not reported."
+            },
+            {
+              "name": "Preprocessing",
+              "definition": "Each input feature is scaled to the range 0 to 1 with the scikit-learn min-max scaler."
+            },
+            {
+              "name": "Metrics",
+              "definition": "The share of normal samples flagged as normal and the share of damaged samples flagged as anomalous."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The known condition of the robot in each recorded trial: intact or with a given limb missing."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "The decision threshold comes from the reconstruction errors on the training data. The multiplier is found by trying different values. The authors rate finding damaged samples as more important than passing normal ones. ==caveat:The chosen value of the multiplier is not reported==.",
+          "sources": [
+            {
+              "section": "IV",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{threshold}=\\mu_{\\text{training loss}}+x\\,\\sigma_{\\text{training loss}}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\mu_{\\text{training loss}}",
+              "meaning": "mean reconstruction error on the training data"
+            },
+            {
+              "symbol": "\\sigma_{\\text{training loss}}",
+              "meaning": "standard deviation of the reconstruction error on the training data"
+            },
+            {
+              "symbol": "x",
+              "meaning": "constant multiplier, tuned by experiment to balance false positives and false negatives"
+            }
+          ],
+          "purpose": "Sets the decision limit. A sample with a higher reconstruction loss is flagged as an anomaly."
+        },
+        {
+          "type": "text",
+          "md": "On the intact robot the reconstruction follows the periodic gait signal, as shown in Fig. 2. Most reconstruction losses are therefore low. Their histogram peaks at ~0.02 with a tail to ~0.28 (Fig. 3).",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "IV",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "Training and validation losses drop within the first few epochs and then stay flat for both models (Fig. 4). With a limb missing, some channels are no longer rebuilt well, as Fig. 5 shows for the left-front limb. The paper's Fig. 6 gives the same view for the right-front limb.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Share of samples classified correctly",
+          "columns": [
+            "Model",
+            "Normal samples flagged as normal",
+            "Damaged samples flagged as anomalous"
+          ],
+          "rows": [
+            [
+              "LF limb missing",
+              "84.39%",
+              "99.89%"
+            ],
+            [
+              "RF limb missing",
+              "82.48%",
+              "96.86%"
+            ],
+            [
+              "LB limb missing",
+              "not reported",
+              "not reported"
+            ],
+            [
+              "RB limb missing",
+              "not reported",
+              "not reported"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 explains these numbers. ==result:Damaged samples cluster above the threshold, while normal samples peak far below it==. The threshold sits at ~0.10 for LF and ~0.11 for RF (Fig. 8). ==caveat:The tail of normal samples crosses it, so 15.61% (LF) and 17.52% (RF) of them are false alarms==; these two values are 100% minus the printed shares.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "8",
+              "page": 5
+            },
+            {
+              "section": "IV",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Discussion and Conclusion",
+      "heading": "Promising per-limb models, not yet one system",
+      "kind": "conclusion",
+      "lead": "The authors regard the results as preliminary evidence that an autoencoder can tell that a specific limb is damaged. Combining the models and connecting them to the recovery gaits is left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors report that the autoencoder predicts damage to a specific limb in less than two minutes, by comparing its gait data with normal data for the same limb. ==caveat:The paper does not say what this time includes==.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "An open question is whether one ensemble of the individual models would do better than each alone. The authors expect that it would, especially with more gait data, but do not test it. Future work is to join the detector with the recovery gaits.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Reconstruction error from an autoencoder trained on intact gaits separates front-limb loss from normal pronking in recorded data.",
+    "The network is tiny (8-4-2 encoder, 4-8-4 decoder) and uses only limb position, limb velocity and two motor currents.",
+    "The threshold favours catching faults over avoiding false alarms. With more than 15% of normal samples flagged, a controller would need filtering over time before it changes gait.",
+    "Using one model per limb gives fault location without a multi-class classifier, but how conflicting outputs would be resolved is open."
+  ],
+  "limitations": [
+    {
+      "text": "The detector runs offline and has not been integrated with the recovery gaits; the authors name this as future work.",
+      "by": "author"
+    },
+    {
+      "text": "The models are separate for each limb. Whether a combined model works better, worse or the same is unknown.",
+      "by": "author"
+    },
+    {
+      "text": "Results are given only for the two front limbs, although 24 left-back and 31 right-back trials were recorded.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no baseline. A simple threshold on motor current or limb position might also detect a missing limb.",
+      "by": "reading"
+    },
+    {
+      "text": "The damaged data come from a tripedal gait, so the detector may react to the change of gait instead of the damage. The moment of limb loss during normal pronking is not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Scores are per sample, not per trial, and only for complete limb loss in one type of gait. Partial damage, other gaits and rough terrain are not covered.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section II-A says that only normal gait data are used as training input, but the same sentence says the model is trained on both normal and failure data. Section IV says training uses only undamaged data.",
+    "The text gives 84.39% / 99.89% (LF) and 82.48% / 96.86% (RF) for normal / damaged samples, but the ratios printed inside Fig. 8 begin 0.812 / 0.991 (LF) and 0.812 / 0.997 (RF). The paper does not explain the difference.",
+    "Section IV describes the original input as red and the reconstruction as blue. The captions of Figs. 2, 5 and 6 say the opposite.",
+    "Section II-A gives trial times of 90-120 seconds, while Table I lists ∼60s for the LF condition.",
+    "Section II-A says data without motion are filtered out, yet Figs. 2, 5 and 6 show long, nearly constant stretches.",
+    "Section IV first bases the threshold on errors for normal and faulty data, then computes it from training data only, which are normal.",
+    "The outline in Section I places the results in Section III and the discussion in Section IV; they are actually in Sections IV and V."
+  ]
+}

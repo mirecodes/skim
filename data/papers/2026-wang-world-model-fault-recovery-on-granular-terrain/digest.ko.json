@@ -1,58 +1,58 @@
 {
   "schemaVersion": 1,
   "lang": "ko",
-  "tldr": "사족보행 로봇이 모래 위에서 다리 하나를 잃으면 플래너가 ==new:추정한 지형과 고장 정보를 조건으로 하는 월드 모델 안에서 RL 행동을 스케일한 1,024개 버전을 롤아웃==하고 가장 좋은 것을 적용한다. 다리 하나를 잠근 실제 Go2에서 ==result:12/12회 시도에서 회복했으며 플래너가 없을 때는 11/12 고장 무작위화 RL은 9/12였다==.",
+  "tldr": "사족보행 로봇이 고유수용 감각과 발 접촉 신호로 지형과 구동기 상태를 추정하고 고장이 나면 ==new:학습된 world model로 base policy의 다리 action을 1024가지 방식으로 스케일링해 비교한다==. 한쪽 다리가 잠긴 실제 Go2가 모래 위에 있을 때 ==result:12/12회 회복에 성공했고 planner가 없으면 11/12회 Initial policy는 3/12회였다==.",
   "heroFigure": "F2",
   "overview": {
-    "problem": "다리가 잠기거나 약해지면 몸무게가 나머지 다리로 옮겨 간다. 푸석한 토양에서는 이 추가 하중이 침하와 미끄러짐을 바꾸므로 단단한 지면에서 통하던 보상 방식이 실패할 수 있다. 고장 허용 제어기는 대부분 단단한 지면에서 개발되었고 연약 지형 제어기는 대부분 액추에이터가 정상이라고 가정한다.",
-    "proposal": "추정기가 최근의 몸체 신호와 접촉 신호를 지형과 고장을 나타내는 다섯 개의 수로 바꾼다. ==new:학습된 월드 모델이 이 수를 이용해 스케일한 후보 행동의 결과를 예측하며 탐색은 고장 또는 불안정 트리거가 걸린 뒤에만 실행된다==. 평상시 보행은 기본 RL 정책이 맡는다.",
-    "validation": "시뮬레이션 Unitree Go2에서 조건마다 36개의 짝지은 시나리오로, 실제 Go2에서 방법마다 12회 시도로 검증했다. 가장 어려운 주요 조건에서 ==result:성공률은 플래너를 쓰면 100.0%이고 쓰지 않으면 91.7%이다==. ==caveat:실제 하드웨어에서는 플래너가 성공 시도를 한 번 늘릴 뿐이다==."
+    "problem": "다리가 잠기거나 약해지면 몸무게가 나머지 다리로 옮겨 간다. 푹신한 흙에서는 이 이동이 침하나 미끄러짐을 일으킬 수 있어 단단한 지면에서 통하는 보상 방식이 실패할 수 있다. 고장 허용 제어기는 대부분 단단한 지면에서 개발되었고 무른 지면용 제어기는 대부분 구동기가 멀쩡하다고 가정한다.",
+    "proposal": "추정기(DTPCE)가 최근의 고유수용 감각과 접촉 신호를 지형과 고장을 나타내는 다섯 개의 값으로 바꾼다. ==new:이 값을 조건으로 받는 world model(CEWM)을 두 번 사용한다. 오프라인에서 base policy를 최적화하고 온라인에서 회복을 계획한다==. planner(WM–MPC)는 고장이나 불안정 트리거가 발생한 뒤에만 동작한다.",
+    "validation": "시뮬레이션은 조건마다 36개의 짝지은 시나리오를 쓰고 실제 로봇은 방법마다 다리 전체 잠금 시험을 12회 수행한다. ==result:가장 어려운 주요 조건에서 성공률은 100.0%이고 planner가 없으면 91.7%이다==. ==caveat:에피소드가 36개라서 이 차이는 세 에피소드에 해당한다==."
   },
   "contributions": [
-    "하나의 월드 모델이 ==new:오프라인 정책 최적화와 온라인 회복 계획을 모두 담당하는== RL과 MPC 구조이며 회복 행동 라벨과 온라인 업데이트가 필요 없다.",
-    "지지력, 견인력, 남은 구동력, 앞뒤 비대칭, 좌우 비대칭으로 이루어진 ==new:지형과 고장을 하나로 묶은 다섯 값의 컨텍스트==. 두 시간 척도 추정기(DTPCE)가 고유수용 감각과 발 접촉으로 이를 추론한다.",
-    "회복이 필요할 때만 ==new:기본 정책의 행동을 스케일하는 이벤트 트리거 플래너==이므로 평상시 보행에는 탐색이 필요 없다."
+    "고장 난 다리가 있는 입상 지형에서 회복하기 위한 RL과 MPC 결합 구조이다. ==new:하나의 world model이 오프라인 policy 최적화와 온라인 계획을 모두 담당하며== 라벨이 붙은 회복 action이나 온라인 모델 갱신이 필요 없다.",
+    "==new:다섯 값으로 이루어진 terrain–fault context==(지지력, 견인력, 잔여 구동력, 앞뒤 비대칭, 좌우 비대칭)를 빠른 순환 분기와 느린 순환 분기로 추정한다.",
+    "이벤트 기반 WM–MPC는 회복이 필요할 때만 ==new:배포 중에 스케일링된 policy action을 평가하므로== 평소 보행에는 탐색이 필요 없다."
   ],
   "terms": [
     {
       "term": "DTPCE",
-      "definition": "Dual-Timescale Proprioceptive Context Estimator. 빠른 GRU와 느린 GRU 두 개로 이루어지며 지형과 고장에 대한 다섯 값의 컨텍스트를 출력한다."
+      "definition": "Dual-Timescale Proprioceptive Context Estimator. 매 스텝 동작하는 GRU와 네 스텝마다 동작하는 GRU 두 개로 다섯 개의 context 값을 출력한다."
     },
     {
       "term": "CEWM",
-      "definition": "Context-Conditioned Ensemble World Model. 공유 GRU 하나와 다섯 개의 예측 헤드로 이루어지며 다음 상태와 발 접촉과 종료 여부를 예측한다."
+      "definition": "Context-Conditioned Ensemble World Model. 공유 GRU 하나와 다음 상태, 발 접촉, 종료를 예측하는 다섯 개의 head로 구성된다."
     },
     {
-      "term": "WM-MPC",
-      "definition": "월드 모델 예측 제어. 스케일한 후보 행동을 CEWM에서 롤아웃하고 점수가 가장 높은 것을 고른다."
+      "term": "WM–MPC",
+      "definition": "온라인 planner이다. CEWM 안에서 후보 action 스케일링을 롤아웃하고 가장 좋은 것을 고른다."
+    },
+    {
+      "term": "Terrain–fault context",
+      "definition": "유효 지지력, 유효 견인력, 잔여 구동력, 앞뒤 비대칭, 좌우 비대칭의 다섯 값이다. 두 지형 값은 흙 자체의 물성이 아니라 로봇과 지형의 상호작용을 나타낸다."
+    },
+    {
+      "term": "Initial policy",
+      "definition": "고장 없는 단단한 지형에서 Isaac Lab으로 사전 학습한 PPO policy이다. world model 안에서 최적화하기 전의 상태이다."
     },
     {
       "term": "Base policy",
-      "definition": "Initial policy를 CEWM 롤아웃 안에서 PPO로 추가 학습한 정책이다. \"Ours w/o WM-MPC\"와 같다."
+      "definition": "Initial policy를 CEWM 롤아웃 안에서 PPO로 최적화한 것이다. \"Ours w/o WM–MPC\"와 같다."
     },
     {
-      "term": "Support and traction",
-      "definition": "로봇과 지형의 상호작용을 나타내는 [0, 1] 범위의 두 점수이며 토양 상수가 아니다. 적은 노력으로 움직임이 유지되면 support가 높고 지지하는 발이 거의 미끄러지지 않으며 명령한 움직임이 달성되면 traction이 높다."
-    },
-    {
-      "term": "Remaining actuation (h_power)",
-      "definition": "정상 로봇이면 1이고 다리 하나를 완전히 잃으면 0.1이다. 가장 나쁜 다리를 사용하므로 국소 고장이 평균에 묻히지 않는다. 구동력 손실은 1에서 이 값을 뺀 것이다."
-    },
-    {
-      "term": "Epistemic uncertainty",
-      "definition": "다음 상태에 대한 다섯 헤드 사이의 불일치이다. 값이 크면 모델이 학습한 범위를 벗어났다는 뜻이다."
+      "term": "Whole-leg lock",
+      "definition": "한쪽 다리의 관절 세 개가 모두 고장이 주입된 시점의 각도로 고정되는 고장이다."
     },
     {
       "term": "RWM-U",
-      "definition": "이전의 불확실성 인지 로봇 월드 모델이다. 이 논문은 한 비교에서 CEWM 대신 이것을 사용한다."
+      "definition": "Uncertainty-aware Robotic World Model. 사족보행 로봇을 위한 기존 학습 동역학 모델이다. 비교 대상 하나에서 CEWM을 대신한다."
     },
     {
       "term": "VTE",
-      "definition": "Velocity-tracking error. 고장 주입 시점부터 에피소드 끝까지 명령한 평면 속도와 실제 평면 속도 사이의 평균 거리이다."
+      "definition": "Velocity-tracking error. 고장 주입부터 에피소드 종료까지 명령 평면 속도와 실제 평면 속도 사이의 평균 유클리드 오차이다."
     },
     {
       "term": "MPM",
-      "definition": "Material point method. Newton에서 변형 가능한 모래를 모델링하는 데 쓰는 토양 시뮬레이션 기법이다."
+      "definition": "Material point method. Newton에서 변형 가능한 지형을 위해 쓰는 흙 시뮬레이션 방법이다."
     }
   ],
   "figures": [
@@ -61,14 +61,14 @@
       "role": "scene",
       "page": 1,
       "crop": {
-        "x0": 0.558,
+        "x0": 0.56,
         "y0": 0.206,
         "x1": 0.872,
         "y1": 0.384
       },
-      "what": "한 장으로 보는 핵심 아이디어: 모래 위에서 다리가 고장 난 로봇이 여러 행동을 상상하고 하나를 고른다.",
-      "howToRead": "사진에서 고장 난 다리는 빨간색으로 표시된다. 아래 띠는 왼쪽에서 오른쪽으로 신호 이력, 컨텍스트, 월드 모델, 행동 선택 순이다.",
-      "finding": "컨텍스트 추정은 50 Hz로 계획은 10 Hz로 실행된다.",
+      "what": "모래 위에서 다리가 고장 난 로봇과 그 위에 놓인 감지–추정–상상–선택 루프이다.",
+      "howToRead": "사진에서 고장 난 다리는 빨간색으로 표시된다. 아래 띠는 왼쪽에서 오른쪽으로 history, context, world model 롤아웃, action 선택 순서로 읽는다.",
+      "finding": "planner는 새로운 보행을 만들지 않는다. 기존 policy의 action을 얼마나 스케일링할지만 고른다.",
       "originalCaption": "Fig. 1. Predictive locomotion recovery after a leg fault on granular terrain. Recent onboard history, including proprioceptive states and foot-contact signals, provides the terrain–fault context, and WM–MPC evaluates candidate scaled actions using predicted task return, termination probability, and epistemic uncertainty.",
       "captionCheck": "pending"
     },
@@ -77,14 +77,14 @@
       "role": "overview",
       "page": 3,
       "crop": {
-        "x0": 0.193,
+        "x0": 0.195,
         "y0": 0.068,
-        "x1": 0.807,
-        "y1": 0.347
+        "x1": 0.806,
+        "y1": 0.348
       },
-      "what": "전체 프레임워크: 오프라인 학습 순서와 온라인 루프 그리고 DTPCE와 CEWM의 내부 구조.",
-      "howToRead": "맨 윗줄은 세 개의 오프라인 단계이다. 둘째 줄은 트리거가 있는 온라인 루프이다. 빨간 패널은 추정기이고 회색 패널은 월드 모델이다. 블록 아래 숫자는 레이어 크기이다.",
-      "finding": "컨텍스트는 빨간 패널에서 나와 별도의 MLP를 거쳐 회색 패널로 들어가므로 예측하는 모든 단계가 추정된 지형과 고장에 의존한다.",
+      "what": "전체 프레임워크이다. 학습 순서, 온라인 루프, DTPCE와 CEWM 내부 네트워크를 보여 준다.",
+      "howToRead": "맨 위 띠는 오프라인 학습 순서이고 둘째 띠는 갱신 주기를 포함한 온라인 루프이다. 빨간 패널은 입력에서 다섯 값의 context까지 이어지는 DTPCE이고 회색 패널은 transition과 context에서 후보 점수까지 이어지는 CEWM이다. 49→128 같은 숫자는 입력과 출력의 크기이다.",
+      "finding": "context는 자체의 작은 네트워크를 통해 world model에 들어가므로 상상된 모든 스텝이 추정된 지형과 고장에 의존한다.",
       "originalCaption": "Fig. 2. Overview of the proposed framework. DTPCE estimates terrain–fault context, and CEWM supports offline policy optimization in imagination and event-triggered WM–MPC. GRU labels specify the layer count and hidden-state dimension; MLP and encoder labels specify input and output dimensions.",
       "captionCheck": "pending"
     },
@@ -96,27 +96,27 @@
         "x0": 0.105,
         "y0": 0.068,
         "x1": 0.895,
-        "y1": 0.209
+        "y1": 0.211
       },
-      "what": "시뮬레이션의 네 조건에서 여섯 방법의 성공률과 속도 오차와 이동 거리.",
-      "howToRead": "왼쪽은 성공률로 높을수록 좋다. 가운데는 VTE로 낮을수록 좋다. 오른쪽은 이동 거리로 높을수록 좋다. 조건은 왼쪽에서 오른쪽으로 갈수록 어려워진다. 제안 방법의 막대에만 값이 적혀 있다.",
-      "finding": "약한 고장인 S+F에서는 모든 방법이 100% 성공하지만 Initial policy는 이동 거리가 짧다. FT-Net과 MFRL과 Initial policy와의 성공률 격차는 S+L부터 나타나며 Cmpd-L에서 가장 크다. 여기서 ==result:제안 방법 전체는 성공률 100%를 유지하지만 비교 방법은 모두 떨어진다==.",
+      "what": "시뮬레이션 조건 네 가지에서 여섯 방법의 성공률, 속도 추종 오차, 전진 거리를 나타낸다.",
+      "howToRead": "막대 묶음 하나가 조건 하나이며 왼쪽에서 오른쪽으로 갈수록 어려워진다. 짙은 빨간색은 전체 방법이고 짙은 회색은 Initial policy이다. 성공률과 거리는 높을수록 좋고 VTE는 낮을수록 좋다. 인쇄된 숫자는 전체 방법의 값이며 오차 막대는 표준편차 1이다.",
+      "finding": "==result:전체 방법은 네 조건 모두에서 성공률 100%를 유지하지만 Initial policy는 Cmpd-L에서 ~42%까지 떨어진다 (Fig. 3)==.",
       "originalCaption": "Fig. 3. Paired post-fault task success, VTE, and forward distance across four simulation conditions. For the three WM–MPC variants (Ours, Ours w/o Ctx, and RWM-U+WM–MPC), WM–MPC is not triggered in S+F but is triggered in every whole-leg-lock trial. Error bars show one SD.",
       "captionCheck": "pending"
     },
     {
       "key": "F5",
-      "role": "result",
+      "role": "mechanism",
       "page": 7,
       "crop": {
-        "x0": 0.132,
+        "x0": 0.13,
         "y0": 0.068,
-        "x1": 0.868,
-        "y1": 0.242
+        "x1": 0.872,
+        "y1": 0.243
       },
-      "what": "컨텍스트에 대한 네 가지 시험: 컨텍스트를 얼마나 잘 추정하는지와 월드 모델이 그것에 얼마나 의존하는지.",
-      "howToRead": "(a) 컨텍스트 값별 오차이며 왼쪽이 더 좋다. (b) 고장 후 추정된 구동력 손실이며 점선은 목표값이다. (c) 행은 실제 조건이고 열은 모델에 준 컨텍스트이다. 1.00이 일치하는 경우이고 빨간색은 더 나쁨을 뜻한다. (d) 예측 horizon에 따른 예측 오차이며 실선은 학습하지 않은 추정기 점선은 학습한 추정기이다.",
-      "finding": "잘못된 whole-leg-lock 컨텍스트를 주면 오차가 가장 크게 늘며 ==result:일치하는 컨텍스트 오차의 최대 2.70배==이다.",
+      "what": "context에 대한 네 가지 시험이다. 추정 오차, 반응 속도, 잘못된 context의 영향, 추정기 학습의 영향을 다룬다.",
+      "howToRead": "(a) context 값별 오차이며 왼쪽이 더 좋다. (b) 고장 뒤 추정된 구동력 손실이며 점선 구간은 목표값이다. (c) 행은 실제 조건이고 열은 CEWM에 준 context이다. 1.00은 일치한 경우이고 빨간색은 더 나쁘다는 뜻이다. (d) horizon별 예측 오차이며 1.0은 참 context를 쓴 경우와 같다.",
+      "finding": "잘못된 고장 context가 가장 크게 해롭다. ==result:멀쩡한 로봇에 whole-leg lock을 가정하면 일치한 context 대비 예측 오차가 2.18배에서 2.70배로 커진다==.",
       "originalCaption": "Fig. 5. Terrain–fault context estimation and CEWM conditioning: (a) RMSEs of the five DTPCE context estimates on validation episodes excluded from training, comparing the full estimator, w/o slow branch, and w/o bilateral decomposition; (b) actuation-loss response during the first 16 post-fault steps; (c) 16-step CEWM state-prediction error for actual (rows) and supplied (columns) contexts, normalized by the prediction error under the matched context (grey, white, and red denote ratios below, equal to, and above one, respectively); and (d) multi-horizon CEWM errors before and after DTPCE training, normalized by the ground-truth-context baseline. In (b), horizontal dotted segments mark the severity targets; error bars in (a) and bands in (b) are 95% bootstrap confidence intervals.",
       "captionCheck": "pending"
     },
@@ -126,29 +126,29 @@
       "page": 7,
       "crop": {
         "x0": 0.205,
-        "y0": 0.328,
+        "y0": 0.327,
         "x1": 0.792,
-        "y1": 0.532
+        "y1": 0.533
       },
-      "what": "앞 오른쪽 다리를 잠근 실제 로봇 시도로 방법마다 하나씩이다.",
-      "howToRead": "각 패널은 한 시도의 여러 순간을 겹쳐 놓았다. 로봇은 오른쪽에서 왼쪽으로 움직이고 화살표는 고장 주입 시점을 표시한다.",
-      "finding": "Initial policy는 넘어지고 MFRL과 base policy는 경로에서 벗어나며 제안 방법 전체는 회복한다. 이는 골라 놓은 단일 시도이다.",
+      "what": "오른쪽 앞다리를 잠근 실제 로봇 시험이며 방법마다 패널이 하나씩 있다.",
+      "howToRead": "각 패널은 시험 하나의 여러 순간을 겹쳐 놓았고 로봇은 오른쪽에서 왼쪽으로 움직인다. 빨간 화살표는 고장 주입 시점이다.",
+      "finding": "Initial policy는 넘어지고 MFRL과 base policy는 경로에서 벗어나며 전체 방법은 계속 걷는다. 이들은 선별된 단일 시험이다.",
       "originalCaption": "Fig. 6. Representative front-right whole-leg-lock trials: (a) Initial policy, (b) MFRL, (c) Ours w/o WM–MPC, and (d) Ours. Arrows mark fault injection.",
       "captionCheck": "pending"
     },
     {
       "key": "F7",
-      "role": "mechanism",
+      "role": "result",
       "page": 8,
       "crop": {
         "x0": 0.13,
         "y0": 0.212,
-        "x1": 0.437,
-        "y1": 0.472
+        "x1": 0.44,
+        "y1": 0.471
       },
-      "what": "실제 로봇의 앞 오른쪽 잠금 시도에서 얻은 신호들.",
-      "howToRead": "시간 0은 고장 시점이고 두 번째 세로선은 플래너 트리거이다. (a)는 두 방법의 몸체 높이를 비교한다. (b)부터 (d)까지는 제안 방법 전체만 보여 주며 발 힘과 접촉과 고장 추정값이다.",
-      "finding": "플래너는 고장 후 0.5초를 조금 넘겨 시작한다. 높이가 유지되고 뒤 오른쪽 다리가 가장 큰 힘 피크를 받으며 비대칭의 부호는 앞 오른쪽 다리를 가리킨다.",
+      "what": "Fig. 6(a)와 (d)에 해당하는 오른쪽 앞다리 잠금 시험의 신호이다.",
+      "howToRead": "시간 0은 고장 주입 시점이고 두 번째 세로선은 planner 트리거이다. (a)는 Initial policy와 몸체 높이를 비교한다. (b)부터 (d)까지는 전체 방법만 보여 주며 수직 발 힘, 접촉, 고장 추정값이다.",
+      "finding": "잠금 뒤 하중이 오른쪽 뒷다리로 옮겨 가고 몸체 높이는 유지된다. planner는 고장 ~0.65 s 뒤에 시작한다 (Fig. 7).",
       "originalCaption": "Fig. 7. Front-right whole-leg-lock diagnostics corresponding to Fig. 6(a) and (d): (a) body-height comparison; proposed-method (b) vertical foot forces, (c) contacts, and (d) DTPCE remaining-actuation and bilateral-asymmetry estimates. Lines mark fault injection and WM–MPC activation.",
       "captionCheck": "pending"
     },
@@ -157,14 +157,14 @@
       "role": "result",
       "page": 8,
       "crop": {
-        "x0": 0.577,
-        "y0": 0.07,
-        "x1": 0.855,
-        "y1": 0.36
+        "x0": 0.575,
+        "y0": 0.069,
+        "x1": 0.856,
+        "y1": 0.364
       },
-      "what": "뒤 오른쪽 다리를 잠근 실제 로봇이 모래와 단단한 타일 그리고 다시 모래를 건넌다.",
-      "howToRead": "분홍색 띠는 bedrock이라 부르는 단단한 타일이다. (b)는 추정된 support이고 (c)는 추정된 traction이며 (d)는 발별 접촉이다.",
-      "finding": "Support는 타일 위에서 오르고 모래 위에서 내린다. Traction은 턱을 오를 때 먼저 떨어졌다가 다시 오른다.",
+      "what": "오른쪽 뒷다리를 잠근 채 모래에서 단단한 타일을 지나 다시 모래로 걷는 시험이다.",
+      "howToRead": "사진은 오른쪽에서 왼쪽으로 진행하고 그래프는 왼쪽에서 오른쪽으로 진행한다. 음영 띠는 bedrock이라 부르는 타일이다. 띠 안쪽과 바깥쪽의 두 지형 추정값을 비교한 뒤 잠긴 다리 RR의 접촉을 본다.",
+      "finding": "추정된 지지력은 타일에서 올라가고 모래에서 내려간다. 잠긴 다리는 잠깐만 지면에 닿는다.",
       "originalCaption": "Fig. 8. Rear-right-lock traversal through consecutive loose-sand, bedrock, and loose-sand sections: (a) test sequence; (b)–(c) estimated effective support and traction; and (d) foot-contact sequence.",
       "captionCheck": "pending"
     }
@@ -173,33 +173,13 @@
     {
       "number": "I",
       "originalHeading": "Introduction",
-      "heading": "모래 위에서는 왜 다리 고장을 다루기가 더 어려운가?",
+      "heading": "모래에서는 다리 고장을 견디기 왜 더 어려운가?",
       "kind": "intro",
-      "lead": "고장과 연약한 지면은 서로 영향을 주므로 둘 중 하나만 따로 다룰 수 없다. 이 논문은 둘을 모두 추정하고 행동을 적용하기 전에 학습된 모델에서 시험하는 계획 계층을 더한다.",
+      "lead": "고장이 나면 몸무게가 다른 다리로 옮겨 가고 푹신한 흙은 그 하중에 침하나 미끄러짐으로 반응한다. 따라서 제어기는 회복 action을 고르기 전에 지형과 구동기 상태를 모두 알아야 한다.",
       "blocks": [
         {
           "type": "text",
-          "md": "다리 고장은 하중을 나머지 다리로 옮긴다. 단단한 지면에서는 로봇이 이를 보상할 수 있다. 푸석한 토양에서는 같은 보상이 침하나 미끄러짐을 더 키울 수 있다. 행성 탐사 임무에서는 아무도 로봇을 수리할 수 없으므로 로봇이 계속 걸어야 한다.",
-          "sources": [
-            {
-              "section": "I",
-              "page": 1
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "md": "저자들은 세 가지 공백을 짚는다.\n\n- 고장 허용 제어기는 주로 단단한 지면에서 개발된다.\n- 변형 지형용 제어기는 대체로 액추에이터가 정상이라고 가정한다.\n- RWM과 RWM-U 같은 로봇 월드 모델은 정책을 학습하는 데 쓰이며 배포 중에 회복 행동을 비교하는 데는 쓰이지 않는다. 고장 후에 다시 학습하면 시간이 너무 오래 걸린다.",
-          "sources": [
-            {
-              "section": "I",
-              "page": 1
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "md": "Fig. 1은 제안하는 루프를 보여 준다. 감지하고 추정하고 상상하고 선택한다. ==new:플래너는 소수의 행동 스케일 변수 중에서 고르며 미리 정한 접촉 순서가 필요 없다==.",
+          "md": "목표 용도는 행성 탐사이며 이곳에서는 아무도 로봇을 수리할 수 없다. 지지력을 잃어 넘어지기 전에 관절 잠김을 처리해야 한다. Fig. 1은 제안하는 루프인 감지, 추정, 상상, 선택을 보여 준다.",
           "sources": [
             {
               "section": "I",
@@ -211,40 +191,62 @@
         {
           "type": "figure",
           "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 세 가지 공백을 지적한다.\n\n- 고장 허용 제어기는 주로 단단한 지면용으로 만들어지며 지형과 고장이 함께 바뀌면 미리 정의한 보행에 추가 설계가 필요할 수 있다.\n- 변형 가능한 지형용 제어기는 대체로 구동기가 온전하다고 가정한다.\n- Robotic world model(RWM, RWM-U)은 policy를 최적화하려고 만들었으며 배포 중에 회복 action을 비교하려는 것이 아니다. 고장 뒤에 다시 학습하면 너무 느리다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "해법은 일반적인 RL policy 위에 얹는 예측 계층이다. policy는 평소 보행을 맡는다. 고장이나 불안정에 대한 임계값을 넘으면 ==new:planner가 몇 개의 action 스케일링 변수 조합을 고르며 접촉 순서는 따로 정하지 않는다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
         }
       ]
     },
     {
       "number": "II",
       "originalHeading": "Related Work",
-      "heading": "고장과 연약한 지면과 월드 모델은 따로 연구되었다",
+      "heading": "고장, 무른 지면, world model은 지금까지 따로 연구되었다",
       "kind": "related",
-      "lead": "이전의 고장 허용 연구에는 변형 가능한 입상 지형에서의 회복 시험이 보고되지 않았다. 월드 모델은 정책 학습과 계획에 쓰여 왔으며 저자들은 이를 고장 후 회복으로 가져온다.",
+      "lead": "기존 고장 허용 연구는 변형 가능한 입상 지형에서의 회복 시험을 보고하지 않는다. 사족보행용 world model은 있지만 알려진 고장과 지형 아래에서 회복 action을 온라인으로 판정하는 용도는 아니다.",
       "blocks": [
         {
           "type": "text",
-          "md": "- **Fault tolerance.** Cully et al.은 손상 후에 행동 레퍼토리를 탐색한다. FT-Net은 모델 기반 지지 형성과 privileged adaptation을 결합한다. SGMA는 대칭성과 순환 메모리를 사용한다. Liu et al.은 GRU로 부분적인 관절 고장의 위치를 찾고 MPC 안에서 토크를 보상한다.\n- **Deformable terrain.** 접촉 모델은 진흙과 입상체에서 작용하는 힘을 기술한다. RL 방법은 발과 토양의 시뮬레이션을 지형 추정과 결합한다. STANCE는 전신 제어에 온라인 compliance 추정을 더한다.\n- **World models.** RWM은 정책 학습을 위해 사족보행 동역학을 학습하며 RWM-U는 불확실한 예측에 페널티를 더한다. 다른 연구는 학습된 전이 모델로 온라인 계획을 수행한다.",
+          "md": "**Fault tolerance.** Cully et al.은 손상 뒤에 미리 계산한 행동 repertoire를 탐색한다. FT-Net은 모델 기반 지지 형성과 privileged adaptation을 결합한다. SGMA는 대칭성과 순환 기억을 쓴다. Liu et al.은 GRU로 부분 관절 고장 위치를 찾고 MPC와 whole-body control에서 토크를 보상한다.",
           "sources": [
             {
               "section": "II-A",
-              "page": 2
-            },
-            {
-              "section": "II-B",
-              "page": 2
-            },
-            {
-              "section": "II-C",
               "page": 2
             }
           ]
         },
         {
           "type": "text",
-          "md": "남은 과제는 고장이 다리 하중을 바꾸고 그로 인해 support와 traction이 달라질 때 회복 행동이 어떤 결과를 낳을지 예측하는 것이다.",
+          "md": "**Deformable terrain.** 접촉 모델은 진흙과 입상 침투를 다룬다. RL 방법은 발–흙 시뮬레이션과 지형 추정을 결합하고 STANCE는 지형 compliance를 온라인으로 추정한다. 고장으로 다리 하중이 옮겨 갈 때 회복 action이 어떤 결과를 낼지 예측하는 문제는 아직 열려 있다.",
           "sources": [
             {
               "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**World models.** RWM은 policy 최적화를 위해 사족보행 동역학을 학습하고 RWM-U는 epistemic 불확실성에 대한 페널티를 더한다. 다른 연구는 학습된 잔차 동역학을 MPC에 넣거나 샘플링으로 후보를 온라인 평가한다. 이 논문은 이런 아이디어를 바탕으로 한다.",
+          "sources": [
+            {
+              "section": "II-C",
               "page": 2
             }
           ]
@@ -254,13 +256,13 @@
     {
       "number": "III",
       "originalHeading": "Problem Formulation",
-      "heading": "지형과 고장이 다섯 개의 수가 된다",
+      "heading": "숨겨진 지형과 고장을 다섯 개의 숫자로 나타낸다",
       "kind": "method",
-      "lead": "알 수 없는 조건을 두 개의 지형 값과 세 개의 고장 값으로 요약한다. 학습 목표값은 시뮬레이션에서 얻으며 실행 중에는 신뢰성 있게 측정할 수 없으므로 추정해야 한다.",
+      "lead": "관측만으로는 지면과 구동기가 어떤 상태인지 알 수 없으므로 둘을 다섯 값의 context로 요약한다. 이 값의 학습 목표는 시뮬레이션과 주입된 고장에서 얻으며 로봇은 이를 온라인으로 추정해야 한다.",
       "blocks": [
         {
           "type": "text",
-          "md": "고장은 알 수 없는 시점에 발생할 수 있으며 정책 관측에는 지형이나 액추에이터 상태가 직접 드러나지 않는다. ==new:따라서 이 방법은 지형과 고장을 아우르는 하나의 결합 컨텍스트를 추정한다==.",
+          "md": "context에는 두 개의 지형 값인 지지력과 견인력, 그리고 세 개의 고장 값인 잔여 구동력, 앞뒤 비대칭, 좌우 비대칭이 있다. 지형 값과 고장 값을 분리하면 구동력 손실과 나쁜 지면 접촉을 구별하는 데 도움이 된다.",
           "sources": [
             {
               "section": "III",
@@ -271,54 +273,43 @@
         },
         {
           "type": "equation",
-          "tex": "\\hat{z}_t=[\\hat{z}^{terrain}_t,\\hat{z}^{fault}_t]\\in\\mathbb{R}^5,\\quad \\hat{z}^{terrain}_t=[\\hat{g}_{support},\\hat{g}_{traction}],\\quad \\hat{z}^{fault}_t=[\\hat{h}_{power},\\hat{h}_{fb},\\hat{h}_{lr}]",
-          "number": "1",
+          "tex": "\\begin{aligned} g_{support} &= \\mathrm{clip}_{[0,1]}\\left(w_{sup}^{\\top}[\\eta_v,\\,1-\\eta_\\tau,\\,H_{eff},\\,1-r_z]\\right)\\\\ g_{traction} &= \\mathrm{clip}_{[0,1]}\\left(w_{tr}^{\\top}[1-\\eta_s,\\,\\eta_v,\\,\\mu_{eff},\\,1-r_{xy}]\\right)\\end{aligned}",
+          "number": "2",
           "symbols": [
             {
-              "symbol": "\\hat{z}_t",
-              "meaning": "시점 t의 추정 컨텍스트"
+              "symbol": "\\eta_v",
+              "meaning": "윈도우 안에서 명령 평면 속도 대비 달성한 평면 속도"
             },
             {
-              "symbol": "\\hat{g}_{support}",
-              "meaning": "유효 지지력, 0에서 1"
+              "symbol": "\\eta_\\tau",
+              "meaning": "구동기 용량 대비 평균 절대 관절 토크"
             },
             {
-              "symbol": "\\hat{g}_{traction}",
-              "meaning": "유효 견인력, 0에서 1"
+              "symbol": "\\eta_s",
+              "meaning": "명령 속도 대비 접촉한 발의 접선 속도"
             },
             {
-              "symbol": "\\hat{h}_{power}",
-              "meaning": "남은 구동력, 가장 나쁜 다리 기준"
+              "symbol": "r_z, r_{xy}",
+              "meaning": "시뮬레이션된 흙이 부담하는 수직 및 접선 발 힘의 비율"
             },
             {
-              "symbol": "\\hat{h}_{fb}",
-              "meaning": "앞쪽 평균 관절 가용성에서 뒤쪽 평균을 뺀 값, -1에서 1"
+              "symbol": "H_{eff}",
+              "meaning": "유효 경도이며 (1 - r_z) + r_z H_mat이고 H_mat은 정규화된 재료 경도이다"
             },
             {
-              "symbol": "\\hat{h}_{lr}",
-              "meaning": "왼쪽 평균 관절 가용성에서 오른쪽 평균을 뺀 값, -1에서 1"
+              "symbol": "\\mu_{eff}",
+              "meaning": "유효 마찰이며 (1 - r_xy) + r_xy mu이고 mu는 정규화된 재료 마찰이다"
+            },
+            {
+              "symbol": "w_{sup}, w_{tr}",
+              "meaning": "고정 가중치이며 각각 (0.32, 0.32, 0.24, 0.12)와 (0.34, 0.30, 0.22, 0.14)이다"
             }
           ],
-          "purpose": "모든 월드 모델 예측의 조건이 되고 플래너 트리거에도 쓰이는 컨텍스트를 정의한다."
+          "purpose": "context 중 지형 부분의 학습 목표를 정의한다. 로봇이 적은 노력으로 계속 움직이면 지지력이 높고 발이 거의 미끄러지지 않으며 명령을 따르면 견인력이 높다."
         },
         {
           "type": "text",
-          "md": "**지형 목표값.** 둘 다 25 스텝 구간에 대한 클리핑된 가중합이다. Support는 달성한 속도와 관절 노력과 재료 경도와 발에 작용하는 수직 힘 중 토양이 차지하는 비율을 결합한다. Traction은 발 미끄러짐과 달성한 속도와 마찰과 접선 방향 힘 중 토양이 차지하는 비율을 결합한다. 이 값들은 상호작용을 기술하므로 고장으로 하중이 다리 사이에서 옮겨 가면 함께 바뀔 수 있다.",
-          "sources": [
-            {
-              "section": "III",
-              "equation": "2",
-              "page": 2
-            },
-            {
-              "table": "II",
-              "page": 6
-            }
-          ]
-        },
-        {
-          "type": "text",
-          "md": "**고장 목표값.** 각 관절에는 가용성이 있다. 정상이면 1이고 잠겼거나 구동이 없으면 0이며 성능이 떨어졌으면 남은 PD 게인 비율이다. 심각도는 결손이 가장 큰 다리로 정한다. 부호가 있는 두 차이는 어느 쪽이 약한지 알려 준다.",
+          "md": "각 관절에는 0에서 1 사이의 가용도가 있다. 멀쩡하면 1이고 잠겼거나 토크가 없으면 0이며 성능이 떨어졌으면 유지된 PD gain 비율이다.\n\n- **Remaining actuation**은 1에서 다리별 최대 결손의 0.9배를 뺀 값이므로 나쁜 다리 하나가 평균에 묻히지 않는다.\n- **Asymmetries**는 앞쪽 평균 가용도에서 뒤쪽을 뺀 값과 왼쪽 평균 가용도에서 오른쪽을 뺀 값이며 각각 [−1, 1] 범위이다. 오른쪽 앞다리 고장은 앞뒤 값이 음수이고 좌우 값이 양수이다.",
           "sources": [
             {
               "section": "III",
@@ -328,28 +319,8 @@
           ]
         },
         {
-          "type": "equation",
-          "tex": "h_{power}=1-0.9\\max_{\\ell}(1-\\bar{\\alpha}_{\\ell}),\\qquad h_{fb}=\\bar{\\alpha}_{front}-\\bar{\\alpha}_{rear},\\qquad h_{lr}=\\bar{\\alpha}_{left}-\\bar{\\alpha}_{right}",
-          "number": "3",
-          "symbols": [
-            {
-              "symbol": "\\bar{\\alpha}_{\\ell}",
-              "meaning": "다리 l의 세 관절의 평균 가용성"
-            },
-            {
-              "symbol": "\\ell",
-              "meaning": "다리 인덱스 (FR, FL, RR, RL)"
-            },
-            {
-              "symbol": "\\bar{\\alpha}_{front},\\bar{\\alpha}_{rear},\\bar{\\alpha}_{left},\\bar{\\alpha}_{right}",
-              "meaning": "해당 쪽에 있는 다리 평균들의 평균"
-            }
-          ],
-          "purpose": "고장의 심각도와 위치를 나타낸다. h_power의 식은 Eq. (3) 바로 앞의 본문에 주어져 있다."
-        },
-        {
           "type": "text",
-          "md": "**상태와 행동.** 상태는 스케일된 45개의 값이다. 선속도와 각속도, 중력 방향, 12개 관절의 위치 오프셋과 속도와 토크로 이루어진다. 정책 관측도 45개의 값이다. 선속도와 토크는 빼고 명령과 이전 행동을 더한다. 행동은 PD 제어로 추종하는 12개의 관절 위치 오프셋이며 고관절은 0.125 rad으로 허벅지와 종아리는 0.25 rad으로 스케일한다.",
+          "md": "상태와 policy 관측은 모두 45개의 값이다. 상태에는 몸체 속도, 각속도, 중력 방향, 관절 오프셋, 관절 속도, 토크가 들어 있다. 관측에는 선속도와 토크가 없고 대신 명령과 이전 action이 들어 있다. 12개의 action은 PD 제어가 추종하는 관절 위치 오프셋이며 hip은 0.125 rad, thigh와 calf는 0.25 rad로 스케일링한다.",
           "sources": [
             {
               "section": "III",
@@ -367,17 +338,21 @@
     {
       "number": "IV",
       "originalHeading": "World-Model-Based Predictive Recovery",
-      "heading": "컨텍스트를 추정하고 1,024개의 선택지를 상상해 최선을 적용한다",
+      "heading": "context를 추정하고 결과를 상상한 뒤 다리를 스케일링한다",
       "kind": "method",
-      "lead": "두 개의 GRU가 컨텍스트를 추정하고 다섯 헤드의 월드 모델이 이를 이용해 예측하며 트리거된 플래너가 정책 행동을 스케일한 버전들의 점수를 매긴다. 모든 네트워크는 오프라인으로 학습되고 배포 전에 고정된다.",
+      "lead": "DTPCE가 context를 만들고 CEWM이 그 아래에서 일어날 일을 예측하며 WM–MPC가 1024가지 action 스케일링 중 최선을 고른다. 추정기와 world model은 이 순서대로 오프라인에서 학습하며 로봇에서는 갱신하지 않는다.",
       "blocks": [
         {
           "type": "text",
-          "md": "Fig. 2는 학습 순서를 보여 준다. 먼저 DTPCE를 학습하고 다음에 CEWM을 학습한 뒤 CEWM 안에서 정책을 최적화한다. 각 단계는 다음 단계가 시작되기 전에 고정된다.",
+          "md": "Fig. 2는 학습 순서와 온라인 루프를 보여 준다. DTPCE를 학습해 고정하고 이어서 CEWM을 학습한 뒤 CEWM 안에서 policy를 최적화한다.",
           "sources": [
             {
               "section": "IV-C",
               "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "IV-C",
               "page": 4
             }
           ]
@@ -389,40 +364,33 @@
         {
           "type": "subheading",
           "number": "IV-A",
-          "text": "DTPCE: 이력을 넣으면 컨텍스트가 나온다"
+          "text": "DTPCE: history에서 context로"
         },
         {
           "type": "text",
-          "md": "**입력.** 49개 측정값(상태에 정규화된 수직 발 힘 네 개를 더한 것)의 최근 64 스텝과 다리마다 다섯 개의 신호 그리고 명령한 속도와 yaw rate이다. 명령은 요청한 움직임의 변화와 성능 저하를 구분하는 데 도움이 된다.",
+          "md": "**Input.** 45개 값의 상태와 네 개의 수직 발 힘을 최근 64스텝만큼 쓴다. 다리마다 다섯 개의 신호도 있다. 관절 추종 잔차, 관절 속도, 토크, 접촉 플래그, 수직 힘이다. 새 명령을 고장으로 오인하지 않도록 명령 속도와 yaw rate를 추가한다.",
           "sources": [
             {
               "section": "IV-A",
-              "page": 3
-            },
-            {
               "table": "II",
-              "page": 6
+              "page": 3
             }
           ]
         },
         {
           "type": "text",
-          "md": "**처리.** 공유 인코더가 다리마다 처리한다. 이어서 앞쪽 쌍과 뒤쪽 쌍에 대해 좌우 평균과 차이를 만들며 이것이 비대칭을 드러낸다. ==new:빠른 GRU는 갑작스러운 고장을 포착하기 위해 모든 스텝을 읽고 느린 GRU는 지면에 대한 접촉 증거를 누적하기 위해 네 스텝마�� 읽는다==.",
+          "md": "**Processing.** 공유 encoder가 다리를 하나씩 처리한다. 다리 특징의 좌우 평균과 차이를 앞쪽 쌍과 뒤쪽 쌍 안에서 만들며 이는 한쪽만 약해진 상황을 드러낸다. 빠른 GRU는 매 스텝을 읽고 갑작스러운 추종 오차에 반응한다. 느린 GRU는 네 스텝마다 읽고 지면에 대한 접촉 증거를 누적한다.",
           "sources": [
             {
               "section": "IV-A",
               "equation": "5-7",
               "page": 3
-            },
-            {
-              "table": "II",
-              "page": 6
             }
           ]
         },
         {
           "type": "text",
-          "md": "**출력.** 지형 헤드와 고장 헤드가 달린 fusion MLP가 범위가 제한된 다섯 개의 컨텍스트 값을 내며 Section III의 목표값으로 지도 학습한다.",
+          "md": "**Output.** 지형 head와 고장 head를 가진 fusion 네트워크가 다섯 개의 context 값을 내며 Section III의 목표값으로 지도 학습한다.",
           "sources": [
             {
               "section": "IV-A",
@@ -434,65 +402,47 @@
         {
           "type": "subheading",
           "number": "IV-B",
-          "text": "CEWM: 주어진 컨텍스트에서의 예측"
-        },
-        {
-          "type": "text",
-          "md": "상태와 행동과 접촉은 하나의 MLP를 통과하고 컨텍스트는 다른 MLP를 통과한다. 둘 다 공유 GRU로 들어가며 그 뒤에 다섯 개의 개별 헤드가 있다. 각 헤드는 가우시안 다음 상태와 네 개의 접촉 로짓과 하나의 종료 로짓을 예측한다. 롤아웃은 헤드들의 평균으로 진행하며 헤드 사이의 불일치가 불확실성이다.",
-          "sources": [
-            {
-              "section": "IV-B",
-              "equation": "8-9",
-              "page": 3
-            },
-            {
-              "section": "IV-B",
-              "page": 4
-            }
-          ]
+          "text": "CEWM: 주어진 context 아래의 예측"
         },
         {
           "type": "equation",
-          "tex": "\\xi^{dyn}_t=\\phi_{dyn}([x_t,a_t,c_t]),\\quad \\xi^{ctx}_t=\\phi_{ctx}(\\hat{z}_t),\\quad \\chi_{t+1}=\\mathrm{GRU}(\\chi_t,[\\xi^{dyn}_t,\\xi^{ctx}_t])",
+          "tex": "\\xi^{dyn}_t=\\phi_{dyn}([x_t,a_t,c_t]),\\quad \\xi^{ctx}_t=\\phi_{ctx}(\\hat z_t),\\quad \\chi_{t+1}=\\mathrm{GRU}(\\chi_t,[\\xi^{dyn}_t,\\xi^{ctx}_t])",
           "number": "8",
           "symbols": [
             {
               "symbol": "x_t",
-              "meaning": "스케일된 로봇 상태"
+              "meaning": "스케일링된 로봇 상태, 45개 값"
             },
             {
               "symbol": "a_t",
-              "meaning": "행동"
+              "meaning": "action, 12개 값"
             },
             {
               "symbol": "c_t",
-              "meaning": "네 발의 접촉 플래그와 정규화된 수직 힘"
+              "meaning": "네 개의 접촉 플래그와 네 개의 정규화된 수직 힘"
             },
             {
-              "symbol": "\\hat{z}_t",
-              "meaning": "DTPCE가 낸 컨텍스트"
+              "symbol": "\\hat z_t",
+              "meaning": "추정된 terrain–fault context, 5개 값"
             },
             {
               "symbol": "\\phi_{dyn},\\phi_{ctx}",
-              "meaning": "학습된 투영(MLP)"
-            },
-            {
-              "symbol": "\\xi^{dyn}_t,\\xi^{ctx}_t",
-              "meaning": "투영된 전이 특징과 컨텍스트 특징"
+              "meaning": "transition용과 context용 학습된 projection"
             },
             {
               "symbol": "\\chi_t",
-              "meaning": "월드 모델의 순환 상태"
+              "meaning": "world model의 순환 상태"
             }
           ],
-          "purpose": "상상하는 각 스텝이 추정된 지형과 고장에 의존하게 한다."
+          "purpose": "예측되는 모든 transition이 추정된 지형과 고장에 의존하게 만든다."
         },
         {
           "type": "text",
-          "md": "DTPCE도 롤아웃 안에서 실행되어야 한다. ==caveat:발 힘은 예측하지 않는다. 마지막으로 측정한 힘을 유지하고 예측된 접촉에 따라 켜고 끈다==. 저자들은 이를 짧은 롤아웃을 위한 대용이라고 부른다.",
+          "md": "다섯 개의 head가 GRU 출력을 공유한다. 각 head는 가우시안 다음 상태, 네 개의 접촉 logit, 한 개의 종료 logit을 예측한다. 롤아웃은 head 평균으로 진행하며 head 평균들의 분산이 epistemic 불확실성이다. context는 롤아웃을 따라 다시 추정한다. 이때 마지막으로 측정한 발 힘을 고정하고 예측된 접촉으로 게이팅하며 이는 실제 힘 예측을 대신하는 근사이다.",
           "sources": [
             {
               "section": "IV-B",
+              "equation": "9",
               "page": 4
             }
           ]
@@ -500,11 +450,11 @@
         {
           "type": "subheading",
           "number": "IV-C",
-          "text": "상상 속에서의 정책 최적화"
+          "text": "Base policy: 상상 속의 PPO"
         },
         {
           "type": "text",
-          "md": "Initial policy는 기록된 이력에서 시작하는 CEWM 롤아웃 안에서 PPO로 추가 학습한다. 상상한 에피소드마다 무작위로 고른 헤드 하나를 사용한다. 새로운 환경 데이터는 수집하지 않는다. 그 결과가 base policy이다. 이 단계는 RWM과 RWM-U를 따른다.",
+          "md": "기록된 history에서 시작하는 CEWM 롤아웃 안에서 PPO가 Initial policy부터 학습을 이어 간다. 새 환경 데이터는 수집하지 않는다. 상상된 에피소드마다 head 하나를 뽑아 리셋될 때까지 유지한다.",
           "sources": [
             {
               "section": "IV-C",
@@ -515,11 +465,11 @@
         {
           "type": "subheading",
           "number": "IV-D",
-          "text": "WM-MPC: 트리거하고 탐색하고 수락한다"
+          "text": "WM–MPC: 시작 시점과 탐색 대상"
         },
         {
           "type": "text",
-          "md": "**트리거.** 추정된 컨텍스트는 0.30의 계수로 평활화한다. 다음 중 하나라도 성립하면 그 스텝을 이상으로 센다.\n\n- 구동력 손실이 0.20보다 크고 비대칭이 0.12보다 큼\n- 예측된 종료 확률이 0.50보다 큼\n- 속도 오차가 1.00보다 크고 구동력 손실이 0.034보다 큼\n\n이상 횟수가 8에 도달하면 계획을 시작한다. 이 횟수가 어떻게 줄어드는지와 계획이 언제 멈추는지는 보고되지 않았다.",
+          "md": "다음 중 하나라도 성립하면 그 스텝을 이상으로 센다.\n\n- 구동력 손실이 0.20을 넘고 동시에 비대칭이 0.12를 넘는다.\n- 예측된 종료 확률이 0.50을 넘는다.\n- 속도 오차가 1.00을 넘고 동시에 구동력 손실이 0.034를 넘는다.\n\n누적 횟수가 8에 도달하면 planner가 시작한다. policy와 두 모델은 50 Hz로 동작한다. planner는 10 Hz로 다시 계획하고 그 사이에는 스케일링을 유지한다.",
           "sources": [
             {
               "section": "IV-D",
@@ -534,7 +484,7 @@
         },
         {
           "type": "text",
-          "md": "**후보.** 비대칭의 부호로 고장 난 다리를 식별하며 이 다리는 스케일 1을 유지한다. 다섯 개의 변수가 같은 행에 있는 짝 다리의 고관절과 허벅지와 종아리 그리고 다른 쌍이 공유하는 허벅지와 종아리를 스케일한다. 각 변수가 네 개의 값을 가지므로 변화 없음을 포함해 1,024개의 조합이 된다. ==caveat:다리에 스케일을 배정하는 규칙은 사람이 고정한다==. 따라서 탐색은 이 패턴 안에서만 자유롭다.",
+          "md": "두 비대칭의 부호로 고장 난 다리를 식별하며 이 다리의 스케일은 1로 유지한다. 남는 변수는 다섯 개이다. 같은 행에 있는 짝 다리의 hip, thigh, calf와 반대편 쌍이 공유하는 thigh 스케일 하나와 calf 스케일 하나이다. hip 격자는 {0.70, 1, 1.50, 1.80}이고 thigh와 calf 격자는 {0.50, 1, 1.30, 1.60}이며 \"변경 없음\"을 포함해 후보가 1024개가 된다.",
           "sources": [
             {
               "section": "IV-D",
@@ -548,7 +498,7 @@
         },
         {
           "type": "equation",
-          "tex": "\\hat{a}^{(k)}_{t+n}=\\mathrm{clip}\\left(s^{(k)}\\odot\\pi(\\hat{o}^{(k)}_{t+n}),-a_{max},a_{max}\\right)",
+          "tex": "\\hat a^{(k)}_{t+n}=\\mathrm{clip}\\left(s^{(k)}\\odot\\pi(\\hat o^{(k)}_{t+n}),\\,-a_{max},\\,a_{max}\\right)",
           "number": "11",
           "symbols": [
             {
@@ -560,8 +510,8 @@
               "meaning": "base policy"
             },
             {
-              "symbol": "\\hat{o}^{(k)}_{t+n}",
-              "meaning": "n 스텝 뒤의 예측 관측"
+              "symbol": "\\hat o^{(k)}_{t+n}",
+              "meaning": "롤아웃 스텝 n에서 예측된 관측"
             },
             {
               "symbol": "\\odot",
@@ -569,14 +519,14 @@
             },
             {
               "symbol": "a_{max}",
-              "meaning": "행동 한계, 3"
+              "meaning": "action 한계, 3"
             }
           ],
-          "purpose": "후보 행동을 만든다. 상상하는 매 스텝마다 정책을 다시 평가하므로 행동이 예측된 움직임에 반응한다."
+          "purpose": "후보를 정의한다. 스케일링은 고정되어 있지만 policy가 매 스텝 예측된 상태에 반응하므로 롤아웃은 closed-loop이다."
         },
         {
           "type": "equation",
-          "tex": "J_k=\\sum_{n=0}^{N_r-1}\\gamma^n\\left[\\hat{r}^{(k)}_n-\\lambda_D\\hat{D}^{(k)}_n-\\lambda_U\\hat{U}^{(k)}_n\\right]",
+          "tex": "J_k=\\sum_{n=0}^{N_r-1}\\gamma^n\\left[\\hat r^{(k)}_n-\\lambda_D\\hat D^{(k)}_n-\\lambda_U\\hat U^{(k)}_n\\right]",
           "number": "12",
           "symbols": [
             {
@@ -585,34 +535,34 @@
             },
             {
               "symbol": "N_r",
-              "meaning": "롤아웃 길이, 16 스텝"
+              "meaning": "롤아웃 길이, 16스텝"
             },
             {
               "symbol": "\\gamma",
-              "meaning": "할인율, 0.85"
+              "meaning": "할인 계수, 0.85"
             },
             {
-              "symbol": "\\hat{r}_n",
-              "meaning": "속도 추종과 yaw 추종과 직립 자세에 대한 보상"
+              "symbol": "\\hat r_n",
+              "meaning": "속도 추종, yaw 추종, 직립 자세에 대해 예측된 보상"
             },
             {
-              "symbol": "\\hat{D}_n",
-              "meaning": "예측된 종료(넘어짐) 확률"
+              "symbol": "\\hat D_n",
+              "meaning": "예측된 넘어질 확률, 가중치 5"
             },
             {
-              "symbol": "\\hat{U}_n",
-              "meaning": "다섯 헤드 사이의 불일치"
+              "symbol": "\\hat U_n",
+              "meaning": "epistemic 불확실성, 가중치 2"
             },
             {
-              "symbol": "\\lambda_D,\\lambda_U",
-              "meaning": "페널티 가중치, 5와 2"
+              "symbol": "\\lambda_D, \\lambda_U",
+              "meaning": "넘어짐과 불확실성에 대한 페널티 가중치"
             }
           ],
-          "purpose": "과제 보상과 넘어질 위험과 모델 불확실성으로 후보의 순위를 매긴다."
+          "purpose": "과제 보상에서 넘어질 위험과 모델 불확실성을 뺀 값으로 후보의 순위를 매긴다."
         },
         {
           "type": "text",
-          "md": "**출력.** 가장 좋은 후보는 예측된 종료 확률의 최댓값이 0.40보다 작고 점수가 스케일하지 않은 행동보다 2.0 이상 높을 때만 사용한다. 그렇지 않으면 base 행동을 실행한다. 정책과 DTPCE와 CEWM은 50 Hz로 갱신한다. 플래너는 10 Hz로 다시 계획하며 그 사이에는 스케일을 유지한다.",
+          "md": "**Output.** 가장 좋은 후보는 최대 종료 확률이 0.40보다 낮고 점수가 스케일링하지 않은 action보다 2.0 높을 때만 사용한다. 그렇지 않으면 base action을 실행한다.",
           "sources": [
             {
               "section": "IV-D",
@@ -629,9 +579,9 @@
     {
       "number": "V",
       "originalHeading": "Experiments",
-      "heading": "컨텍스트를 이용한 계획은 도움이 되는가? 어디에서 그런가?",
+      "heading": "이미 강건한 policy 위에서도 계획이 도움이 되는가?",
       "kind": "experiment",
-      "lead": "제안 방법 전체는 시뮬레이션의 whole-leg lock 조건에서 성공률과 추종 성능이 가장 좋으며 실제 12회 시도에서 모두 회복한다. 이점은 어려운 조건에서 가장 뚜렷하고 하드웨어에서는 base policy만으로도 이미 비슷한 수준이다.",
+      "lead": "전체 방법은 보고된 모든 비교에서 최고이거나 공동 최고의 성공률을 보이며 조건이 어려울수록 격차가 커진다. 하드웨어에서 planner가 base policy보다 더하는 성공 시험은 하나뿐이며 더 분명한 이점은 속도 추종의 개선이다.",
       "blocks": [
         {
           "type": "subheading",
@@ -640,7 +590,21 @@
         },
         {
           "type": "text",
-          "md": "**학습.** Initial policy는 Isaac Lab에서 고장 없는 단단한 지형 위에서 PPO로 학습한다. 월드 모델은 Newton의 Unitree Go2에서 얻은 6,714개 원본 에피소드의 714만 개 전이로 이루어진 고정 데이터셋으로 학습한다. 데이터는 단단한 지면과 바닥 깊이가 0.08에서 0.12 m인 다섯 종류의 토양을 포함한다. 행동에는 노이즈나 스케일이나 오프셋으로 교란을 준다. 26.3%의 경우에는 고장을 예약하지 않았고 29.7%는 whole-leg lock이며 나머지는 토크 손실과 단일 관절 고장과 게인 감소이다.",
+          "md": "Initial policy는 Isaac Lab에서 고장 없는 단단한 블록, 거친 지형, 경사 지형으로 PPO 학습한다. 고정된 오프라인 데이터셋은 Newton에서 Unitree Go2가 만든 6,714개 에피소드의 7.14M transition이다. 단단한 지면과 다섯 종류의 흙을 포함하며 흙층 깊이는 0.08 m에서 0.12 m이다. action에는 노이즈, 스케일링, 오프셋으로 교란을 준다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 4
+            },
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "데이터셋의 고장 비율은 고장 없음 26.3%, whole-leg lock 29.7%, whole-leg torque loss 21.2%, single-joint lock 7.3%, single-joint torque loss 7.8%, gain reduction 7.7%이다. ==caveat:마른 모래, 달 유사 흙, whole-leg lock이 모두 학습 데이터에 들어 있다==. 따라서 보지 못한 경우를 시험하는 것은 Section V-D의 조건뿐이다.",
           "sources": [
             {
               "section": "V-A",
@@ -652,80 +616,80 @@
           "type": "conditions",
           "rows": [
             {
-              "name": "Ours",
-              "definition": "Base policy와 DTPCE와 CEWM과 트리거되는 WM-MPC."
-            },
-            {
-              "name": "Ours w/o WM-MPC",
-              "definition": "CEWM 안에서 이미 최적화된 base policy 단독."
-            },
-            {
-              "name": "Ours w/o Ctx",
-              "definition": "지형-고장 컨텍스트를 조건으로 쓰지 않는 제안 방법 전체."
-            },
-            {
-              "name": "RWM-U+WM-MPC",
-              "definition": "CEWM을 RWM-U로 바꾸고 학습 데이터와 플래너는 같게 한 것."
-            },
-            {
-              "name": "Initial policy",
-              "definition": "상상 속 최적화 이전의 사전 학습 정책. 고장을 본 적이 없고 단단한 지형만 경험했다."
-            },
-            {
-              "name": "MFRL",
-              "definition": "단단한 지면에서만 고장을 무작위화해 학습한 model-free RL."
-            },
-            {
-              "name": "FT-Net",
-              "definition": "발표된 고장 허용 정책. 여기서 어떻게 학습하거나 적응시켰는지는 보고되지 않았다."
-            },
-            {
               "name": "S+F",
-              "definition": "마른 모래이며 다리 하나의 PD 게인이 절반이고 페이로드는 없다."
+              "definition": "마른 모래, 다리 하나의 성능 저하(Kp와 Kd를 절반으로), 탑재물 없음."
             },
             {
               "name": "S+L",
-              "definition": "마른 모래이며 다리 하나가 고장 시점의 각도에서 잠기고 페이로드는 없다."
+              "definition": "마른 모래, 다리 하나 전체 잠금, 탑재물 없음."
             },
             {
               "name": "Cmpd-D",
-              "definition": "마른 모래이며 다리 하나가 잠기고 페이로드는 4 kg이다."
+              "definition": "마른 모래, 다리 하나 전체 잠금, 4 kg 탑재물."
             },
             {
               "name": "Cmpd-L",
-              "definition": "달 표토에서 착안한 토양이며 다리 하나가 잠기고 페이로드는 4 kg이다."
+              "definition": "달 레골리스를 모사한 흙, 다리 하나 전체 잠금, 4 kg 탑재물."
             },
             {
-              "name": "Deep+lock (withheld)",
-              "definition": "최대 경사 5도의 물결 모양 바닥 위 0.16 m 깊이의 연약한 모래에서 다리를 잠근다."
+              "name": "Deep+lock (OOD)",
+              "definition": "파장 3 m에 최대 경사 5°인 파형 바닥 위의 0.16 m 두께 무른 모래에서 다리 전체 잠금."
             },
             {
-              "name": "Dual fault (withheld)",
-              "definition": "평평한 마른 모래이며 다리 하나가 잠기고 인접한 다리의 종아리 게인이 30%로 줄어든다."
+              "name": "Dual fault (OOD)",
+              "definition": "평평한 마른 모래에서 다리 하나가 잠기고 인접한 다리의 calf 관절 PD gain이 공칭값의 30%로 줄어든다."
             },
             {
-              "name": "Combined (withheld)",
-              "definition": "두 변화를 함께 적용한다."
+              "name": "Combined (OOD)",
+              "definition": "Deep+lock 지형과 Dual fault를 함께 적용한다."
             },
             {
-              "name": "Trials",
-              "definition": "시뮬레이션: 조건마다 짝지은 36개의 시나리오이며 방법마다 에피소드 하나. 하드웨어: 방법마다 12회 시도이며 다리마다 세 번."
+              "name": "Real robot",
+              "definition": "푹신한 모래 위의 Unitree Go2에서 다리 전체 잠금을 방법마다 12회 시험하며 다리마다 세 번이다. 추가로 단단한 타일 삽입부를 건너는 시험이 하나 있다. 로봇에서는 fine-tuning을 하지 않는다."
             },
             {
-              "name": "Task success",
-              "definition": "회복한 뒤 에피소드 끝까지 넘어지지 않고 명령한 보행을 안정적으로 이어 가는 것."
+              "name": "Ours",
+              "definition": "Base policy, DTPCE, CEWM, WM–MPC."
+            },
+            {
+              "name": "Ours w/o WM–MPC",
+              "definition": "base policy만 사용한다."
+            },
+            {
+              "name": "Ours w/o Ctx",
+              "definition": "context 조건화가 없는 전체 방법."
+            },
+            {
+              "name": "RWM-U+WM–MPC",
+              "definition": "RWM-U가 CEWM을 대신하며 학습 데이터와 planner는 같다."
+            },
+            {
+              "name": "Initial policy",
+              "definition": "사전 학습한 policy이며 상상 학습도 planner도 없다."
+            },
+            {
+              "name": "MFRL",
+              "definition": "고장을 무작위로 주입하며 단단한 지면에서 학습한 model-free RL."
+            },
+            {
+              "name": "FT-Net",
+              "definition": "발표된 고장 허용 policy(Luo et al., 2023)."
+            },
+            {
+              "name": "Success",
+              "definition": "고장 뒤에 회복하고 넘어지지 않은 채 에피소드 끝까지 명령대로 안정적으로 걷는 것."
             },
             {
               "name": "VTE",
-              "definition": "고장 시점부터 에피소드 끝까지의 평균 평면 속도 오차. 낮을수록 좋다."
+              "definition": "고장 주입부터 에피소드 종료까지의 평균 평면 속도 오차. 낮을수록 좋다."
             },
             {
               "name": "Distance",
-              "definition": "고장 시점부터 에피소드 끝까지 명령 방향의 속도를 적분한 값."
+              "definition": "고장 주입부터 에피소드 종료까지 명령 방향 속도를 적분한 값."
             },
             {
-              "name": "Ground truth for context",
-              "definition": "시뮬레이션된 상호작용과 주입한 고장으로 계산한 Section III의 다섯 목표값."
+              "name": "Context ground truth",
+              "definition": "Section III에서처럼 시뮬레이션된 상호작용 데이터와 주입된 고장에서 계산한 목표값."
             }
           ],
           "source": {
@@ -737,11 +701,11 @@
         {
           "type": "subheading",
           "number": "V-B",
-          "text": "시뮬레이션에서의 고장 후 회복"
+          "text": "시뮬레이션에서의 회복"
         },
         {
           "type": "text",
-          "md": "Fig. 3은 여섯 방법을 모두 비교한다. 제안 방법 전체는 모든 조건에서 성공률 100%에 도달하며 VTE는 S+F에서 0.094, S+L에서 0.156, Cmpd-D에서 0.156, Cmpd-L에서 0.248 m/s이다. ==caveat:S+F에서는 플래너가 한 번도 트리거되지 않으므로== 그 조건의 이득은 base policy에서 나온 것이다.",
+          "md": "모든 방법이 조건마다 같은 36개의 시나리오를 실행한다. Fig. 3은 단순히 성능이 떨어진 다리(S+F)는 쉽다는 것을 보여 준다. 모든 방법이 성공하고 planner는 한 번도 트리거되지 않는다. 다리가 잠기면 격차가 벌어진다.",
           "sources": [
             {
               "section": "V-B",
@@ -755,18 +719,64 @@
           "key": "F3"
         },
         {
+          "type": "results",
+          "title": "네 가지 주요 조건에서의 전체 방법",
+          "columns": [
+            "조건",
+            "Success (%)",
+            "VTE (m/s)",
+            "Distance (m)"
+          ],
+          "rows": [
+            [
+              "S+F",
+              "100",
+              "0.094",
+              "5.44"
+            ],
+            [
+              "S+L",
+              "100",
+              "0.156",
+              "5.03"
+            ],
+            [
+              "Cmpd-D",
+              "100",
+              "0.156",
+              "5.00"
+            ],
+            [
+              "Cmpd-L",
+              "100",
+              "0.248",
+              "3.96"
+            ]
+          ],
+          "marks": [],
+          "source": {
+            "figure": "3",
+            "page": 5
+          }
+        },
+        {
           "type": "text",
-          "md": "격차는 Cmpd-L에서 가장 크다. ==result:제안 방법 전체는 여기서 성공률 100%를 유지하는 반면 막대로 보면 컨텍스트 없는 경우는 약 92% RWM-U는 81% FT-Net과 MFRL은 73%이다==. Initial policy는 42% 근처이다. 이 비교 방법의 값은 논문에 적혀 있지 않아 그래프에서 읽은 것이다.",
+          "md": "Cmpd-L에서 ==result:성공률은 전체 방법이 100%이고 context가 없으면 ~92%, RWM-U는 ~81%, FT-Net은 ~73%이다 (Fig. 3)==. MFRL도 ~73%에 이르고 Initial policy는 ~42%이다 (Fig. 3). context를 제거했을 때의 손실은 S+L에서 Cmpd-L로 갈수록 커진다.",
           "sources": [
             {
+              "section": "V-B",
               "figure": "3",
               "page": 5
+            },
+            {
+              "section": "V-B",
+              "page": 6
             }
           ]
         },
         {
           "type": "text",
-          "md": "논문의 Fig. 4(여기에는 싣지 않음)는 Cmpd-D에서 앞 오른쪽 다리 잠금을 열 번의 롤아웃에 걸쳐 따라간다. 제안 방법 전체는 직립한 채 계속 걷는 반면 RWM-U 변형은 넘어진다. Base policy 단독과 비교하면 몸체 높이가 더 높고 전진 속도가 명령에 더 가까우며 둘 다 편차가 더 작다. 고장은 2.0 s에 주입되며 구동력 추정은 갑자기 떨어지고 support와 traction은 서서히 변한다.",
+          "md": "논문의 Fig. 4(여기에는 싣지 않았다)는 Cmpd-D에서 오른쪽 앞다리 잠금을 열 번의 롤아웃에 걸쳐 따라간다. 전체 방법은 직립한 채 계속 걷지만 RWM-U+WM–MPC는 넘어진다. base policy와 비교하면 몸체 높이가 더 높고 전진 속도가 명령에 더 가까우며 둘 다 편차가 작다. 구동력 추정값은 고장 직후 급격히 떨어지고 지지력과 견인력은 천천히 변한다.",
           "sources": [
             {
               "section": "V-B",
@@ -778,14 +788,14 @@
         {
           "type": "subheading",
           "number": "V-C",
-          "text": "각 구성 요소가 더하는 것"
+          "text": "어느 부분이 중요한가"
         },
         {
           "type": "results",
-          "title": "Cmpd-L의 Ablation",
+          "title": "Cmpd-L에서의 ablation",
           "columns": [
-            "변형",
-            "성공률 (%)",
+            "Variant",
+            "Success (%)",
             "VTE (m/s)",
             "Distance (m)"
           ],
@@ -797,7 +807,7 @@
               "3.96±0.76"
             ],
             [
-              "w/o WM-MPC",
+              "w/o WM–MPC",
               "91.7",
               "0.395±0.132",
               "3.09±1.20"
@@ -827,7 +837,7 @@
               "3.40±1.41"
             ],
             [
-              "w/o uncertainty penalty",
+              "w/o epistemic-uncertainty penalty",
               "91.7",
               "0.372±0.129",
               "3.62±1.14"
@@ -858,7 +868,7 @@
         },
         {
           "type": "text",
-          "md": "==result:플래너는 VTE를 0.395에서 0.248 m/s로 낮추고 성공률을 91.7%에서 100.0%로 높인다==. ==caveat:Slow branch가 없으면 추종 성능(0.531)이 플래너를 아예 쓰지 않을 때보다 나쁘다==. 따라서 나쁜 컨텍스트는 플래너가 얻는 이득보다 더 큰 손해를 낳을 수 있으며 성공률은 그래도 100.0%로 유지된다. 시나리오가 36개이므로 94.4%는 실패 두 번이고 91.7%는 세 번이다.",
+          "md": "planner를 빼면 성공률과 진행 거리가 모두 나빠진다. ==result:planner가 있으면 base policy에 비해 VTE가 0.395±0.132 m/s에서 0.248±0.170 m/s로 줄어든다==. 느린 분기는 성공률을 바꾸지 않지만 이것을 빼면 추종 성능이 모든 변형 중 가장 나쁘다. ==caveat:약해진 추정기로 계획하면 아예 계획하지 않을 때보다 VTE가 높다==. 0.531과 0.491이며 계획하지 않으면 0.395 m/s이다.",
           "sources": [
             {
               "section": "V-C",
@@ -869,8 +879,13 @@
         },
         {
           "type": "text",
-          "md": "Fig. 5는 컨텍스트 자체를 시험한다. 전체 추정기는 다섯 값 모두에서 오차가 가장 낮다(a). 고장 후 16 스텝 안에 whole-leg lock과 단일 관절 잠금을 구분하지만(b) 곡선은 그래프 끝에서도 여전히 목표값보다 낮다.",
+          "md": "Fig. 5는 context 자체를 시험한다. 전체 추정기의 검증 오차가 가장 낮고 whole-leg lock과 single-joint lock은 고장 뒤 처음 몇 스텝 안에 구별된다. 학습된 추정기를 쓰면 CEWM은 참 context를 쓸 때와 거의 비슷하게 예측한다.",
           "sources": [
+            {
+              "section": "V-C",
+              "figure": "5",
+              "page": 6
+            },
             {
               "section": "V-C",
               "figure": "5",
@@ -884,31 +899,27 @@
         },
         {
           "type": "text",
-          "md": "월드 모델은 실제로 컨텍스트를 사용한다. ==result:단단한 지면에서 고장 없는 로봇에 whole-leg-lock 컨텍스트를 주면 16 스텝 오차가 일치하는 경우의 2.70배로 늘어난다==. 일부 불일치는 해롭지 않다. 단단한 지면에서 단일 관절을 잠근 경우에 고장 없는 달 토양 컨텍스트를 주면 비율이 0.996이다. 학습된 DTPCE를 쓰면 예측 오차는 실제 컨텍스트를 쓸 때와 가깝게 유지된다(d).",
+          "md": "Fig. 5(c)는 context의 어느 부분이 중요한지도 보여 준다. 멀쩡한 로봇에서는 ==caveat:잘못된 지형을 주어도 오차가 1.04배에서 1.16배만 커진다==. whole-leg lock에서는 같은 실수의 비용이 1.73배에서 1.86배이다. 따라서 지형 정보는 주로 다리를 잃은 뒤에 중요하다. 불일치 하나는 0.996이 나오기도 한다. 단단한 지면에서 single-joint lock이 일어났는데 고장 없는 달 context를 준 경우이다.",
           "sources": [
             {
               "section": "V-C",
               "figure": "5",
               "page": 7
-            },
-            {
-              "section": "V-C",
-              "page": 6
             }
           ]
         },
         {
           "type": "subheading",
           "number": "V-D",
-          "text": "학습에서 제외한 조건"
+          "text": "보지 못한 조합"
         },
         {
           "type": "results",
-          "title": "시뮬레이션에서 학습에서 제외한 지형-고장 조건",
+          "title": "학습에서 제외한 terrain–fault 조건",
           "columns": [
             "조건",
             "방법",
-            "성공률 (%)",
+            "Success (%)",
             "VTE (m/s)",
             "Distance (m)"
           ],
@@ -929,7 +940,7 @@
             ],
             [
               "Deep+lock",
-              "Ours w/o WM-MPC",
+              "Ours w/o WM–MPC",
               "97.2",
               "0.328±0.138",
               "3.82±1.09"
@@ -950,7 +961,7 @@
             ],
             [
               "Dual fault",
-              "Ours w/o WM-MPC",
+              "Ours w/o WM–MPC",
               "83.3",
               "0.518±0.083",
               "2.81±1.31"
@@ -971,7 +982,7 @@
             ],
             [
               "Combined",
-              "Ours w/o WM-MPC",
+              "Ours w/o WM–MPC",
               "77.8",
               "0.561±0.088",
               "2.51±1.22"
@@ -991,7 +1002,7 @@
         },
         {
           "type": "text",
-          "md": "제안 방법 전체는 세 조건 모두에서 세 지표 모두 가장 좋다. ==result:Combined 조건에서는 성공률이 91.7%이며 플래너가 없으면 77.8% MFRL은 58.3%이다==. ==caveat:이 조건들에서는 FT-Net과 RWM-U 변형이 보고되지 않았다==.",
+          "md": "전체 방법은 세 조건 모두에서 세 지표 모두 앞선다. planner는 가장 어려운 조건에서 가장 큰 도움이 된다. ==result:Combined에서 성공률이 91.7%이고 base policy는 77.8%이며 MFRL은 58.3%이다==. ==caveat:FT-Net과 RWM-U+WM–MPC는 여기에 보고되지 않았다==.",
           "sources": [
             {
               "section": "V-D",
@@ -1006,23 +1017,13 @@
           "text": "실제 로봇"
         },
         {
-          "type": "text",
-          "md": "Unitree Go2가 다리 하나를 통째로 잠근 채 푸석한 모래 위를 걷는다. 네트워크는 실제 로봇에서 fine-tuning 없이 이식한다.",
-          "sources": [
-            {
-              "section": "V-A",
-              "page": 5
-            }
-          ]
-        },
-        {
           "type": "results",
-          "title": "whole-leg lock에서의 실제 로봇 회복",
+          "title": "실제 Go2의 whole-leg lock, 방법마다 12회 시험",
           "columns": [
             "방법",
-            "성공",
+            "Success",
             "VTE (m/s)",
-            "Tilt RMS (degrees)"
+            "Tilt RMS (°)"
           ],
           "rows": [
             [
@@ -1038,7 +1039,7 @@
               "8.62±4.27"
             ],
             [
-              "Ours w/o WM-MPC",
+              "Ours w/o WM–MPC",
               "11/12",
               "0.484±0.032",
               "7.51±3.26"
@@ -1053,12 +1054,12 @@
           "marks": [
             {
               "row": 3,
-              "col": 1,
+              "col": 2,
               "kind": "result"
             },
             {
-              "row": 2,
-              "col": 1,
+              "row": 0,
+              "col": 2,
               "kind": "caveat"
             }
           ],
@@ -1069,7 +1070,7 @@
         },
         {
           "type": "text",
-          "md": "==result:플래너를 더하면 평균 VTE가 0.484에서 0.437 m/s로 줄어든다==. ==caveat:VTE와 tilt는 성공한 시도만 센 값이며 그 수가 방법마다 다르다==. 저자들은 tilt 차이가 시도 사이의 편차에 비해 작다고 밝힌다.",
+          "md": "성공률 향상의 대부분은 이미 11/12에 이르는 최적화된 base policy에서 나온다. planner는 시험 하나를 더하고 ==result:base policy와 비교해 VTE를 0.484±0.032 m/s에서 0.437±0.041 m/s로 낮춘다==. ==caveat:VTE와 tilt는 성공한 시험만 센 값이므로== Initial policy의 값은 세 번의 시험에 근거한다. 저자들은 마지막 두 행 사이의 tilt 차이가 시험 간 변동에 비해 작다고 말한다.",
           "sources": [
             {
               "section": "V-E",
@@ -1080,23 +1081,23 @@
         },
         {
           "type": "text",
-          "md": "Fig. 6은 방법마다 앞 오른쪽 다리 잠금 시도를 하나씩 보여 준다. Initial policy는 넘어지고 중간의 두 방법은 경로에서 벗어나며 제안 방법 전체는 회복한다.",
+          "md": "계획은 10 Hz에 충분히 빠르다. NVIDIA GeForce RTX 5070 Ti에서 50번 평가한 평균은 30.7 ms이고 최대는 43.8 ms였다. 이 GPU를 로봇이 탑재했는지는 보고되지 않았다.",
           "sources": [
             {
               "section": "V-E",
-              "figure": "6",
               "page": 7
             }
           ]
         },
         {
-          "type": "figure",
-          "key": "F6"
-        },
-        {
           "type": "text",
-          "md": "Fig. 7은 이러한 시도 내부에서 일어나는 일을 보여 준다. 잠금 후 남은 구동력이 떨어지고 앞뒤 비대칭은 음수가 되며 좌우 비대칭은 양수가 되어 앞 오른쪽 다리를 가리킨다. 잠긴 다리는 하중을 덜 받고 뒤 오른쪽 다리가 가장 큰 힘 피크를 받는다. 저자들은 이를 남은 다리들 사이에서 지지가 재편되는 것으로 해석한다.",
+          "md": "Fig. 6은 오른쪽 앞다리를 잠근 단일 시험들을 비교하고 Fig. 7은 그 뒤의 신호를 보여 준다. 잠긴 다리는 하중을 덜 부담하고 오른쪽 뒷다리에서 가장 큰 힘 피크가 나타난다. 추정된 비대칭은 앞쪽과 오른쪽을 가리키며 이는 올바른 방향이다.",
           "sources": [
+            {
+              "section": "V-E",
+              "figure": "6",
+              "page": 7
+            },
             {
               "section": "V-E",
               "figure": "7",
@@ -1106,11 +1107,15 @@
         },
         {
           "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "figure",
           "key": "F7"
         },
         {
           "type": "text",
-          "md": "Fig. 8은 뒤 오른쪽 다리를 잠근 채 모래에서 단단한 타일로 건넜다가 돌아오는 과정을 보여 준다. 추정된 support는 타일 위에서 오르고 모래 위에서 내린다. Traction은 로봇이 가장자리를 오르는 동안 떨어지고 자유롭게 움직일 때 오르며 모래 위에서 다시 떨어진다.",
+          "md": "Fig. 8에서 로봇은 오른쪽 뒷다리를 잠근 채 모래에서 단단한 타일로 건넜다가 돌아온다. 추정된 지지력은 타일에서 올라간다. 추정된 견인력은 로봇이 가장자리를 오르며 잠깐 막힐 때 먼저 떨어지고 자유롭게 움직이면 올라간다.",
           "sources": [
             {
               "section": "V-E",
@@ -1122,29 +1127,19 @@
         {
           "type": "figure",
           "key": "F8"
-        },
-        {
-          "type": "text",
-          "md": "**실행 시간.** NVIDIA GeForce RTX 5070 Ti에서 워밍업을 마친 50회 평가 동안 계획은 평균 30.7 ms가 걸리고 최대 43.8 ms가 걸려 100 ms의 재계획 주기보다 짧다. 하드웨어 시도에서 계산을 온보드로 했는지는 보고되지 않았다.",
-          "sources": [
-            {
-              "section": "V-E",
-              "page": 7
-            }
-          ]
         }
       ]
     },
     {
       "number": "VI",
       "originalHeading": "Conclusion",
-      "heading": "추정된 컨텍스트를 이용한 계획은 고장 후에도 보행을 유지시킨다",
+      "heading": "context를 아는 world model은 정해진 동작 없이도 회복을 이끌 수 있다",
       "kind": "conclusion",
-      "lead": "저자들은 RL 정책과 트리거되는 월드 모델 플래너를 함께 쓰면 정해진 회복 궤적 없이도 입상 지형에서 보행을 회복한다고 결론짓는다. 향후 연구는 언급하지 않는다.",
+      "lead": "상상 속에서 최적화한 RL policy와 필요할 때 하는 계획이 입상 지형에서의 다리 고장으로부터 회복시킨다. 논문은 향후 연구를 언급하지 않으며 여기서 한계도 논의하지 않는다.",
       "blocks": [
         {
           "type": "text",
-          "md": "추정된 컨텍스트 덕분에 플래너는 눈앞의 상황에 맞춰 행동을 평가할 수 있다. 저자들은 주장의 범위를 제한한다. 학습에서 제외한 조합에서의 회복은 시뮬레이션에서 보였고 하드웨어에서 VTE가 낮아진 것은 성공한 시도를 기준으로 한 것이다.",
+          "md": "저자들은 세 가지를 다시 강조한다. 회복 궤적을 미리 정하지 않는다. 온라인 context가 action 평가를 상황에 맞게 만든다. 학습에서 제외한 terrain–fault 조합을 시뮬레이션에서 처리했다. 하드웨어에 대해서는 성공한 시험에서 평균 VTE가 더 낮다는 것만 주장한다.",
           "sources": [
             {
               "section": "VI",
@@ -1156,41 +1151,40 @@
     }
   ],
   "takeaways": [
-    "학습된 정책의 출력을 스케일하면 탐색 규모가 작게 유지된다. 변수 다섯 개와 후보 1,024개는 데스크톱급 GPU에서 100 ms 재계획 주기 안에 들어간다.",
-    "고장을 기술할 때는 심각도와 위치를 분리한다. 심각도에 가장 나쁜 다리를 쓰면 국소 고장이 평균에 묻히지 않는다.",
-    "고장은 빠르게 나타나고 지형 증거는 천천히 쌓이므로 추정기에 두 시간 척도를 두는 것이 자연스럽다.",
-    "컨텍스트의 품질은 플래너만큼 중요하다. 더 약한 추정기를 쓰면 추종 성능이 계획을 쓰지 않을 때보다 나빴다.",
-    "계획된 행동은 수정하지 않은 정책보다 분명히 낫고 예측된 넘어짐 위험이 낮을 때만 수락한다. 이것이 단순한 폴백이 된다."
+    "하나의 world model이 두 번 쓰일 수 있다. 오프라인에서는 policy를 개선하고 온라인에서는 policy action의 스케일링 버전 중 하나를 고른다.",
+    "다섯 개의 변수로 기존 policy를 스케일링하면 탐색 공간이 작아져 전수 평가가 가능하다. 1024개의 후보를 평균 30.7 ms에 평가한다.",
+    "상상 속에서 최적화한 base policy가 하드웨어 성과의 대부분을 낸다(11/12). planner는 주로 추종 성능과 시뮬레이션의 가장 어려운 경우를 개선한다.",
+    "추정기의 품질이 결정적이다. 느린 분기나 bilateral 특징을 제거하면 VTE가 planner가 없을 때보다 나쁘다.",
+    "예측에서는 고장을 아는 것이 지형을 아는 것보다 중요하다. 다리 하나가 완전히 잠기면 둘 다 중요해진다."
   ],
   "limitations": [
     {
-      "text": "하드웨어의 VTE와 tilt는 성공한 시도만으로 계산하며 성공한 시도의 수가 방법마다 다르다. Tilt 차이는 시도 사이의 변동에 비해 작다.",
+      "text": "하드웨어의 VTE와 tilt는 성공한 시험에서만 계산되며 그 수가 방법마다 다르다.",
       "by": "author"
     },
     {
-      "text": "플래너는 휴리스틱 임계값으로 트리거된다. 임계값 민감도와 오경보와 트리거 누락에 대한 연구는 보고되지 않았다.",
+      "text": "planner는 휴리스틱 임계값으로 시작한다. 임계값에 대한 민감도와 오트리거 비율은 보고되지 않았다.",
       "by": "reading"
     },
     {
-      "text": "하드웨어 표본이 작아 방법마다 12회 시도이다. 플래너로 늘어난 성공은 한 번(12/12 대 11/12)이며 유의성 검정은 보고되지 않았다.",
+      "text": "표본이 작다. 시뮬레이션 조건마다 36개 에피소드이고 하드웨어 시험은 12회이다. ablation 격차의 상당수는 두세 에피소드 차이이며 유의성 검정은 보고되지 않았다.",
       "by": "reading"
     },
     {
-      "text": "주요 베이스라인이 불리한 위치에 있다. Initial policy는 고장을 본 적이 없고 그것과 MFRL 모두 단단한 지면에서만 학습했으므로 격차의 일부는 학습 데이터를 반영한다. 변형 지형에서 고장을 넣어 학습한 model-free 정책은 빠져 있다.",
+      "text": "MFRL은 단단한 지면에서만 학습했지만 제안 방법은 변형 가능한 흙 데이터에서 학습한다. 제안 방법이 앞서는 부분의 일부는 구조가 아니라 데이터에서 나왔을 수 있다.",
       "by": "reading"
     },
     {
-      "text": "FT-Net과 RWM-U 변형은 학습에서 제외한 조건과 하드웨어 시험에 없으며 그곳에서 가장 유익한 비교 대상이 되었을 것이다.",
+      "text": "FT-Net과 RWM-U+WM–MPC는 학습에서 제외한 조건과 하드웨어 시험에 없으므로 가장 가까운 경쟁 방법은 주요 시뮬레이션에서만 비교된다.",
       "by": "reading"
     },
     {
-      "text": "실제 시험은 푸석한 모래 위의 whole-leg lock과 단단한 삽입물 하나만 다룬다. 토크 손실과 부분 고장과 두 다리 고장은 하드웨어에서 시험하지 않았으며 탐색 패턴은 영향받는 다리가 하나라고 가정한다.",
+      "text": "하드웨어 고장은 항상 whole-leg lock이다. Fig. 7에서 추정된 잔여 구동력은 ~0.4에서 안정되는데 (Fig. 7) 정의에 따르면 완전히 잠긴 다리는 0.1이므로 로봇에서는 심각도가 과소추정되는 것으로 보인다.",
       "by": "reading"
     }
   ],
   "paperIssues": [
-    "Fig. 3의 캡션은 다리 하나의 PD 게인이 절반인 S+F에서 WM-MPC가 트리거되지 않는다고 말한다. Section III의 정의에 따르면 정확한 목표값은 구동력 손실 0.45와 비대칭 0.25이며 둘 다 Table II의 임계값(0.20과 0.12)보다 크므로 Eq. (10)이 작동해야 한다. 논문은 이를 설명하지 않으며 DTPCE가 이 고장을 과소 추정할 수 있다.",
-    "Section V-D는 먼저 제외한 조건에서 이 방법의 성공률이 비교 방법과 같거나 더 높다고 말하지만 Table IV는 세 조건 모두에서 엄밀히 더 높음을 보여 준다.",
-    "Policy pretraining의 세부 사항과 추가 데이터셋 세부 사항과 시나리오 격자는 보충 영상에만 있으므로 논문만으로는 실험을 재현하기에 충분하지 않다."
+    "초록은 ablation이 지형과 구동기 상태를 함께 추정하는 가치를 보여 준다고 말하지만 지형 부분만 또는 고장 부분만 제거하는 회복 실험은 없다. Ours w/o Ctx는 둘 다 제거하며 Fig. 5(c)는 예측 오차에 대해서만 둘을 구분한다.",
+    "사전 학습의 세부 사항, 시나리오 격자, 데이터셋의 세부 사항은 보충 영상에만 있으므로 본문만으로는 설정을 재현할 수 없다."
   ]
 }

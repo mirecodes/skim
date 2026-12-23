@@ -1,0 +1,1074 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "AHA는 시뮬레이션 실패 사례 49k개로 파인튜닝한 vision-language model로, ==new:조작 하위 작업의 실패 여부를 판단하고 그 이유를 자유 형식 텍스트로 설명한다==. ==result:네 가지 지표와 세 데이터셋의 평균 기준으로 차순위 모델인 GPT-4o(in-context 예시 5개)보다 10.3% 높다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Vision-language model과 언어 모델은 이제 로봇의 보상, 계획, 궤적을 작성하지만 실행 실패를 알아차리고 그 이유를 설명하는 데는 서툴다. 기존 검출기는 대부분 성공 또는 실패만 반환하므로 planner나 보상 설계자가 활용할 정보가 적다.",
+    "proposal": "저자들은 성공한 시뮬레이션 시연을 교란해 레이블이 붙은 실패 사례를 만든 뒤 LLaVA 계열 13B 모델을 이 데이터로 instruction-tuning한다. ==new:이 모델은 하위 작업에 대해 예 또는 아니오로 답하고 실패에 대한 언어 설명을 덧붙인다==.",
+    "validation": "AHA를 처음 보는 RLBench 작업, ManiSkill 데이터셋, 실제 UR5 실패 사례에서 여섯 개 베이스라인과 비교하고 세 가지 로봇 시스템에 적용한다. ==result:하위 작업 성공률은 GPT-4 계열 모델을 쓸 때보다 평균 21.4% 높다==. ==caveat:후속 적용 실험은 모두 시뮬레이션에서 수행된다==."
+  },
+  "contributions": [
+    "FailGen은 ==new:성공한 시뮬레이션 시연을 레이블이 붙은 실패 사례로 자동 변환하는== 환경 wrapper이다.",
+    "AHA dataset은 79개 RLBench 작업에서 얻은 실패 이미지-텍스트 쌍 49k개로 구성되며 저자들은 이를 최초의 대규모 로봇 실패 데이터셋이라고 부른다.",
+    "AHA는 성공 여부만 분류하는 대신 ==new:조작 실패를 자유 형식 언어로 설명하는== 오픈소스 VLM이다.",
+    "AHA를 보상 생성, task and motion planning, 하위 작업 검증의 실패 피드백 모듈로 통합했다."
+  ],
+  "terms": [
+    {
+      "term": "VLM",
+      "definition": "Vision-language model. 이미지와 텍스트를 입력받아 텍스트를 출력한다."
+    },
+    {
+      "term": "Keyframe",
+      "definition": "시연에서 핵심이 되는 그리퍼 자세 또는 동작. 연속한 두 keyframe이 하나의 하위 작업을 정의한다."
+    },
+    {
+      "term": "FailGen",
+      "definition": "저자들이 만든 시뮬레이터 wrapper. keyframe을 교란, 교체, 재배열해 성공한 시연이 알려진 방식으로 실패하게 만든다."
+    },
+    {
+      "term": "Instruction-tuning",
+      "definition": "사전학습 모델을 질문-답변 쌍으로 파인튜닝해 특정 유형의 요청을 따르게 하는 방법."
+    },
+    {
+      "term": "Co-finetuning",
+      "definition": "일반 VQA와 객체 검출 데이터를 로봇 데이터와 섞어 모델이 기존 지식을 유지하게 하는 방법."
+    },
+    {
+      "term": "GPT-4o-ICL",
+      "definition": "각 평가 데이터셋에서 가져온 입출력 예시 5개를 프롬프트로 준 GPT-4o(in-context learning)."
+    },
+    {
+      "term": "ROUGE-L",
+      "definition": "예측과 정답 사이의 최장 공통 부분 수열을 기반으로 한 텍스트 유사도."
+    },
+    {
+      "term": "LLM Fuzzy Match",
+      "definition": "다른 언어 모델인 claude-3-sonnet이 예측 설명이 정답과 의미상 얼마나 가까운지 판정하는 점수."
+    },
+    {
+      "term": "Eureka",
+      "definition": "언어 모델이 강화학습용 보상 함수를 작성하고 학습 피드백으로 이를 수정하는 방법."
+    },
+    {
+      "term": "PRoC3S",
+      "definition": "Task and motion planning(TAMP) 시스템. 언어 모델이 계획을 생성하는 프로그램을 작성하고 시뮬레이터가 샘플링된 계획을 실행 전에 검사한다."
+    },
+    {
+      "term": "Manipulate-Anything",
+      "definition": "VLM으로 로봇 시연을 생성하고 다음 단계로 넘어가기 전에 각 하위 작업을 검증하는 zero-shot 프레임워크."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.487
+      },
+      "what": "AHA로부터 실패 설명을 받는 세 가지 로봇 시스템.",
+      "howToRead": "둥근 상자 하나가 시스템 하나다. 초록색 화살표를 시계 방향으로 따라간다. 작업, 실패한 시도, 초록색 말풍선의 AHA 설명, 수정된 시도 순서다.",
+      "finding": "같은 종류의 설명이 시스템마다 다른 대상을 바로잡는다. 검출된 객체, 보상 함수, 작업 계획이 그 대상이다.",
+      "originalCaption": "Figure 1: AHA is a Vision-Language Model designed to detect and reason about failures in robotic manipulation. As an instruction-tuned VLM, it can enhance task performance in robotic applications that utilize VLMs for reward generation, task planning, or sub-task verification. By incorporating AHA into the reasoning pipeline, these applications can achieve accelerated and improved performance.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.416
+      },
+      "what": "데이터 생성 파이프라인(위)과 instruction-tuning 파이프라인(아래).",
+      "howToRead": "위쪽 행은 왼쪽에서 오른쪽으로 읽는다. 성공한 작업, 실패 설정 탐색, 렌더링된 실패 사례, 자동 생성된 질문-답변 레이블 순서다. 아래쪽 행에서 불꽃은 파인튜닝되는 부분, 눈송이는 고정된 부분을 나타낸다.",
+      "finding": "레이블이 주입한 실패에서 곧바로 나오므로 수동 주석이 필요 없다. projection layer와 언어 모델만 학습한다.",
+      "originalCaption": "Figure 2: Overview of AHA Pipeline. (Top) The data generation for AHA is accomplished by taking a normal task trajectory in simulation and procedurally perturbing all keyframes using our taxonomy of failure modes. Through FailGen, we systematically alter keyframes to synthesize failure demonstrations conditioned on the original tasks. Simultaneously, we generate corresponding query and answer prompts for each task and failure mode, which are used for instruction-tuning. (Bottom) The instruction-tuning pipeline follows the same fine-tuning procedure as LLaVA-v1.5 Liu et al. (2023a), where we fine-tune only the LLM base model—in this case, LLaMA-2-13B and the projection linear layers, while freezing the rest of the mode",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.495,
+        "y0": 0.387,
+        "x1": 0.83,
+        "y1": 0.556
+      },
+      "what": "AHA 학습 데이터 양에 따른 네 가지 평가 지표.",
+      "howToRead": "가로축은 학습 쌍의 수(천 단위)다. 선 하나가 지표 하나이며 cosine similarity(파랑), fuzzy match(주황), binary success(초록), ROUGE-L(빨강)이다.",
+      "finding": "Cosine similarity와 ROUGE-L은 상승하다가 평평해진다. ==caveat:Fuzzy match는 한 번 하락한 뒤 처음과 비슷한 값에서 끝난다==.",
+      "originalCaption": "Figure 3: Scaling law with the AHA dataset. Scaling of effect of model performance with varying domain specific fine-tuning data.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "setup",
+      "page": 10,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.302
+      },
+      "what": "후속 적용 실험에 사용한 12개의 시뮬레이션 작업.",
+      "howToRead": "위쪽 행은 보상 생성 작업 5개, 왼쪽 아래는 planning 작업 3개, 오른쪽 아래는 하위 작업 검증 작업 4개다. 각 그림 아래에 지시문이 적혀 있다.",
+      "finding": "대부분의 작업은 짧은 탁상 위 집기, 놓기, 쌓기, 밀기 작업이다. 서랍 열기만 모바일 로봇을 쓴다.",
+      "originalCaption": "Figure 4: Downstream Robotic Application. We demonstrated that AHA can be integrated into existing LLM/VLM-assisted robotic applications to provide failure reasoning and feedback, helping to accelerate and improve task success rates in these systems.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.331
+      },
+      "what": "GPT-4o 또는 AHA-13B를 실패 피드백 모델로 썼을 때의 작업 성공률.",
+      "howToRead": "막대 한 쌍이 작업 하나이며 파랑은 GPT-4o, 주황은 AHA-13B다. 왼쪽부터 planning(TAMP), Manipulate-Anything, Eureka 구역이다. 파란 막대가 없으면 성공률이 0이다.",
+      "finding": "==result:AHA-13B는 12개 작업 모두에서 GPT-4o보다 높다==. 차이는 planning에서 크고 Manipulate-Anything에서 작다.",
+      "originalCaption": "Figure 5: Downstream Robotic Application Performance. AHA-13B outperforms GPT-4o in reasoning about failures within these robotic applications, leading to improved performance of the downstream tasks.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "로봇은 자신의 실패를 알아차리고 이유를 말할 수 있는가?",
+      "kind": "intro",
+      "lead": "Foundation model은 로봇의 계획과 행동을 맡을 수 있지만 자신의 실수를 거의 인식하지 못한다. 이 논문은 오픈 VLM을 합성 실패 데이터로 학습시켜 사람의 개입 없이 실패를 검출하고 설명하게 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "대형 모델은 이미 보상, 작업 계획, zero-shot 궤적을 생성한다. 작업 도중 물체를 떨어뜨리는 것처럼 문제가 생기면 사람은 즉시 알아차리지만 이 모델들은 종종 그렇지 못하다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 ==new:실패 검출을 단순한 성공 확인이 아니라 자유 형식 추론으로 다룬다==. Fig. 1에서 보듯 설명은 보상, 계획, 하위 작업을 수정하는 데 쓸 수 있는 시스템으로 전달된다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "기존 실패 검출기는 무엇을 놓쳤는가?",
+      "kind": "related",
+      "lead": "기존 시스템은 대부분 범용 모델을 이진 성공 검출기로 쓴다. 반면 AHA는 시뮬레이션 데이터로 VLM을 하나의 로봇 기술에 맞게 튜닝하는 연구 흐름에 속한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 논문은 세 분야에 걸쳐 있다.\n\n- **Failure detection.** 최근 방법은 기존 VLM이나 LLM을 성공 검출기로 쓰고 일부는 이를 위해 VLM을 튜닝한다. 대부분 이유 없이 이진 답만 준다.\n- **Foundation models for manipulation.** 한 갈래는 범용 모델용 프롬프트를 설계한다. 다른 갈래는 공간 affordance용 RoboPoint나 촉각 추론용 Octopi 같은 특화 VLM을 튜닝한다. AHA는 후자를 따른다.\n- **Data generation.** MimicGen은 성공 시연을 자동화하고 RoboPoint는 시뮬레이션으로 VLM을 튜닝한다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            },
+            {
+              "section": "2",
+              "page": 3
+            },
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "RoboPoint와 비교하면 차이는 ==new:FailGen이 박스나 점이 아니라 로봇 동작을 합성한다는 점==이다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "The AHA Dataset",
+      "heading": "keyframe에 주입하는 일곱 가지 실패 유형",
+      "kind": "method",
+      "lead": "저자들은 흔한 조작 실패 일곱 가지를 정의하고 keyframe을 편집해 RLBench 시연에 주입한다. 그 결과 구성상 레이블이 알려진 실패-질문 쌍 49k개를 얻는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "실패 분류 체계"
+        },
+        {
+          "type": "text",
+          "md": "이 유형들은 DROID와 Open-X Embodiment 검토, behavior cloning 정책의 rollout, REFLECT 같은 선행 연구에서 나왔다. 검토 대상에는 원격 조작 실패와 자율 실패가 모두 들어 있다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "No_Grasp",
+              "definition": "그리퍼가 잡기 자세에 도달하지만 닫히지 않는다. 그리퍼 열기/닫기 명령을 생략해 만든다."
+            },
+            {
+              "name": "Slip",
+              "definition": "물체를 잡은 뒤 옮기는 도중 미끄러져 빠진다. 그리퍼가 작동한 직후 정해진 시점에 놓게 해 만든다."
+            },
+            {
+              "name": "Translation",
+              "definition": "그리퍼 자세가 X, Y, Z 방향으로 어긋난다. keyframe 위치를 교란해 만든다."
+            },
+            {
+              "name": "Rotation",
+              "definition": "위치는 맞지만 roll, pitch, yaw가 어긋난다. keyframe 방향을 교란해 만든다."
+            },
+            {
+              "name": "No_Rotation",
+              "definition": "위치는 맞지만 필요한 회전이 일어나지 않는다. keyframe의 회전축을 제한해 만든다."
+            },
+            {
+              "name": "Wrong_Action",
+              "definition": "서랍을 열기 전에 큐브를 서랍으로 옮기는 것처럼 동작이 잘못된 순서로 실행된다. keyframe을 재배열해 만든다."
+            },
+            {
+              "name": "Wrong_Object",
+              "definition": "로봇이 지시문에 나오지 않은 물체에 작용한다. keyframe을 같은 상대 자세의 다른 물체에 재할당해 만든다."
+            }
+          ],
+          "source": {
+            "section": "3.1-3.2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "FailGen이 데이터를 만드는 방식"
+        },
+        {
+          "type": "text",
+          "md": "1. **입력:** keyframe이 있는 성공한 RLBench 작업.\n2. **탐색:** 모든 keyframe에서 모든 실패 유형을 시도한다. 시뮬레이터의 성공 검사기로 작업이 실패하는 설정을 찾는다.\n3. **설정:** 실패 유형, 파라미터, keyframe을 YAML 파일에 기록한다.\n4. **출력:** 교란된 실행과 함께 하위 작업과 실패 유형을 서술하는 언어 템플릿으로 만든 질문과 답변을 얻는다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "실패를 의도적으로 주입하므로 각 설명 레이블은 시뮬레이션 실행과 함께 공짜로 얻는다. 같은 wrapper를 ManiSkill에도 적용해 평가 세트를 만들었다. ==caveat:답변이 템플릿을 따르므로 설명의 다양성은 설계상 제한된다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Method",
+      "heading": "keyframe 이미지 격자를 입력하면 판정과 이유가 출력된다",
+      "kind": "method",
+      "lead": "지금까지의 모든 keyframe을 모든 카메라에서 하나의 이미지로 타일링하고 현재 하위 작업에 대한 질문과 함께 LLaVA 계열 모델에 입력한다. 실패, VQA, 검출 데이터를 섞어 projector와 언어 모델만 파인튜닝한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "입력과 출력"
+        },
+        {
+          "type": "text",
+          "md": "작업은 하위 작업의 연속이며 각 하위 작업은 연속한 두 keyframe으로 구분된다. 질의는 현재 하위 작업을 지목하고 성공했는지, 실패했다면 왜 실패했는지를 묻는 템플릿 문장이다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이미지 입력은 하나의 격자이며 행은 카메라 시점, 열은 시간순 keyframe이다. 아직 일어나지 않은 keyframe은 흰색 패치로 채운다. 가능한 모든 시점을 쓰면 가림의 영향이 줄어든다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{I}=\\begin{pmatrix} I_{V_0S_0} & I_{V_0S_1} & \\cdots & I_{V_0S_t}\\\\ I_{V_1S_0} & I_{V_1S_1} & \\cdots & I_{V_1S_t}\\\\ \\vdots & \\vdots & \\ddots & \\vdots\\\\ I_{V_nS_0} & I_{V_nS_1} & \\cdots & I_{V_nS_t}\\end{pmatrix}",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{I}",
+              "meaning": "모델에 입력하는 타일링된 이미지"
+            },
+            {
+              "symbol": "I_{V_iS_j}",
+              "meaning": "하위 작업 S_j에서 시점 V_i로 얻은 이미지"
+            },
+            {
+              "symbol": "V_0,\\dots,V_n",
+              "meaning": "카메라 시점"
+            },
+            {
+              "symbol": "S_0,\\dots,S_t",
+              "meaning": "시간순 하위 작업이며 현재 하위 작업 t까지"
+            }
+          ],
+          "purpose": "이력과 모든 시점을 하나의 이미지에 담아 단일 이미지 VLM이 시간에 걸쳐 추론하게 한다. 모든 학습 및 평가 세트가 이 형식을 쓴다."
+        },
+        {
+          "type": "text",
+          "md": "출력은 하위 작업에 대한 \"Yes\" 또는 \"No\"이다. \"No\" 뒤에는 물체가 그리퍼에서 미끄러져 빠졌다는 식의 짧은 자유 형식 설명을 덧붙인다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            },
+            {
+              "table": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "학습 데이터 구성"
+        },
+        {
+          "type": "results",
+          "title": "Co-finetuning에 쓴 데이터",
+          "columns": [
+            "출처",
+            "수량",
+            "내용"
+          ],
+          "rows": [
+            [
+              "AHA dataset (train)",
+              "49K",
+              "79개 RLBench 작업의 실패 이미지-텍스트 쌍"
+            ],
+            [
+              "VQA",
+              "665K",
+              "일반 시각 질의응답 대화"
+            ],
+            [
+              "LVIS",
+              "100K",
+              "bounding box 중심과 크기가 있는 객체 인스턴스"
+            ]
+          ],
+          "source": {
+            "section": "4.2",
+            "table": "1",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "일반 데이터는 사전학습된 지식을 유지하기 위해 넣는다. 실패 데이터는 전체 혼합에서 작은 부분이다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "모델과 파인튜닝"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2가 모델을 보여 준다. 이미지 인코더가 이미지 토큰을 만들고 2층 projector가 이를 언어 토큰 공간으로 매핑하며 언어 모델이 둘을 읽고 답을 쓴다. 주 모델인 AHA-13B는 LLaMA-2-13B를 쓴다. 이미지 인코더와 tokenizer는 고정한다. learning rate, epoch 수, 연산 자원은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "4.3",
+              "figure": "2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experimental Results",
+      "heading": "합성 실패로 한 학습이 전이되며 로봇에 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "AHA-13B는 세 테스트 세트 모두에서 평균이 가장 좋지만 실제 로봇 실패에서는 격차가 가장 작다. 피드백에 쓰면 시뮬레이션 시스템 세 곳에서 성공률이 5%에서 36.7%까지 오른다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "설정"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "AHA-13B / AHA-7B",
+              "definition": "제안 모델의 두 가지 크기. AHA-13B가 주 모델이다."
+            },
+            {
+              "name": "오픈소스 베이스라인",
+              "definition": "실패 튜닝을 하지 않은 LLaVA-v1.5-13B, LLaVA-NeXT-34B, Qwen-VL."
+            },
+            {
+              "name": "상용 베이스라인",
+              "definition": "GPT-4o와 Gemini-1.5 Flash, 그리고 각 평가 데이터셋의 예시 쌍 5개를 쓴 GPT-4o-ICL."
+            },
+            {
+              "name": "AHA dataset (Test)",
+              "definition": "학습 세트에 없는 10개 RLBench 작업의 이미지-질문 쌍 11k개. 같은 시뮬레이터의 새 작업을 시험한다."
+            },
+            {
+              "name": "ManiSkill-Fail",
+              "definition": "FailGen으로 만든 네 가지 ManiSkill 작업의 이미지-질문 쌍 130개. 다른 시뮬레이터와 다른 시점을 시험한다."
+            },
+            {
+              "name": "RoboFail",
+              "definition": "Liu et al. (2023d)에서 가져와 변형한 UR5 작업 일곱 가지의 실제 실패 사례. 실제 이미지와 다른 로봇을 시험한다. 쌍의 수는 보고되지 않았다."
+            },
+            {
+              "name": "지표",
+              "definition": "ROUGE-L, cosine similarity, LLM Fuzzy Match는 설명을 평가한다. Binary Success는 예/아니오 답을 평가한다. 네 지표 모두 높을수록 좋다."
+            },
+            {
+              "name": "정답",
+              "definition": "각 쌍의 기준 예/아니오 답과 설명. FailGen 세트에서는 주입한 실패 유형에서 나온다."
+            }
+          ],
+          "source": {
+            "section": "5.1",
+            "page": 9
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "실패 검출과 추론"
+        },
+        {
+          "type": "results",
+          "title": "세 데이터셋에서의 검출과 추론",
+          "columns": [
+            "Model",
+            "Dataset",
+            "ROUGE-L",
+            "Cosine similarity",
+            "Binary success",
+            "LLM Fuzzy Match"
+          ],
+          "rows": [
+            [
+              "AHA-13B",
+              "AHA (Test)",
+              "0.446",
+              "0.583",
+              "0.702",
+              "0.768"
+            ],
+            [
+              "AHA-13B",
+              "ManiSkill-Fail",
+              "0.600",
+              "0.681",
+              "1.000",
+              "0.633"
+            ],
+            [
+              "AHA-13B",
+              "RoboFail",
+              "0.280",
+              "0.471",
+              "0.643",
+              "0.465"
+            ],
+            [
+              "AHA-7B",
+              "AHA (Test)",
+              "0.434",
+              "0.574",
+              "0.691",
+              "0.695"
+            ],
+            [
+              "AHA-7B",
+              "ManiSkill-Fail",
+              "0.609",
+              "0.680",
+              "1.000",
+              "0.532"
+            ],
+            [
+              "AHA-7B",
+              "RoboFail",
+              "0.204",
+              "0.394",
+              "0.625",
+              "0.439"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "AHA (Test)",
+              "0.226",
+              "0.380",
+              "0.611",
+              "0.776"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "ManiSkill-Fail",
+              "0.341",
+              "0.429",
+              "0.971",
+              "0.630"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "RoboFail",
+              "0.236",
+              "0.429",
+              "0.571",
+              "0.418"
+            ],
+            [
+              "GPT-4o",
+              "AHA (Test)",
+              "0.251",
+              "0.308",
+              "0.500",
+              "0.784"
+            ],
+            [
+              "GPT-4o",
+              "ManiSkill-Fail",
+              "0.142",
+              "0.335",
+              "0.688",
+              "0.453"
+            ],
+            [
+              "GPT-4o",
+              "RoboFail",
+              "0.114",
+              "0.318",
+              "0.554",
+              "0.438"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "AHA (Test)",
+              "0.120",
+              "0.231",
+              "0.371",
+              "0.566"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "ManiSkill-Fail",
+              "0.003",
+              "0.121",
+              "0.014",
+              "0.032"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "RoboFail",
+              "0.000",
+              "0.042",
+              "0.000",
+              "0.393"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "AHA (Test)",
+              "0.061",
+              "0.208",
+              "0.080",
+              "0.648"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "ManiSkill-Fail",
+              "0.000",
+              "0.208",
+              "0.022",
+              "0.270"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "RoboFail",
+              "0.000",
+              "0.203",
+              "0.000",
+              "0.404"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "AHA (Test)",
+              "0.013",
+              "0.231",
+              "0.017",
+              "0.626"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "ManiSkill-Fail",
+              "0.001",
+              "0.195",
+              "0.007",
+              "0.277"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "RoboFail",
+              "0.018",
+              "0.188",
+              "0.017",
+              "0.351"
+            ],
+            [
+              "Qwen-VL",
+              "AHA (Test)",
+              "0.000",
+              "0.161",
+              "0.000",
+              "0.426"
+            ],
+            [
+              "Qwen-VL",
+              "ManiSkill-Fail",
+              "0.037",
+              "0.301",
+              "0.116",
+              "0.034"
+            ],
+            [
+              "Qwen-VL",
+              "RoboFail",
+              "0.000",
+              "0.159",
+              "0.000",
+              "0.050"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "3",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "차순위 모델 대비 보고된 평균 격차는 AHA (Test)에서 0.126, ManiSkill-Fail에서 0.134, RoboFail에서 0.049이다. ==result:실제 UR5 실패에서 AHA-13B의 binary success는 0.643이며 GPT-4o-ICL은 0.571이다==. ==caveat:실제 데이터에서의 격차는 시뮬레이션의 절반에도 못 미친다==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 9
+            },
+            {
+              "table": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "여섯 베이스라인 전체의 평균과 비교하면 격차는 35.3%이다. AHA-13B가 모든 곳에서 이기는 것은 아니다. AHA (Test)에서는 GPT-4o의 fuzzy match가 0.784로 0.768보다 높다. ==caveat:대표 수치인 퍼센트는 서로 다른 네 지표를 평균한 값이므로 정확도 향상이 아니다==.",
+          "sources": [
+            {
+              "section": "Abstract",
+              "page": 1
+            },
+            {
+              "table": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "기반 언어 모델의 선택"
+        },
+        {
+          "type": "results",
+          "title": "두 가지 기반 언어 모델을 쓴 AHA-13B",
+          "columns": [
+            "Dataset",
+            "Base model",
+            "ROUGE-L",
+            "Cosine similarity",
+            "Binary success",
+            "LLM Fuzzy Match"
+          ],
+          "rows": [
+            [
+              "AHA (Test)",
+              "LLaMA-2",
+              "0.446",
+              "0.583",
+              "0.702",
+              "0.768"
+            ],
+            [
+              "AHA (Test)",
+              "Vicuna-1.5",
+              "0.458",
+              "0.591",
+              "0.709",
+              "0.695"
+            ],
+            [
+              "ManiSkill-Fail",
+              "LLaMA-2",
+              "0.600",
+              "0.681",
+              "1.000",
+              "0.633"
+            ],
+            [
+              "ManiSkill-Fail",
+              "Vicuna-1.5",
+              "0.574",
+              "0.657",
+              "1.000",
+              "0.851"
+            ],
+            [
+              "RoboFail",
+              "LLaMA-2",
+              "0.280",
+              "0.471",
+              "0.643",
+              "0.465"
+            ],
+            [
+              "RoboFail",
+              "Vicuna-1.5",
+              "0.290",
+              "0.468",
+              "0.661",
+              "0.605"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "평균 차이가 2.5% 미만이므로 저자들은 기반 모델보다 데이터가 더 중요하다고 결론짓는다. ==caveat:Fuzzy match만 따로 보면 변화가 훨씬 커서 ManiSkill-Fail에서 0.633에서 0.851로 움직인다==.",
+          "sources": [
+            {
+              "table": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "튜닝 후의 일반 지식"
+        },
+        {
+          "type": "results",
+          "title": "표준 VQA 벤치마크",
+          "columns": [
+            "Model",
+            "MMBench",
+            "ScienceQA",
+            "TextVQA",
+            "POPE",
+            "VizWiz"
+          ],
+          "rows": [
+            [
+              "LLaVA-13B (LLaMA-2)",
+              "67.70",
+              "73.21",
+              "67.40",
+              "88.00",
+              "53.01"
+            ],
+            [
+              "AHA-13B (LLaMA-2)",
+              "65.20",
+              "71.94",
+              "65.20",
+              "85.74",
+              "53.45"
+            ]
+          ],
+          "source": {
+            "table": "5",
+            "page": 9
+          }
+        },
+        {
+          "type": "text",
+          "md": "논문은 여기서 동등한 수준이라고 주장하며 ==result:AHA-13B는 일반 VQA에서 LLaVA-13B와 평균 1.5% 이내의 차이를 유지한다==. 다섯 벤치마크 중 네 곳에서는 약간 낮다.",
+          "sources": [
+            {
+              "section": "5.2",
+              "table": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "데이터 크기의 효과"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 서로 다른 양의 AHA 데이터로 학습한 체크포인트를 보여 준다. 선형 근사로 네 지표의 평균 기울기 0.0021을 얻었으며 저자들은 이를 scaling 효과로 해석한다. ==caveat:Fuzzy match는 이 경향을 따르지 않는다. ~0.70에서 ~0.62로 떨어졌다가 ~0.69로 돌아온다(Fig. 3)==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "3",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "5.3",
+          "text": "세 가지 로봇 시스템에서의 활용"
+        },
+        {
+          "type": "text",
+          "md": "각 시스템에서 실패 피드백 VLM만 교체하고 나머지는 그대로 둔다. Fig. 4가 작업을 보여 준다.\n\n- **보상 생성(Eureka, ManiSkill).** VLM이 정책 rollout에서 본 실패를 설명하고 이 설명이 기존 학습 통계에 추가된다. 예산은 초기 보상 함수 하나와 두 차례의 수정이다. 정책은 PPO로 학습한다.\n- **Planning(PRoC3S).** VLM이 실패한 계획을 planning 프로그램을 작성하는 언어 모델에 설명해 준다. 또 시뮬레이터가 받아들인 계획이 실제로 목표를 충족하는지 확인하고 그렇지 않으면 replanning을 일으킨다.\n- **하위 작업 검증(Manipulate-Anything, RLBench).** VLM이 하위 작업이 끝났는지 반복해야 하는지를 판단한다.",
+          "sources": [
+            {
+              "section": "5.3",
+              "page": 10
+            },
+            {
+              "section": "5.3",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "AHA-13B 사용에 따른 작업 성공률 향상",
+          "columns": [
+            "System",
+            "Baseline VLM",
+            "Tasks",
+            "Evaluation",
+            "Average gain"
+          ],
+          "rows": [
+            [
+              "Eureka",
+              "GPT-4o",
+              "5",
+              "정책당 테스트 스텝 1,000개",
+              "22.34%"
+            ],
+            [
+              "PRoC3S",
+              "GPT-4o",
+              "3",
+              "작업당 10회 시행, 최대 샘플 100개와 피드백 주기 3회",
+              "36.7%"
+            ],
+            [
+              "Manipulate-Anything",
+              "GPT-4V",
+              "4",
+              "작업당 25 에피소드",
+              "5%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "5.3",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 작업별 성공률을 보여 준다. ==result:AHA-13B는 열두 작업 모두에서 GPT-4o보다 앞서며 세 시스템의 평균 향상은 21.4%이다==. Eureka에서 GPT-4o 피드백은 다섯 작업 중 세 곳에서 성공률이 0이다. ==caveat:그곳에서 AHA-13B가 거둔 성공 중 서랍 열기는 ~0.01에 불과하다(Fig. 5)==.",
+          "sources": [
+            {
+              "section": "5.3",
+              "figure": "5",
+              "page": 11
+            },
+            {
+              "section": "Abstract",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusion",
+      "heading": "유용한 실패 피드백이지만 학습한 실패에 묶여 있다",
+      "kind": "conclusion",
+      "lead": "절차적으로 생성한 실패로 튜닝한 VLM은 범용 모델보다 실패를 잘 설명하고 후속 시스템에도 도움이 된다. 설명이 학습 시나리오에 가깝게 머물러 개방형 실패는 여전히 남은 과제다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 ==caveat:AHA의 언어가 파인튜닝 데이터의 실패 시나리오에 가깝게 머문다==고 밝힌다. 그들은 OpenVLA, RT2, Octo 같은 대형 사전학습 정책을 시뮬레이션에서 실행하고 실패 방식을 샘플링해 이런 정책의 실패까지 다루려 한다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "그 밖의 계획으로는 AHA를 더 복잡한 로봇 시스템에 쓰고 FailGen에 실패 유형을 더 추가하는 것이 있다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "성공한 시연을 일부러 망가뜨리면 정확한 레이블이 붙은 실패 데이터를 싸게 얻을 수 있다.",
+    "시점과 keyframe을 하나의 이미지로 타일링하면 단일 이미지 VLM도 전체 궤적에 대해 추론할 수 있다.",
+    "보상 작성자나 planner가 활용할 수 있으므로 설명이 성공 플래그보다 더 유용하다.",
+    "향상 폭은 시스템에 따라 다르다. planning과 보상 설계에서는 크고 하위 작업 검증에서는 약 5%이다.",
+    "지표를 하나씩 비교해야 한다. 평균 격차는 실제 데이터에서의 작은 우위와 테스트 세트 fuzzy match에서 GPT-4o에 진 사실을 가린다."
+  ],
+  "limitations": [
+    {
+      "text": "설명이 파인튜닝 데이터의 실패 시나리오에 가깝게 머문다. 대형 사전학습 정책의 실패 같은 개방형 실패는 다루지 못한다.",
+      "by": "author"
+    },
+    {
+      "text": "세 가지 후속 실험은 모두 시뮬레이션에서 수행된다. 실제 로봇에 대한 근거는 RoboFail의 오프라인 질문에 한정된다.",
+      "by": "reading"
+    },
+    {
+      "text": "테스트 세트에서 성공한 하위 작업의 비율이 보고되지 않았다. 샘플 대부분이 실패라면 항상 \"no\"라고 답해도 binary success가 높게 나오며 오탐은 드러나지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "세 테스트 세트 중 두 개는 학습 데이터와 같은 실패 유형과 템플릿을 쓰는 FailGen에서 나왔다. 이는 표현이 일치할수록 점수를 주는 텍스트 유사도 지표에서 AHA에 유리하다.",
+      "by": "reading"
+    },
+    {
+      "text": "표본이 작다. ManiSkill-Fail은 130쌍이고 planning 작업당 시행은 10회이다. 신뢰구간은 제시되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "실패용으로 튜닝한 검출기와의 비교가 없고 VLM 피드백이 없는 후속 시스템에 대한 시험도 없다. 따라서 이진 검출 대비 설명의 가치는 분리되어 확인되지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "5.2절은 AHA (Test)의 0.126 격차를 GPT-4o 대비 격차로 제시한다. Table 3에서는 GPT-4o-ICL 대비 약 0.126, GPT-4o 대비 0.164가 나온다.",
+    "초록은 여섯 베이스라인 평균 대비 35.3% 우위를 보고하는데 결론은 30%라고 쓴다.",
+    "scaling 연구는 데이터 크기를 3k, 6k, 12k, 34k, 48k, 60k로 나열하지만 Fig. 3은 ~34k에서 끝나고 나열되지 않은 ~24k 지점(Fig. 3)이 있다. 60k라는 크기는 학습 세트의 49k 쌍도 넘는다.",
+    "scaling 연구는 ManiSkill-Fail을 쓴다고 하지만 Fig. 3의 binary success는 ~0.69(Fig. 3)에서 끝나는 반면 Table 3은 해당 데이터셋에서 1.000을 보고한다. 곡선의 끝값은 AHA (Test) 값에 더 가깝다.",
+    "본문은 PRoC3S의 향상을 36.7%로 제시하지만 막대의 평균은 ~33%의 향상(Fig. 5)에 해당한다.",
+    "Manipulate-Anything에서 본문은 교체된 모델을 GPT-4V로 적지만 Fig. 5의 범례는 GPT4o라고 쓴다.",
+    "Table 3의 캡션은 오픈소스 VLM 세 개와 비공개 VLM 세 개, 그리고 visual prompting 베이스라인을 센다. 5.1절과 표에는 오픈소스 VLM 세 개와 상용 VLM 두 개, 그리고 GPT-4o-ICL이 있다.",
+    "Table 2는 첫 번째 예시를 \"AHA dataset (Train)\"으로 표기하지만 캡션은 예시가 평가 데이터셋에서 나왔다고 말한다.",
+    "Binary Success는 Table 3과 4에서 퍼센트 기호로 표기되지만 값은 0과 1 사이의 분수이다."
+  ]
+}

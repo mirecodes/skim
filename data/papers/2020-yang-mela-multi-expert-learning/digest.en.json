@@ -1,0 +1,1035 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "MELA trains eight expert networks and a gating network that ==new:blends the experts' weights and biases into one new policy at every control step==. On the real Jueying quadruped the single policy trots, steers and gets up, and ==result:after tripping it returns to trotting within one second, without human help==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A legged robot has roughly 0.2 - 0.5 seconds to prevent a fall, so it must switch between trotting, balancing and recovery very quickly. Model-based control needs contacts specified in advance, and most reinforcement learning policies master only one task.",
+    "proposal": "The authors first train a fall recovery policy and a trotting policy, and copy them into eight experts. A gating network then learns, together with the experts, to ==new:average network parameters instead of choosing one expert or mixing expert outputs==.",
+    "validation": "The policy is trained in PyBullet and run on the 40 kg Jueying robot indoors and on grass, with more extreme tests in simulation. ==result:MELA follows a weaving target with symmetric steering, while a Mixture of Experts drifts in yaw==. ==caveat:Evidence is mostly single demonstrations; no success rates are reported==."
+  },
+  "contributions": [
+    "A hierarchical policy that ==new:fuses eight expert networks in parameter space as a feedback controller for a real robot==; earlier uses of this idea were in kinematic animation.",
+    "A two-stage training procedure in which ==new:two pre-trained skills diversify into eight specialised experts== through co-training with the gating network.",
+    "One policy that covers standing, trotting, left and right turning and fall recovery, including the transitions between them.",
+    "A smoothing loss and an action filter that keep joint references feasible for the real actuators."
+  ],
+  "terms": [
+    {
+      "term": "MELA",
+      "definition": "Multi-Expert Learning Architecture: eight expert networks plus one gating network that merges them into a single policy."
+    },
+    {
+      "term": "Gating network (GNN)",
+      "definition": "A small network that outputs one weight per expert. In this paper GNN means gating neural network, not graph neural network."
+    },
+    {
+      "term": "Expert",
+      "definition": "A neural network with a specialised motor skill. All experts share the same structure, so their parameters can be averaged."
+    },
+    {
+      "term": "Synthesised network",
+      "definition": "The policy that actually drives the robot. Its weights and biases are the weighted average of the eight experts, recomputed at each step."
+    },
+    {
+      "term": "Motor skill",
+      "definition": "A feedback policy that produces coordinated actions for one specific type of task."
+    },
+    {
+      "term": "Locomotion mode",
+      "definition": "A pattern of limb movement, such as standing, turning on the spot, trotting, steering or fall recovery."
+    },
+    {
+      "term": "Mixture of Experts (MoE)",
+      "definition": "The comparison method. It runs every expert and takes a weighted sum of their outputs, not of their parameters."
+    },
+    {
+      "term": "Expert imbalance",
+      "definition": "A training failure in which some experts are favoured and improve while others degrade."
+    },
+    {
+      "term": "Equilibrium-point hypothesis",
+      "definition": "The idea that the nervous system moves a limb by shifting its reference position. Here the policy shifts joint set-points and an impedance controller creates the torque."
+    },
+    {
+      "term": "SAC",
+      "definition": "Soft Actor Critic, the off-policy reinforcement learning algorithm used in both training stages. It rewards entropy as well as return."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "A method that projects high-dimensional data to 2D so that similar samples land close together."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.322,
+        "x1": 0.885,
+        "y1": 0.792
+      },
+      "what": "Situations in which the Jueying robot loses its footing, and how it reacts.",
+      "howToRead": "Panel A shows three unusual contact situations, with white circles around the contacts. Each row of B is one recovery; the numbers are seconds. Panel C is a composite of the robot walking, being pushed down and getting up.",
+      "finding": "Contact can occur anywhere on the body, and the shown recoveries unfold in under one second.",
+      "originalCaption": "Fig. 1. Challenging locomotion scenarios and agile manoeuvres of a quadruped robot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 6,
+      "crop": {
+        "x0": 0.135,
+        "y0": 0.411,
+        "x1": 0.87,
+        "y1": 0.702
+      },
+      "what": "The MELA architecture at runtime.",
+      "howToRead": "Read left to right. The gating network receives the task goal and state feedback and gives each of the eight experts a weight α. The blue lines merge the expert parameters into the synthesised network in the hexagon, which commands the robot.",
+      "finding": "Only one network, ==new:rebuilt from all eight experts at each step==, sends actions to the robot.",
+      "originalCaption": "Fig. 2. Multi-Expert Learning Architecture (MELA): a hierarchical deep reinforcement learning framework that generates adaptive behaviour by combining multiple deep neural networks (DNNs) together to produce versatile locomotive skills.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.112,
+        "x1": 0.885,
+        "y1": 0.626
+      },
+      "what": "The two separately trained policies on the real robot, before MELA.",
+      "howToRead": "Each lettered strip is one trial, with time in seconds in the corner of each frame. A to C are fall recovery; D to F are trotting on a hard floor, soft foam mats and scattered bricks.",
+      "finding": "The recovery policy stands up from different poses, and the trotting policy keeps its gait on all three grounds.",
+      "originalCaption": "Fig. 3. Individual motor skills for the fall recovery and trotting respectively.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.11,
+        "x1": 0.862,
+        "y1": 0.738
+      },
+      "what": "How the experts specialise, measured in simulation.",
+      "howToRead": "In A, each bar chart is one motor skill and each bar is the weight of one expert; look for the tallest bar. B and C show the same gating outputs in 2D, coloured by dominant expert and by motor skill. D and E show the actions of each expert, the pre-trained policy and the synthesised policy during fall recovery and trotting.",
+      "finding": "Every skill has a different dominant expert, and ==result:the eight co-trained experts mostly separate from the pre-trained policies they started from==.",
+      "originalCaption": "Fig. 4. Analysis of the specialisation of experts across different motor skills, and the patterns of the gating network and the expert networks using the t-distributed Stochastic Neighbour Embedding (t-SNE).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 14,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.183,
+        "x1": 0.885,
+        "y1": 0.867
+      },
+      "what": "The single MELA policy on the real robot in five experiments.",
+      "howToRead": "Each lettered block is one experiment and the numbers are seconds. A is fall recovery, B steering on the spot, C trotting with steering, D trotting with trips and recoveries, E trotting on grass with a push.",
+      "finding": "In D the robot trips three times, and ==result:each time it recovers and resumes trotting on its own==.",
+      "originalCaption": "Fig. 5. Dynamically synthesised MELA policy running on a real quadruped robot and demonstrating adaptive and agile locomotion behaviours.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 20,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.11,
+        "x1": 0.885,
+        "y1": 0.819
+      },
+      "what": "The two training stages, with network sizes and control rates.",
+      "howToRead": "Panel A is the loop for one policy: rollouts on top, network updates below. Panel B shows the two pre-trained policies copied into four experts each on the left, and the co-trained gating, expert and synthesised networks on the right. Small numbers under the layers are their sizes.",
+      "finding": "The policy runs at 25 Hz above a 1000 Hz joint impedance loop, in both stages.",
+      "originalCaption": "Fig. 6. Two-stage training of MELA.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Introduction",
+      "heading": "Why is one specialised policy not enough for a robot that may fall?",
+      "kind": "intro",
+      "lead": "Falls develop within a second, so a robot has to move between locomotion modes without delay. The paper proposes to merge several learned skills continuously instead of switching between them.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robots in the DARPA Robotics Challenge could not get up on their own after a fall. The time to prevent one is around 0.2 - 0.5 seconds, and the robot may touch the ground with any part of its body, as Fig. 1 shows.",
+          "sources": [
+            {
+              "section": "Background",
+              "page": 3
+            },
+            {
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "The authors see gaps in three groups of earlier work:\n\n- Model-based optimisation needs contact locations and timing as constraints, which is costly to compute in complex settings.\n- Deep reinforcement learning runs in real time, but typically trains one narrow policy per task. Earlier hardware work used separate policies for walking and fall recovery.\n- Standard hierarchical learning selects one expert at a time, so it cannot create new skills. Mixture of Experts blends outputs and tends to favour some experts over others.",
+          "sources": [
+            {
+              "section": "Related work",
+              "page": 3
+            },
+            {
+              "section": "Related work",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "MELA instead averages the parameters of all experts. Computer graphics had used this for kinematic animation, but ==new:it had not been developed as a feedback policy for a dynamical system such as a robot==.",
+          "sources": [
+            {
+              "section": "Contributions",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Control is split into two layers, inspired by the equilibrium-point hypothesis. The neural network sets joint positions, and a joint impedance controller turns the position error into torque. This avoids computing inverse dynamics.",
+          "sources": [
+            {
+              "section": "Our approach",
+              "page": 4
+            },
+            {
+              "section": "Our approach",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Results",
+      "heading": "Can one blended policy trot, steer and recover from falls?",
+      "kind": "experiment",
+      "lead": "On the real robot, one MELA policy completed all the demonstrated tasks, from getting up to following a target while recovering from trips. Analysis in simulation shows that the experts took on distinct roles, including steering, which was never pre-trained.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Multi-expert learning framework"
+        },
+        {
+          "type": "text",
+          "md": "As shown in Fig. 2, the gating network assigns a weight to each expert, and ==new:the weighted average of all expert parameters forms a new policy at every time step==.",
+          "sources": [
+            {
+              "section": "Multi-expert learning framework",
+              "figure": "2",
+              "page": 6
+            },
+            {
+              "section": "Multi-expert learning framework",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The number of experts comes from a count of situations. The authors list seven: recovery from the back, recovery from the side, balance in stance, posture control, trotting forward, steering left and steering right. They add one redundant expert, for eight in total. More than eight gave no better performance and converged more slowly.",
+          "sources": [
+            {
+              "section": "Multi-expert learning framework",
+              "page": 7
+            },
+            {
+              "figure": "S1",
+              "page": 36
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "What was tested"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Single-skill policies",
+              "definition": "Fall recovery and trotting, each trained alone in stage 1 and run on the real robot."
+            },
+            {
+              "name": "MELA",
+              "definition": "The co-trained policy with eight experts and a gating network. The same policy is used for every mode."
+            },
+            {
+              "name": "Engineered baseline",
+              "definition": "The robot's hand-designed fall recovery with a fixed motion sequence, and the manufacturer's trotting gait."
+            },
+            {
+              "name": "MoE",
+              "definition": "Mixture of Experts with the same pre-trained experts and training procedure. It blends outputs. Results are in the supplementary chapter."
+            },
+            {
+              "name": "Real scenarios",
+              "definition": "Fall recovery; steering on the spot; trotting with steering; target following with all modes, on a lab floor and on sloped grass. The target is a virtual position given by the user."
+            },
+            {
+              "name": "Simulated scenarios",
+              "definition": "Gravel, inclined slabs, a moving slope, rough planks, changed robot mass, motor failure, a box impact, slippery ground and a cliff."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Recovery time, yaw rate and expert weights. A success rate is not reported."
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "page": 12
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "Individual skills: fall recovery and trotting"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the two stage 1 policies on hardware. The recovery policy uses four strategies: rolling with gravity, actively pushing itself over, standing up from prone, and stepping to regain balance. Stepping was not designed by hand.",
+          "sources": [
+            {
+              "section": "Learning individual motor skills",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "==result:Two learned recoveries reach standing at ~2.50 s (Fig. 3A) and ~2.82 s (Fig. 3B), while the engineered sequence takes more than 12 s==. ==caveat:The paper does not state that the starting poses match==, so this is an indication, not a controlled comparison.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 9
+            },
+            {
+              "figure": "S2",
+              "page": 36
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The trotting policy kept a steady gait on thin high-friction carpet, on 2 cm foam mats that are softer and more slippery, and over scattered 5 cm bricks.",
+          "sources": [
+            {
+              "section": "Learning individual motor skills",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Analysis of the learned MELA policy"
+        },
+        {
+          "type": "text",
+          "md": "The authors drove the simulated robot through extreme motions and recorded the gating weights. Fig. 4 shows that ==result:each of the eight skills has its own dominant expert, although only two skills were pre-trained==. ==caveat:The analysis uses one training run==, which the authors call representative.",
+          "sources": [
+            {
+              "figure": "4",
+              "page": 11
+            },
+            {
+              "section": "Analysis of learned MELA policy",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Which expert leads each motor skill",
+          "columns": [
+            "Motor skill",
+            "Dominant expert",
+            "Second active expert"
+          ],
+          "rows": [
+            [
+              "I. Back righting",
+              "6",
+              "5"
+            ],
+            [
+              "II. Lateral rolling",
+              "8",
+              "6"
+            ],
+            [
+              "III. Posture control",
+              "5",
+              "6"
+            ],
+            [
+              "IV. Standing balance",
+              "2",
+              "1"
+            ],
+            [
+              "V. Left turning",
+              "4",
+              "7"
+            ],
+            [
+              "VI. Right turning",
+              "1",
+              "6"
+            ],
+            [
+              "VII. Small-step trotting",
+              "7",
+              "3"
+            ],
+            [
+              "VIII. Large-step trotting",
+              "3",
+              "7"
+            ]
+          ],
+          "source": {
+            "section": "Analysis of learned MELA policy",
+            "figure": "4A",
+            "table": "S1",
+            "page": 59
+          }
+        },
+        {
+          "type": "text",
+          "md": "The redundant expert was put to use: experts 3 and 7 share trotting, one for large steps and one for small steps.",
+          "sources": [
+            {
+              "section": "Analysis of learned MELA policy",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The t-SNE maps support this picture. Gating outputs form separate regions for locomotion and fall recovery. The actions of the eight experts lie far apart, with little overlap with the stage 1 policies. The synthesised policy does overlap with the stage 1 policies, so part of the original skill survives.",
+          "sources": [
+            {
+              "section": "Analysis of skill adaptation and transfer",
+              "figure": "4",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Multi-skill locomotion on the real robot"
+        },
+        {
+          "type": "text",
+          "md": "The hardware tests in Fig. 5 add modes step by step, from recovery alone to target following with all modes.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "figure": "5",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "MELA on the real Jueying robot",
+          "columns": [
+            "Experiment",
+            "Condition",
+            "Outcome"
+          ],
+          "rows": [
+            [
+              "Steering left on the spot",
+              "Target changes direction",
+              "1.6 rad/s average, 2.7 rad/s peak"
+            ],
+            [
+              "Steering right on the spot",
+              "Target changes direction",
+              "-1.1 rad/s average, -2.7 rad/s peak"
+            ],
+            [
+              "Trotting with steering",
+              "Target e.g. 0.28 m ahead, 14 seconds",
+              "Followed the target"
+            ],
+            [
+              "Trotting at larger steps",
+              "Target 0.48 m ahead, 18 seconds",
+              "Three trips, each recovered within one second"
+            ],
+            [
+              "Sloped grass",
+              "Knocked down during a long walk",
+              "Recovered and resumed trotting, around 0.25 m/s"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Multi-skill locomotion",
+            "figure": "5, S6, S7, S10",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "Steering is a skill that ==result:emerged in stage 2 without a pre-trained steering expert==. Turning was faster to the left than to the right on average.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The three trips came from motor torque saturation during large steps: the saturated leg could not move as intended. ==result:Restoring posture took 0.5 second on average and returning to trotting 0.4 seconds==. During the trips roll reached up to 0.47 rad and pitch up to 0.7 rad.",
+          "sources": [
+            {
+              "figure": "5",
+              "page": 15
+            },
+            {
+              "figure": "S8",
+              "page": 40
+            },
+            {
+              "figure": "S9",
+              "page": 41
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Harder tests in simulation"
+        },
+        {
+          "type": "text",
+          "md": "The policy also handled conditions it had not seen in training:\n\n- Ground: loose cubes up to 0.05 m, randomly tilted slabs, a seesaw tilting up to 0.17 rad, and scattered planks.\n- Slip: friction coefficient of 0.1.\n- Impact: a 20 kg box at 8 m/s.\n- Drop: a cliff of 1 m height, walked over blind.\n- Robot changes: mass between 60% and 140% of the original, and front or rear leg motors disabled for one second.",
+          "sources": [
+            {
+              "figure": "S4",
+              "page": 38
+            },
+            {
+              "figure": "S14",
+              "page": 45
+            },
+            {
+              "figure": "S15",
+              "page": 46
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:These tests are reported as example runs, without the number of trials or failures==.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Discussion",
+      "heading": "Blending parameters keeps experts diverse, but the robot is still blind",
+      "kind": "conclusion",
+      "lead": "The authors conclude that fusing parameters gives diverse experts and smooth transitions, where output blending leaves some experts undertrained. Missing perception and the gap between simulation and reality are the main open points.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Parameter fusion has a price: all experts must have the same network structure. In return, ==result:MELA kept all experts useful, while MoE developed degenerated steering experts and an asymmetric gait==.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors name two limits. The policy has no vision or haptic sensing, which longer-term planning and rough environments need. Training only in simulation may become a problem as more modes are added, because model errors may accumulate. They plan to study safe learning on the real hardware.",
+          "sources": [
+            {
+              "section": "Limitations and future work",
+              "page": 15
+            },
+            {
+              "section": "Limitations and future work",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Materials and Methods",
+      "heading": "How are eight experts trained and merged into one policy?",
+      "kind": "method",
+      "lead": "Proprioceptive state goes in, joint position references come out at 25 Hz, and an impedance loop at 1000 Hz makes the torque. Training has two stages: learn two skills separately, then co-train eight experts with the gating network.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Robot and input"
+        },
+        {
+          "type": "text",
+          "md": "Jueying has 12 actuated joints, three per leg, with a low 7:1 gear ratio. The state contains the gravity direction in the body frame, body angular velocity, body linear velocity, joint positions, a 2D phase vector for the gait, and the horizontal goal position.",
+          "sources": [
+            {
+              "section": "Robot platform",
+              "page": 16
+            },
+            {
+              "section": "State observation",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The two network levels see different inputs. The gating network gets gravity direction, both velocities and the goal. The synthesised network gets everything except the goal. The command therefore influences the motion only through the way experts are blended.",
+          "sources": [
+            {
+              "table": "S5",
+              "page": 62
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Blending the experts"
+        },
+        {
+          "type": "text",
+          "md": "The gating network has 2 hidden layers of 128 neurons and ends in a Softmax, so the eight weights sum to 1. Each expert has 2 hidden layers of 256 neurons. Every weight matrix and bias of the policy is a weighted sum over the experts.",
+          "sources": [
+            {
+              "section": "MELA training procedure",
+              "page": 19
+            },
+            {
+              "section": "MELA training procedure",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "W_i=\\sum_{n=1}^{8}\\alpha_n W_i^n,\\qquad B_i=\\sum_{n=1}^{8}\\alpha_n B_i^n",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "W_i, B_i",
+              "meaning": "weights and bias of layer i of the synthesised network"
+            },
+            {
+              "symbol": "W_i^n, B_i^n",
+              "meaning": "weights and bias of layer i of expert n"
+            },
+            {
+              "symbol": "\\alpha_n",
+              "meaning": "weight of expert n from the gating network, in [0,1], summing to 1"
+            },
+            {
+              "symbol": "n",
+              "meaning": "expert index, 1 to 8"
+            },
+            {
+              "symbol": "i",
+              "meaning": "layer index, 0 to 2"
+            }
+          ],
+          "purpose": "Builds one new policy from all experts at each control step. This is the core of MELA."
+        },
+        {
+          "type": "equation",
+          "tex": "\\Phi_{synth}=\\mathrm{Tanh}\\left(W_2\\,\\mathrm{ReLU}\\left(W_1\\,\\mathrm{ReLU}(W_0X+B_0)+B_1\\right)+B_2\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\Phi_{synth}",
+              "meaning": "output of the synthesised network, which sets the joint references"
+            },
+            {
+              "symbol": "X",
+              "meaning": "input vector with the robot state"
+            },
+            {
+              "symbol": "W_i, B_i",
+              "meaning": "fused parameters from Equation 4"
+            },
+            {
+              "symbol": "\\mathrm{Tanh}, \\mathrm{ReLU}",
+              "meaning": "nonlinear activation functions"
+            }
+          ],
+          "purpose": "Maps the robot state to actions with the fused parameters. Because the fusion happens inside the nonlinear layers, the result is not a simple mix of expert outputs."
+        },
+        {
+          "type": "subheading",
+          "text": "Two-stage training"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows the procedure:\n\n1. Stage 1 trains a fall recovery policy and a trotting policy separately, with 250 episodes each. Trotting also imitates a reference gait from the robot's factory controller.\n2. Stage 2 copies each policy into four experts and starts the gating network at random. All networks are then trained together on target following, for up to 600 episodes of 5000 samples.\n\nThe whole structure is differentiable, so gating network and experts are updated together by ordinary backpropagation.",
+          "sources": [
+            {
+              "section": "MELA training procedure",
+              "figure": "6",
+              "page": 19
+            },
+            {
+              "section": "MELA training procedure",
+              "page": 21
+            },
+            {
+              "figure": "S25",
+              "page": 56
+            },
+            {
+              "section": "Note S2",
+              "page": 33
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Both stages use SAC. The reward is a weighted sum of up to 14 terms. Seven are common to all tasks: body pose, height, velocity, joint torque, joint speed, and body and foot contact. Trotting adds five gait terms, and target following adds heading and goal position.",
+          "sources": [
+            {
+              "section": "Reward design",
+              "page": 16
+            },
+            {
+              "section": "Reward design",
+              "page": 17
+            },
+            {
+              "table": "S4",
+              "page": 61
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Output that real motors can follow"
+        },
+        {
+          "type": "text",
+          "md": "Simulated motors are ideal, so a policy can learn jerky motions that fail on hardware. Two measures prevent this. A first-order Butterworth filter limits the actions to 5 Hz in training, and to a more cautious 3 Hz on the robot. The gait itself runs at 1.67 Hz. A smoothing loss also limits the size of the commanded position error.",
+          "sources": [
+            {
+              "section": "Action filtering",
+              "page": 17
+            },
+            {
+              "section": "Action filtering",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "J_{smoothing}(\\mu(s_t))=\\lVert \\mu(s_t)-q\\rVert_2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "J_{smoothing}",
+              "meaning": "smoothing loss"
+            },
+            {
+              "symbol": "\\mu(s_t)",
+              "meaning": "mean output of the policy in state s_t, used as target joint position"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "state at time t"
+            },
+            {
+              "symbol": "q",
+              "meaning": "measured joint positions"
+            }
+          ],
+          "purpose": "Keeps targets close to the measured joints. Torque grows with this difference, so the loss favours gentle torques and compliant contact."
+        },
+        {
+          "type": "text",
+          "md": "This term is ==new:added to the SAC training loss instead of the reward==, with a coefficient of 2.0. Its gradient reaches the policy directly and does not have to wait for a good Q-function estimate.",
+          "sources": [
+            {
+              "section": "Smoothing loss",
+              "page": 18
+            },
+            {
+              "table": "S7",
+              "page": 62
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "What goes wrong when outputs are blended instead of parameters?",
+      "kind": "appendix",
+      "lead": "With identical pre-training, MoE matches MELA on the trained skills but fails to steer evenly. The notes also give the initialisation and termination rules needed to reproduce the training.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "Expert weights on the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Recorded weights show experts working in groups: 3 and 7 during trotting, 5, 6 and 8 during fall recovery, and 1 and 4 in opposition during right and left turns. The weights change smoothly at mode boundaries.",
+          "sources": [
+            {
+              "section": "Note S1",
+              "page": 30
+            },
+            {
+              "figure": "S12",
+              "page": 44
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "Training details"
+        },
+        {
+          "type": "text",
+          "md": "Episodes start from varied states. Fall recovery uses nine poses, from standing to lying on the back or kneeling. Target following combines these with trotting states and places the target within 6 m of the robot. Locomotion episodes end when a body part other than a foot touches the ground, when the body tilts beyond 90°, or at the time limit. Fall recovery uses only the time limit.",
+          "sources": [
+            {
+              "section": "Note S2",
+              "page": 33
+            },
+            {
+              "section": "Note S2",
+              "page": 34
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The joint gains are 700 Nm/rad for stiffness and 10 Nms/rad for damping at every joint. The policy can still act softly, because it moves the set-point towards the measured position.",
+          "sources": [
+            {
+              "section": "Note S2",
+              "page": 31
+            },
+            {
+              "table": "S6",
+              "page": 62
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S3",
+          "text": "MELA against Mixture of Experts"
+        },
+        {
+          "type": "equation",
+          "tex": "o=\\sum_{n=1}^{8}\\alpha_n o_n",
+          "number": "4 (Note S3)",
+          "symbols": [
+            {
+              "symbol": "o",
+              "meaning": "final output of MoE"
+            },
+            {
+              "symbol": "o_n",
+              "meaning": "output of expert n"
+            },
+            {
+              "symbol": "\\alpha_n",
+              "meaning": "weight of expert n from the gating network"
+            }
+          ],
+          "purpose": "Defines the MoE comparison. The sum runs over outputs, while MELA sums over network parameters."
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MELA and MoE",
+              "definition": "Same pre-trained experts and training procedure, both trained to 600 episodes."
+            },
+            {
+              "name": "Test",
+              "definition": "Get up, then follow a target that moves straight during 0-7s and with an added sideways sine motion during 7-40s."
+            },
+            {
+              "name": "Distinct experts",
+              "definition": "Experts whose actions form their own cluster in the t-SNE map, judged visually by the authors."
+            }
+          ],
+          "source": {
+            "section": "Note S3",
+            "page": 35
+          }
+        },
+        {
+          "type": "results",
+          "title": "MELA and MoE in the target-following test",
+          "columns": [
+            "Aspect",
+            "MELA",
+            "MoE"
+          ],
+          "rows": [
+            [
+              "Fall recovery and forward trotting",
+              "Similar",
+              "Similar"
+            ],
+            [
+              "Left and right steering",
+              "Symmetric yaw around zero",
+              "Drifting yaw, unresponsive right steering"
+            ],
+            [
+              "Distinct experts in fall recovery",
+              "8 of 8",
+              "5 of 8"
+            ],
+            [
+              "Distinct experts in trotting",
+              "8 of 8",
+              "4 of 8"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "Note S3",
+            "figure": "S22",
+            "page": 35
+          }
+        },
+        {
+          "type": "text",
+          "md": "MELA also earned a higher reward than MoE between episodes 120 and 300. The MoE robot side-stepped towards the target with a constant heading offset. ==caveat:No tracking error is printed, so the size of the advantage is unknown==.",
+          "sources": [
+            {
+              "section": "Note S3",
+              "page": 35
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Averaging expert parameters gives one policy per time step, so there is no hard switch between walking and recovery.",
+    "Two good pre-trained skills were enough to seed eight experts; steering appeared during co-training.",
+    "Giving the goal only to the gating network separates what to do from how to move.",
+    "Put action smoothness in the policy loss when it should act early in training, and match the actuator bandwidth with a filter.",
+    "The advantage over MoE shows up in skills that were not pre-trained, not in the pre-trained ones."
+  ],
+  "limitations": [
+    {
+      "text": "The policy has no visual or haptic perception, so it cannot anticipate terrain.",
+      "by": "author"
+    },
+    {
+      "text": "Training is done only in simulation, and the gap to reality may accumulate as more tasks are added.",
+      "by": "author"
+    },
+    {
+      "text": "All experts must share the same network structure.",
+      "by": "author"
+    },
+    {
+      "text": "No success rates or trial counts are given for hardware or simulation, so reliability cannot be judged from the shown runs.",
+      "by": "reading"
+    },
+    {
+      "text": "MoE is the only learned baseline, and it is compared mainly in a qualitative way. There is no test against switching between the two stage 1 policies.",
+      "by": "reading"
+    },
+    {
+      "text": "The most severe tests, such as the cliff, box impact, mass changes and motor failure, exist only in simulation.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Equations 2 and 3 give the first bias B_0 the input dimension x, but Equation 5 adds it to the first hidden layer, which needs dimension h.",
+    "Fig. 6A shows 23 policy inputs including linear velocity and phase, and stage 2 copies both policies into identical experts. Table S5 says the fall recovery policy uses neither input. How the sizes are matched is not explained.",
+    "Fig. 6B draws experts 1 to 4 as copies of the fall recovery policy and 5 to 8 as copies of the trotting policy. In Fig. 4A, experts 1 to 4 lead turning, standing and trotting, while 5, 6 and 8 lead posture and recovery. The paper does not say whether the numbering in Fig. 6B is only illustrative.",
+    "Table S3 lists a \"Swing and stance\" reward, while Table S4 has \"Foot clearance\" in its place."
+  ]
+}

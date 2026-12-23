@@ -3,8 +3,13 @@
   "projects": [
     {
       "id": "rsl",
-      "name": "RSL",
+      "name": "RSL Fault Analysis",
       "order": 1
+    },
+    {
+      "id": "crl-retargetting",
+      "name": "CRL Retargetting",
+      "order": 2
     }
   ],
   "tags": [

@@ -1,0 +1,834 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Three separately trained policies (self-righting, standing up, locomotion) are ==new:coordinated by a learned behavior selector with a learned base height estimator==, all trained in simulation. On the real ANYmal, ==result:recovery failed only three times in more than 100 falls, a success rate above 97%==.",
+  "heroFigure": "F8",
+  "overview": {
+    "problem": "A legged robot that falls has to get up from poses with many uncertain contacts, sometimes with its legs trapped under the body. Handcrafted sequences and simplified models are predictable and break in such corner cases, and a single learned policy handles several skills poorly.",
+    "proposal": "The task is split into self-righting, standing up and locomotion, each a neural network policy trained with TRPO. ==new:A fourth network picks the behavior at 50 Hz, and a height network replaces the drifting base height estimate==.",
+    "validation": "The networks go from simulation to the 12-joint ANYmal without retraining. ==result:In 50 trials from different fallen poses, the base was upright within 5 seconds every time==; 50 further trials used disturbances while walking or standing. ==caveat:All tests are on flat ground, and no other controller is measured for comparison=="
+  },
+  "contributions": [
+    "A recovery controller made only of neural networks, in which ==new:a learned selector coordinates self-righting, standing up and locomotion on a real quadruped==.",
+    "A base height estimator ==new:trained at the same time as the selector, which still works when the robot lies on the ground==.",
+    "Direct transfer from simulation to ANYmal, tested in ==result:more than 100 falls with a success rate above 97%==."
+  ],
+  "terms": [
+    {
+      "term": "Behavior",
+      "definition": "One low-level control policy with its own cost, initial states and termination rule: self-righting, standing up or locomotion."
+    },
+    {
+      "term": "Behavior selector",
+      "definition": "The high-level policy. It outputs a probability for each of the three behaviors and runs at 50 Hz."
+    },
+    {
+      "term": "Self-righting",
+      "definition": "Turning the base upright from any pose and moving the joints to a sitting configuration with all feet on the ground."
+    },
+    {
+      "term": "TSIF",
+      "definition": "Two State Implicit Filter, ANYmal's existing state estimator. It fuses IMU data and leg kinematics and assumes that the contact feet do not move."
+    },
+    {
+      "term": "Height estimator",
+      "definition": "A regression network that predicts base height from gravity direction and joint measurements, assuming flat ground."
+    },
+    {
+      "term": "FSM",
+      "definition": "Finite State Machine. Here, the handcrafted behavior selector with fixed thresholds that the authors tried before the learned one."
+    },
+    {
+      "term": "TRPO+GAE",
+      "definition": "Trust Region Policy Optimization with the Generalized Advantage Estimator, the reinforcement learning algorithm used for all policies."
+    },
+    {
+      "term": "Actuator model",
+      "definition": "A network trained on real data that predicts joint torque from the position command and the recent joint errors and velocities."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 6,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.695,
+        "x1": 0.493,
+        "y1": 0.792
+      },
+      "what": "The handcrafted state machine that the learned selector replaces.",
+      "howToRead": "Boxes are behaviors and arrows are transitions, with the condition written beside each arrow. X is the tilt between the world z axis and the base z axis.",
+      "finding": "Switching depends only on tilt and base height. Joint positions are not checked, which is the cause of the failure in Fig. 11.",
+      "originalCaption": "Fig. 4: FSM for behavior selection.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 6,
+      "crop": {
+        "x0": 0.507,
+        "y0": 0.067,
+        "x1": 0.922,
+        "y1": 0.184
+      },
+      "what": "The training simulator, with a learned actuator model and random elements.",
+      "howToRead": "Desired joint positions enter at the top left and pass through 12 actuator models to the rigid-body simulator. Observations return along the bottom, where noise is added.",
+      "finding": "The policy sees noisy observations, and the actuator model uses a history of joint errors and velocities.",
+      "originalCaption": "Fig. 5: Simulation for ANYmal.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.066,
+        "x1": 0.923,
+        "y1": 0.199
+      },
+      "what": "Two recoveries on the real robot from difficult starting poses.",
+      "howToRead": "Each row is one trial, with time increasing to the right in steps of 0.5 s. Row A starts with the legs under the base; row B starts almost upside down.",
+      "finding": "==result:Both trials end with the robot standing at ~3.5 s (Fig. 6)==. In row A the robot first tips onto its side to free its legs.",
+      "originalCaption": "Fig. 6: ANYmal recovering from arbitrary configurations.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.234,
+        "x1": 0.923,
+        "y1": 0.377
+      },
+      "what": "The robot falls after a kick and gets up again.",
+      "howToRead": "Read left to right, then the second row. Frames are 0.2 s apart.",
+      "finding": "The robot is knocked over, rights itself and is back on its legs at 3.0 s.",
+      "originalCaption": "Fig. 7: ANYmal reacting to a kick.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.065,
+        "x1": 0.923,
+        "y1": 0.201
+      },
+      "what": "The same recovery in simulation and on the real robot.",
+      "howToRead": "Top row is simulation, bottom row is the real robot, with frames every 0.5 s. The color bar gives the active behavior: red self-righting, orange standing up, green locomotion.",
+      "finding": "==result:Behavior switches occur at ~2.1 s and ~2.5 s (Fig. 8) in both simulation and reality==, rounded to one decimal.",
+      "originalCaption": "Fig. 8: Comparison between simulation and experiments. ANYmal trots in 1 m/s after standing up. The snapshots are taken every 0.5 seconds and the color bars represents the active behavior. The numbers represent the time of the switching and rounded to the first decimal place. (Sim) Simulated ANYmal with the initial state obtained from the experiment. (Real) Deploying the recovery controller on the real robot. We used the same noises and randomized dynamic properties as in simulation and did not hand-tune any number to matched the motions of the simulation and the experiment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.305,
+        "x1": 0.494,
+        "y1": 0.417
+      },
+      "what": "Base height over time from the simulation, the height network and TSIF.",
+      "howToRead": "Horizontal axis is time in seconds, vertical axis is height in meters. Green is simulation, dashed orange is the network, dash-dotted blue is TSIF. The shaded part is self-righting.",
+      "finding": "TSIF starts far below zero and swings during self-righting, while the network stays close to the simulated curve. All three agree once the robot stands.",
+      "originalCaption": "Fig. 9: Estimated base height from different sources. Self-righting policy runs in the shaded region. (neural network & TSIF) Output of the height estimator network and TSIF during the experiment in Fig. 8.Real. (simulation) Computed height from the simulation in Fig. 8.Sim.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F11",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.306,
+        "x1": 0.922,
+        "y1": 0.371
+      },
+      "what": "A failed recovery with the handcrafted state machine.",
+      "howToRead": "Five frames in the order of their numbers, without time stamps.",
+      "finding": "The state machine starts standing up at a bad moment and the robot falls again.",
+      "originalCaption": "Fig. 11: A corner case of our FSM. It switches to standing up policy at a bad timing and falls.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is getting up after a fall hard for a legged robot?",
+      "kind": "intro",
+      "lead": "Recovery involves many uncertain contacts, which defeats controllers built on models or fixed sequences. The paper combines separately learned behaviors under a learned selector instead of training one policy for everything.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A fallen robot has to push against the ground and swing its legs without hitting itself. Optimization methods usually need analytic models and often a predefined contact sequence, and both are hard to obtain here. Existing recovery controllers use handcrafted sequences, simplified models or extra parts such as a tail. They fail in corner cases, for example when the legs are stuck under the base.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The same group had already trained a self-righting policy in simulation and moved it to the real robot. Learning several skills in one policy remains difficult, because performance on each skill often drops. Earlier work with separately trained behaviors and a learned selector showed human-like motion, but in simulation.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            },
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "This paper applies that hierarchy to fall recovery on a real quadruped. It also adds ==new:a learned state estimator that works while the robot is lying down with contacts it cannot observe==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Method",
+      "heading": "Three behaviors, one selector and one height estimator",
+      "kind": "method",
+      "lead": "Each behavior is trained alone with its own cost, then frozen while the selector and the height estimator are trained together. All training is in simulation, with a learned actuator model and randomized physics to help transfer.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Overview"
+        },
+        {
+          "type": "text",
+          "md": "At each step the selector reads the current state, the command and its own previous choice, and activates one behavior. That behavior sends joint position targets to the actuators. TSIF supplies the base state, except for base height, which comes from the height network.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors split the task because, in their experience, one policy for all tasks slipped often and kept very conservative postures. Separate training also makes each cost simpler and lets each policy be debugged alone on the robot.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Input: only signals that can be trusted"
+        },
+        {
+          "type": "text",
+          "md": "The inputs grow from one behavior to the next (Table I):\n\n- **Self-righting:** gravity vector, base angular velocity, joint positions and velocities, history of joint position errors and velocities, previous joint targets.\n- **Standing up:** the above plus base linear velocity.\n- **Locomotion:** the above plus velocity commands and estimated base height.\n- **Selector:** the above plus the previous choice as a one-hot vector.\n- **Height estimator:** gravity vector, joint positions and velocities, and the joint history.",
+          "sources": [
+            {
+              "section": "II-B",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "TSIF relies on feet that do not slip, so position and linear velocity drift after a fall. Self-righting therefore uses neither linear position nor linear velocity. Horizontal position and yaw are left out everywhere because an IMU cannot observe them.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Cost terms"
+        },
+        {
+          "type": "text",
+          "md": "Every cost is a weighted sum of the terms in Table II. The numerical weights are not reported. Velocity errors pass through a bounded kernel, since with an unbounded cost the agent often prefers to end the episode early.",
+          "sources": [
+            {
+              "section": "II-C",
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "K(e|\\alpha)=\\frac{-1}{e^{\\alpha e}+2+e^{-\\alpha e}},\\qquad \\alpha>0",
+          "symbols": [
+            {
+              "symbol": "K",
+              "meaning": "bounded cost, between -0.25 (no error) and 0"
+            },
+            {
+              "symbol": "e",
+              "meaning": "error term, such as the velocity tracking error; inside an exponent, the base e is Euler's number"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "sensitivity to the error"
+            }
+          ],
+          "purpose": "Keeps the velocity costs bounded, so that terminating early is not attractive, and makes the terms easier to balance."
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Behaviors"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Self-righting",
+              "definition": "From any pose to an upright base and a sitting joint configuration. Training starts from drops at 0.5 m with random joint positions. Ends only at the time limit. Runs at 20 Hz."
+            },
+            {
+              "name": "Standing up",
+              "definition": "From any sitting configuration to standing, with an added height cost. Starts near upright and ends only at the time limit. Runs at 100 Hz."
+            },
+            {
+              "name": "Locomotion",
+              "definition": "Tracks commands drawn from ±1 m/s forward, ±0.4 m/s lateral and ±1.2 rad/s turning. Ends when a joint limit is violated or the robot falls. Runs at 200 Hz."
+            }
+          ],
+          "source": {
+            "section": "II-D, II-I",
+            "page": 4
+          }
+        },
+        {
+          "type": "equation",
+          "tex": "C_{sr}=k_o c_o+k_{jp}c_{jp}+k_a c_a+k_{bi}c_{bi}+k_{bs}c_{bs}+k_{c,in}c_{c,in}+k_{ad}c_{ad}+k_{jslim}c_{jslim}+k_\\tau c_\\tau",
+          "symbols": [
+            {
+              "symbol": "C_{sr}",
+              "meaning": "self-righting cost (name added here)"
+            },
+            {
+              "symbol": "k_{(\\cdot)}",
+              "meaning": "weight of each term; values not reported"
+            },
+            {
+              "symbol": "c_o",
+              "meaning": "distance of the gravity vector from the upright direction"
+            },
+            {
+              "symbol": "c_{jp}",
+              "meaning": "joint angle difference from the sitting configuration"
+            },
+            {
+              "symbol": "c_a",
+              "meaning": "joint acceleration"
+            },
+            {
+              "symbol": "c_{bi}",
+              "meaning": "mean impulse on contacts other than the feet"
+            },
+            {
+              "symbol": "c_{bs}",
+              "meaning": "slip speed at the contact points"
+            },
+            {
+              "symbol": "c_{c,in}",
+              "meaning": "number of self-collision points"
+            },
+            {
+              "symbol": "c_{ad}",
+              "meaning": "change between successive actions"
+            },
+            {
+              "symbol": "c_{jslim}",
+              "meaning": "joint speed limit term"
+            },
+            {
+              "symbol": "c_\\tau",
+              "meaning": "squared joint torque"
+            }
+          ],
+          "purpose": "Defines the self-righting task. The orientation weight is the largest, so the robot turns upright first; the other terms prevent violent or jerky motion."
+        },
+        {
+          "type": "text",
+          "md": "Each policy outputs 12 values that become position targets for low-gain PD controllers at the joints. The reference point depends on the behavior.",
+          "sources": [
+            {
+              "section": "II-D2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi_d=k\\,o_t+\\phi_n\\ \\text{(locomotion)},\\qquad \\phi_d=k\\,o_t+\\phi_t\\ \\text{(self-righting, standing up)}",
+          "symbols": [
+            {
+              "symbol": "\\phi_d",
+              "meaning": "desired joint positions"
+            },
+            {
+              "symbol": "k",
+              "meaning": "scaling parameter"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "policy output"
+            },
+            {
+              "symbol": "\\phi_n",
+              "meaning": "nominal standing configuration"
+            },
+            {
+              "symbol": "\\phi_t",
+              "meaning": "current joint positions"
+            }
+          ],
+          "purpose": "Maps the policy output to joint targets. Offsets from the current position widen exploration and speed up learning of self-righting; offsets from standing keep locomotion near a useful pose."
+        },
+        {
+          "type": "text",
+          "md": "All policies have two tanh hidden layers: 128 and 128 units for self-righting and standing up, 128 and 256 for locomotion. Penalties on torque, velocity, acceleration and action change start near zero and grow during training. Without this curriculum the agent settled into not moving.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "Behavior selector"
+        },
+        {
+          "type": "text",
+          "md": "The selector must bring the robot back to a state from which it can walk. It has two hidden layers of 128 tanh units and a softmax output over the three behaviors. The pretrained behaviors count as part of its environment, and it starts from the initial states of a randomly chosen behavior.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "C_{sel}=k_\\omega c_\\omega+k_v c_v+k_o c_o+k_h c_h+k_{pw}c_{pw}+k_{ad}c_{ad}+k_{jslim}c_{jslim}+k_\\tau c_\\tau",
+          "symbols": [
+            {
+              "symbol": "C_{sel}",
+              "meaning": "selector cost (name added here)"
+            },
+            {
+              "symbol": "k_{(\\cdot)}",
+              "meaning": "weight of each term; values not reported"
+            },
+            {
+              "symbol": "c_\\omega, c_v",
+              "meaning": "angular and linear velocity tracking error through the kernel K"
+            },
+            {
+              "symbol": "c_o",
+              "meaning": "orientation error"
+            },
+            {
+              "symbol": "c_h",
+              "meaning": "1 if base height is below 0.35, otherwise 0"
+            },
+            {
+              "symbol": "c_{pw}",
+              "meaning": "positive mechanical joint power"
+            },
+            {
+              "symbol": "c_{ad}",
+              "meaning": "change between successive actions"
+            },
+            {
+              "symbol": "c_{jslim}",
+              "meaning": "joint speed limit term"
+            },
+            {
+              "symbol": "c_\\tau",
+              "meaning": "squared joint torque"
+            }
+          ],
+          "purpose": "Rewards returning to upright walking at the commanded velocity. The power term saves energy; the action and torque terms smooth the transitions."
+        },
+        {
+          "type": "subheading",
+          "number": "II-F",
+          "text": "Height estimation"
+        },
+        {
+          "type": "text",
+          "md": "The height network has the same structure as the selector, but with softsign units and no softmax. It is fitted by squared error to the true simulated height. ==new:It is trained together with the selector so that both see the same distribution of states==. After a warm-up period, the selector uses the estimated height instead of the true one (Algorithm 1). ==caveat:The estimate assumes flat ground==.",
+          "sources": [
+            {
+              "section": "II-E, II-F",
+              "page": 5
+            },
+            {
+              "section": "II-F",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-G",
+          "text": "Handcrafted alternative"
+        },
+        {
+          "type": "text",
+          "md": "Before the learned selector, the authors tuned a state machine by trial and error, shown in Fig. 4. It moves to standing up when the tilt stays below 20° for 0.5 s, which also gives TSIF time to converge. It moves to locomotion above 0.35 m base height, and returns to self-righting above 35° tilt or below 0.4 m.",
+          "sources": [
+            {
+              "section": "II-G",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "II-H",
+          "text": "Simulation"
+        },
+        {
+          "type": "text",
+          "md": "Training uses the RaiSim rigid-body simulator with a learned actuator network, as in Fig. 5. The actuator network has two layers of 32 softsign units and is trained on real data.",
+          "sources": [
+            {
+              "section": "II-H",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Several quantities are randomized so that the policies tolerate modeling errors:\n\n- **Link masses:** up to 10% of the original value.\n- **Base center of mass:** up to 3 cm in each direction, per episode.\n- **Collision shapes:** position and shape, amounts not reported.\n- **Friction coefficient:** uniform from 0.8 to 2.0, at every time step.\n- **Observation noise:** up to 0.2 m/s linear velocity, 0.25 rad/s angular velocity, 0.5 rad/s joint velocity and 0.05 rad joint position. Noise on base linear velocity and position grows when all four legs lose contact, to imitate TSIF.",
+          "sources": [
+            {
+              "section": "II-H",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-I",
+          "text": "Implementation"
+        },
+        {
+          "type": "text",
+          "md": "The selector runs at 50 Hz, and the height estimator at 400 Hz with TSIF. When the selector changes behavior, the new policy is evaluated at once, so the slow 20 Hz step of self-righting is often cut short. The robot holds still until a history buffer of 0.05 s is full.",
+          "sources": [
+            {
+              "section": "II-I",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Result and Discussion",
+      "heading": "Does it recover on the real robot, and what does each part add?",
+      "kind": "experiment",
+      "lead": "The controller recovers from almost every fall, and its behavior switches match the simulation closely. The value of the learned height and the learned selector is shown by example cases, not by measured success rates.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed controller",
+              "definition": "Three behaviors, the learned selector and the height estimator, on the real ANYmal."
+            },
+            {
+              "name": "Fallen start",
+              "definition": "The robot begins on the ground in one of 50 different configurations."
+            },
+            {
+              "name": "Disturbance",
+              "definition": "The robot is disturbed while walking or standing, for example by a kick. 50 trials."
+            },
+            {
+              "name": "Without height estimator",
+              "definition": "The controller deployed without the height network. Number of trials not reported."
+            },
+            {
+              "name": "FSM selector",
+              "definition": "The handcrafted state machine of Fig. 4. Its success rate was not measured."
+            },
+            {
+              "name": "Height reference",
+              "definition": "Height from a simulation started at the same initial state. There was no motion capture, so true height on the robot is unknown."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Robustness"
+        },
+        {
+          "type": "results",
+          "title": "Recovery trials on the real robot",
+          "columns": [
+            "Test",
+            "Trials",
+            "Outcome"
+          ],
+          "rows": [
+            [
+              "Fallen start",
+              "50",
+              "Base upright within 5 s in all trials"
+            ],
+            [
+              "Disturbance while walking or standing",
+              "50",
+              "Failures for this test alone not reported"
+            ],
+            [
+              "Both tests together",
+              "more than 100 falls",
+              "3 failures, success rate above 97%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "III-A",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows two hard starting poses. With its legs trapped under the base, the robot tips onto its side to free them and then turns upright. It also recovers from a nearly upside-down pose.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 7 the robot is kicked over and gets up again. The authors saw no noticeable delay when the selector changes behavior.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Self-righting failed ==caveat:when a joint position reached 2π or more, which the policy hardly met in training==. The joints can wind up that far, but the authors consider it very unlikely in a fall from walking. They suggest a modulo operation on the joint positions as a fix; no test of it is reported.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Comparison to simulation"
+        },
+        {
+          "type": "text",
+          "md": "The same controller was run in simulation and on the robot from the same initial state and velocity command. ==result:The switches come at ~2.1 s and ~2.5 s in both cases== (Fig. 8). ==caveat:This is one matched trial, compared by eye==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "8",
+              "page": 7
+            },
+            {
+              "figure": "8",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 compares the height estimates for that trial. TSIF has a very large error while the robot lies down and fluctuates during self-righting. ==result:The network stays within 1 cm RMS of the simulated height==. ==caveat:The reference is a simulation of the same maneuver, not the robot's measured height==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "Without the height network, a wrong height sometimes triggers a bad switch. In Fig. 10 of the paper, the selector chooses locomotion while the robot is still lying down, and the robot jumps and hits itself.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "10",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "FSM behavior selector"
+        },
+        {
+          "type": "text",
+          "md": "The state machine missed corner cases such as the one in Fig. 11, even after much tuning, and its transitions are often not smooth. The authors still call it robust enough for field use. ==caveat:They did not measure its success rate, because the choice of corner cases would decide the result==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "11",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F11"
+        },
+        {
+          "type": "text",
+          "md": "This case could be fixed by checking joint positions before standing up. The deeper problem is that each such fix takes more design iterations and robot experiments.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "Reliable recovery, so far only on flat ground",
+      "kind": "conclusion",
+      "lead": "Splitting recovery into three learned behaviors made the tasks easier to define and to debug on the robot. The method will fail on steep or rough ground until training covers such terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors consider the height estimator crucial for reliable maneuvers. ==caveat:Training and tests cover flat ground only, and failure is expected on large slopes or rough ground==. They plan to randomize the terrain in simulation and to estimate its properties.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Train behaviors separately, then learn only the switching. Each cost stays simple and each policy can be debugged alone on the robot.",
+    "Leave drifting estimates out of the inputs. Self-righting needs only gravity direction, angular velocity and joint data.",
+    "Train the state estimator together with the policy that uses it, so that both see the same states, including fallen ones.",
+    "Use joint targets relative to the current position for getting up, and relative to a nominal stance for walking.",
+    "Check joint wind-up beyond 2π after a fall. It is the failure cause the authors name."
+  ],
+  "limitations": [
+    {
+      "text": "The controller was trained and tested on flat ground only and will fail on large inclinations or rough ground.",
+      "by": "author"
+    },
+    {
+      "text": "The success rate of the handcrafted state machine was not measured, so there is no number for the benefit of the learned selector.",
+      "by": "author"
+    },
+    {
+      "text": "There was no motion capture, so the height estimate could only be compared with simulation.",
+      "by": "author"
+    },
+    {
+      "text": "No earlier recovery controller and no single-policy version is compared in numbers. The case for the hierarchy rests on the authors' experience.",
+      "by": "reading"
+    },
+    {
+      "text": "The effect of removing the height estimator is shown by one example, without a failure rate.",
+      "by": "reading"
+    },
+    {
+      "text": "Cost weights, disturbance strength, training time and the distribution of recovery times are not reported, which makes the work hard to reproduce or compare.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section II-F says the height is computed from body orientation and joint positions, while Table I also lists joint velocities and a joint history as inputs.",
+    "The FSM in Fig. 4 enters locomotion above 0.35 m but returns to self-righting below 0.4 m, so the two conditions overlap between 0.35 m and 0.4 m.",
+    "The joint speed cost in Table II is printed with the joint position instead of its velocity, and with a sign that penalizes staying below the limit.",
+    "The softmax sum in Section II-E runs from 0 to 3 although there are only three behaviors, and the joint sums in Table II run from 0 to 12 for 12 joints.",
+    "Section III-A reports that all 50 fallen starts became upright within 5 seconds and that the maneuver failed three times overall, without saying in which test the failures occurred."
+  ]
+}

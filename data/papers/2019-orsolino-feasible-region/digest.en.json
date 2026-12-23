@@ -1,0 +1,1012 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "The feasible region is a 2D support region that ==new:accounts for joint-torque limits as well as friction==, computed with a modified Iterative Projection algorithm at 50 Hz or more. On the HyQ quadruped with a 10 kg load, planning with it ==result:keeps a minimum joint torque margin of 29 N m, against 21 N m with the friction region==.",
+  "heroFigure": "F5",
+  "overview": {
+    "problem": "The classical support region says where the center of mass (CoM) can be without the robot tipping or slipping. It ignores motor limits, so a robot can fail to hold its own weight even when its CoM is inside. The earlier 6D wrench polytopes include torque limits but run at only about 3 to 10 Hz on a quadruped.",
+    "proposal": "The authors ==new:add each leg's torque limits as linear force constraints to the Iterative Projection algorithm==. It then returns the 2D set of CoM positions that satisfy friction and torque limits together. This set is used online to choose CoM targets and footholds.",
+    "validation": "Computation time is measured over 1000 tests, and the planner is run on HyQ in simulation and on hardware. ==result:The minimum torque margin rises from 35 to 39 N m in simulation== compared with friction-only planning. ==caveat:The region assumes static conditions, so only slow crawl gaits are tested==."
+  },
+  "contributions": [
+    "A modified Iterative Projection algorithm that ==new:includes joint-torque limits as wrench or force polytope constraints==.",
+    "The local feasible region, valid near one configuration, and ==new:a global version that depends on the contacts and not on the horizontal CoM position==.",
+    "An online planner that picks CoM targets and footholds on arbitrary terrain from the feasible region, for a given step sequence and timing.",
+    "Hardware experiments on HyQ in which footholds and the CoM trajectory adapt to the terrain."
+  ],
+  "terms": [
+    {
+      "term": "Friction region",
+      "definition": "The classical support region for any contact geometry: all horizontal CoM positions where contact forces inside the friction cones can balance gravity. Written Y_f."
+    },
+    {
+      "term": "Actuation region",
+      "definition": "All horizontal CoM positions where the joint torques can hold the weight, ignoring friction. Written Y_a."
+    },
+    {
+      "term": "Local feasible region",
+      "definition": "All horizontal CoM positions that satisfy friction and torque limits with the same contact forces. Written Y_fa. It is accurate only near the current joint configuration."
+    },
+    {
+      "term": "Global feasible region",
+      "definition": "The set of CoM positions the robot can really move to and hold, with the configuration updated for each position. Written G_fa. It still depends on body height and trunk orientation."
+    },
+    {
+      "term": "Wrench polytope",
+      "definition": "The set of contact forces (and torques) that one limb can produce within its joint-torque limits in a given configuration."
+    },
+    {
+      "term": "AWP, FWP, CWC",
+      "definition": "Actuation Wrench Polytope, Feasible Wrench Polytope and Contact Wrench Cone. They are the 6D counterparts of the actuation, feasible and friction regions."
+    },
+    {
+      "term": "Iterative Projection (IP)",
+      "definition": "The algorithm of Bretl and Lall. It finds a 2D convex region by repeatedly pushing the CoM as far as possible in one direction and refining an inner and an outer polygon."
+    },
+    {
+      "term": "Sequential Iterative Projection (SIP)",
+      "definition": "Repeated use of IP while the CoM moves along one direction. It ends at a vertex of the global feasible region."
+    },
+    {
+      "term": "Feasibility margin r",
+      "definition": "Shortest distance from the CoM projection to an edge of the local feasible region. Negative means the CoM is outside."
+    },
+    {
+      "term": "Minimum joint torque margin",
+      "definition": "The smallest gap, over all joints, between the current torque and its nearest limit. Written r_τ."
+    },
+    {
+      "term": "Crawl",
+      "definition": "A static quadruped gait. One foot swings while the trunk is still, then the trunk moves with all four feet on the ground."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.55,
+        "y0": 0.068,
+        "x1": 0.878,
+        "y1": 0.294
+      },
+      "what": "The force polytope of each leg of the HyQ robot.",
+      "howToRead": "Each grey box A1 to A4 is the set of forces one foot can apply within the torque limits of its three joints. Compare the shape and tilt between legs.",
+      "finding": "Each leg has its own polytope with 6 facets and 8 vertices, and its shape depends on the leg's configuration.",
+      "originalCaption": "Fig. 3: Representation of the wrench polytopes A_i on the feet of the HyQ robot (i = 0, ..., n_c is the leg index).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.535,
+        "y0": 0.705,
+        "x1": 0.89,
+        "y1": 0.876
+      },
+      "what": "One step of the Iterative Projection algorithm.",
+      "howToRead": "Blue is the true region, red the inner polygon and grey the outer polygon. Dashed lines are the updates after searching in direction a_i.",
+      "finding": "Each search adds one extreme CoM position to the inner polygon and one cut to the outer polygon, so the true region is squeezed between them.",
+      "originalCaption": "Fig. 4: Single step of Bretl and Lall's iterative projection algorithm",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.068,
+        "x1": 0.485,
+        "y1": 0.186
+      },
+      "what": "The friction region and the feasible region under the HyQ robot.",
+      "howToRead": "Light grey is the classical friction region and dark grey the feasible region. Left is four feet on the ground, right is three.",
+      "finding": "The feasible region covers only part of the friction region, so ==new:some CoM positions that look stable exceed the torque limits==.",
+      "originalCaption": "Fig. 5: Classical friction region (light gray) and feasible region (dark gray) in four-stance (a) and triple-stance (b) conditions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.268,
+        "x1": 0.9,
+        "y1": 0.51
+      },
+      "what": "Histograms of the solve time of the Iterative Projection algorithm.",
+      "howToRead": "The horizontal axis is time in ms and the vertical axis is the count over 1000 tests. Rows are friction only (red), torque limits only (green) and both (blue). Columns are three and four contacts.",
+      "finding": "Torque limits add several milliseconds, but nearly all solves with both constraints stay below 15 ms for three contacts and 20 ms for four.",
+      "originalCaption": "Fig. 6: Computation time of the IP algorithm with only friction cone constraints (red), only wrench polytope constraints (green) and both friction and actuation constraints (blue). These statistics were collected on a 4-core Intel(R) Core(TM) i5-4440 CPU @ 3.10 GHz processor.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F11",
+      "role": "mechanism",
+      "page": 12,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.068,
+        "x1": 0.48,
+        "y1": 0.205
+      },
+      "what": "How the SIP algorithm finds the global feasible region.",
+      "howToRead": "The dashed triangle joins the three contacts. Left: coloured curves are the local regions recomputed as the CoM moves along one search direction. Right: the search is repeated in eight directions.",
+      "finding": "The CoM guess and the edge of the local region meet at a point on the border of the global region. Several directions together give a polygon that approximates it.",
+      "originalCaption": "Fig. 11: Visual representation of the estimation of the global feasible region using the SIP algorithm.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F14",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.216,
+        "x1": 0.462,
+        "y1": 0.442
+      },
+      "what": "A simulation that tests whether the feasibility margin predicts a torque violation.",
+      "howToRead": "All plots share the time axis. From the top: vertical load, sideways CoM displacement, torque violation flag and feasibility margin. The yellow line marks the end of the load increase, the red line the first violation.",
+      "finding": "==result:The torque flag switches to 1 at about the time the margin reaches zero==, so the region's edge matches the real limit in this test.",
+      "originalCaption": "Fig. 14: Validation of the distance between the CoM projection and the edges of the feasible region Y_fa: one of joint-torque limits is hit (i.e. β = 1) approximately at the same time when the feasibility margin r becomes negative (lower plot).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F15",
+      "role": "result",
+      "page": 16,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.147,
+        "x1": 0.482,
+        "y1": 0.361
+      },
+      "what": "Minimum joint torque margin over time for the two planners.",
+      "howToRead": "Top is simulation, bottom is hardware. Blue is the feasible-region planner and red the friction-region planner, which the legend calls heuristic walk. Dashed lines mark the lowest value of each run; higher is better.",
+      "finding": "The lowest margin is higher with the feasible region in both plots, but the walk takes longer.",
+      "originalCaption": "Fig. 15: minimum joint torque margin in simulation and hardware experiments.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is the support region not enough?",
+      "kind": "intro",
+      "lead": "Stability measures for legged robots check contacts and friction but leave out what the motors can deliver. The paper brings torque limits into a 2D region that is fast enough for online planning.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The support polygon, and its extensions to uneven contacts such as the Contact Wrench Cone, tell whether contact forces can balance the robot. Joint-torque limits are usually handled only in the controller. That works while the robot is far from its limits, but complex terrain can force it into configurations close to them.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors' earlier 6D polytopes, the AWP and the FWP, include torque limits and also cover dynamic motion. They are slow: the FWP takes about 0.1 s for three stance feet (10 Hz) and runs at about 3 Hz for four. Online planning was then possible only near a nominal configuration.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The idea here is to give up dynamics to gain speed. If gravity is the only external force and accelerations are negligible, ==new:torque limits can be projected directly to 2D CoM positions== without building the 6D polytope.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Background",
+      "heading": "Two building blocks: force polytopes and Iterative Projection",
+      "kind": "background",
+      "lead": "Each limb's torque limits define a polytope of possible contact forces. The Iterative Projection algorithm turns force constraints into a 2D region of balanced CoM positions.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "From joint torques to contact forces"
+        },
+        {
+          "type": "text",
+          "md": "The torque limits of a limb form a box in joint space. The limb's Jacobian maps this box to a polytope of forces at the foot or hand. For a floating-base robot the paper computes one polytope per limb and drops the six base equations, which would couple the limbs. Fig. 3 shows the result for HyQ, where each leg has three joints and a point foot.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            },
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{A}_i=\\left\\{\\mathbf{f}_i\\in\\mathbb{R}^m \\mid \\exists\\,\\boldsymbol{\\tau}_i\\in\\mathbb{R}^{n_l}\\ \\text{s.t.}\\ \\mathbf{g}(\\mathbf{q}_i)=\\boldsymbol{\\tau}_i+\\mathbf{J}(\\mathbf{q}_i)^T\\mathbf{f}_i,\\ -\\boldsymbol{\\tau}_i^{lim}\\le\\boldsymbol{\\tau}_i\\le\\boldsymbol{\\tau}_i^{lim}\\right\\}",
+          "number": "11",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{A}_i",
+              "meaning": "static wrench polytope of limb i"
+            },
+            {
+              "symbol": "\\mathbf{f}_i",
+              "meaning": "contact force or wrench of limb i"
+            },
+            {
+              "symbol": "m",
+              "meaning": "dimension of the contact wrench: 3 for point contacts, 6 when contact torques are included"
+            },
+            {
+              "symbol": "\\boldsymbol{\\tau}_i,\\ \\boldsymbol{\\tau}_i^{lim}",
+              "meaning": "joint torques of limb i and their limits"
+            },
+            {
+              "symbol": "n_l",
+              "meaning": "number of actuated joints of the limb"
+            },
+            {
+              "symbol": "\\mathbf{q}_i",
+              "meaning": "joint positions of limb i"
+            },
+            {
+              "symbol": "\\mathbf{g}(\\mathbf{q}_i)",
+              "meaning": "gravity torque from the limb's own weight"
+            },
+            {
+              "symbol": "\\mathbf{J}(\\mathbf{q}_i)",
+              "meaning": "Jacobian of limb i"
+            }
+          ],
+          "purpose": "Defines which contact forces a limb can produce when the robot is still. Heavier legs shift the polytope down and leave less usable force."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "From contact forces to a 2D region"
+        },
+        {
+          "type": "text",
+          "md": "The Iterative Projection algorithm of Bretl and Lall starts from an inner and an outer polygon. Fig. 4 shows one iteration:\n\n1. Take the edge of the inner polygon that cuts off the largest part of the outer one.\n2. Push the CoM as far as possible in that direction while static balance and friction cones hold. This is a second-order cone program, or a linear program if the cones are replaced by pyramids.\n3. Refine both polygons and stop when their areas differ by less than a tolerance.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "With friction constraints only, the result is the friction region. A faster method exists (the revisited incremental projection of Del Prete et al.), but it handles only cones and not the bounded polytopes needed here.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "The 2D Local Feasible Region",
+      "heading": "One extra constraint makes the support region aware of torque limits",
+      "kind": "method",
+      "lead": "Adding the limbs' force polytopes to every step of Iterative Projection gives the local feasible region. It solves in under 20 ms for a quadruped, but it holds only near the current configuration.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Input, projection, output"
+        },
+        {
+          "type": "text",
+          "md": "The inputs are the contact positions, surface normals, friction coefficients, and each limb's Jacobian, gravity torque and torque limits. The polytopes of all limbs in contact are stacked into one matrix inequality. ==new:This inequality is added to the friction and balance constraints in each optimization step==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "17-21",
+              "page": 6
+            },
+            {
+              "section": "III-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\max_{\\mathbf{c}_{xy},\\,\\mathbf{f}}\\ \\mathbf{a}_i^T\\mathbf{c}_{xy}\\quad\\text{s.t.}\\quad \\mathbf{A}_1\\mathbf{f}+\\mathbf{A}_2\\mathbf{c}_{xy}=\\mathbf{t},\\quad \\|\\mathbf{B}\\mathbf{f}\\|_2\\le\\mathbf{u}^T\\mathbf{f},\\quad \\mathbf{C}\\mathbf{f}\\le\\mathbf{d}",
+          "number": "Alg. 2, step III",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{c}_{xy}",
+              "meaning": "horizontal CoM position"
+            },
+            {
+              "symbol": "\\mathbf{f}",
+              "meaning": "all contact forces"
+            },
+            {
+              "symbol": "\\mathbf{a}_i",
+              "meaning": "search direction in iteration i"
+            },
+            {
+              "symbol": "\\mathbf{A}_1",
+              "meaning": "grasp matrix of the contacts"
+            },
+            {
+              "symbol": "\\mathbf{A}_2,\\ \\mathbf{t}",
+              "meaning": "terms for the moment and force of gravity"
+            },
+            {
+              "symbol": "\\mathbf{B},\\ \\mathbf{u}",
+              "meaning": "friction cones, built from the surface normals and friction coefficients"
+            },
+            {
+              "symbol": "\\mathbf{C},\\ \\mathbf{d}",
+              "meaning": "stacked limb Jacobians, and stacked gravity torques combined with torque limits"
+            }
+          ],
+          "purpose": "Finds the farthest CoM position in one direction that keeps balance, friction and torque limits. The last constraint is the addition to the original algorithm."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{Y}_{fa}=\\left\\{\\mathbf{c}_{xy}\\in\\mathbb{R}^2 \\mid \\exists\\,\\mathbf{f}\\in\\mathbb{R}^{m n_c}\\ \\text{s.t.}\\ (\\mathbf{c}_{xy},\\mathbf{f})\\in\\mathcal{C}\\cap\\mathcal{A}\\right\\}",
+          "number": "25",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{Y}_{fa}",
+              "meaning": "local feasible region"
+            },
+            {
+              "symbol": "\\mathcal{C}",
+              "meaning": "CoM positions and forces that satisfy balance and friction"
+            },
+            {
+              "symbol": "\\mathcal{A}",
+              "meaning": "CoM positions and forces that satisfy balance and torque limits"
+            },
+            {
+              "symbol": "n_c",
+              "meaning": "number of contacts"
+            },
+            {
+              "symbol": "m",
+              "meaning": "dimension of each contact wrench"
+            }
+          ],
+          "purpose": "Defines the output: CoM positions for which one set of forces meets all constraints at once."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 compares the result with the classical region. Without the friction constraint, the same algorithm gives the actuation region, which suits contacts that can also pull. Hands on a ladder and feet on the ground can be mixed by choosing the constraints per contact.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:The region must be recomputed at every configuration change==, because the polytopes depend on the leg Jacobians. The friction region changes only when the contacts change.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B, III-C",
+          "text": "Relation to 6D polytopes, and speed"
+        },
+        {
+          "type": "text",
+          "md": "The 2D regions are slices of the 6D objects with only gravity acting: horizontal forces and yaw moment are zero, and the vertical force equals the weight. Projecting directly to 2D avoids computing the 6D polytope.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 gives solve times over 1000 tests on a 4-core Intel i5-4440 with a tolerance of 10⁻⁶ m². With pyramids of four facets, HyQ has 10 inequalities per foot and a humanoid with 6 joints per leg has 16. The limits below hold in 99.5% of the computations.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "6",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "Speed with friction and torque limits on a quadruped",
+          "columns": [
+            "Stance",
+            "Solve time, 2D region",
+            "Rate, 2D region",
+            "Rate, earlier 6D FWP"
+          ],
+          "rows": [
+            [
+              "Three feet",
+              "below 15 ms",
+              "66 Hz",
+              "about 10 Hz"
+            ],
+            [
+              "Four feet",
+              "below 20 ms",
+              "50 Hz",
+              "about 3 Hz"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "III-C",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "The FWP rates come from the authors' earlier work and are quoted in Section I. ==result:The 2D region reaches at least 50 Hz with four stance feet, against about 3 Hz for the 6D FWP==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            },
+            {
+              "section": "III-C",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D, III-E",
+          "text": "What the region tells you, and how load changes it"
+        },
+        {
+          "type": "text",
+          "md": "A CoM inside the region means that at least one valid set of forces exists. It does not give those forces; a whole-body controller has to find them. A CoM outside means that friction, torque limits or both will be violated. The region can therefore also serve as a benchmark for controllers.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The paper computes regions for HyQ under loads from 500 N to 1400 N with three and four feet on the ground. The heavier the load, the smaller the region. Without friction constraints, the actuation region can extend beyond the friction region, because a contact may then pull on the ground.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "8",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:The feasible region is not simply the overlap of the friction and actuation regions==. It always lies inside that overlap. A CoM position may satisfy each constraint with different forces, yet have no single set of forces that satisfies both.",
+          "sources": [
+            {
+              "section": "III-E",
+              "equation": "29",
+              "page": 9
+            },
+            {
+              "section": "III-E",
+              "page": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "The Global Actuation and Feasible Regions",
+      "heading": "Which CoM positions can the robot really move to and hold?",
+      "kind": "method",
+      "lead": "The local region can include positions that become infeasible once the robot moves there. The global region updates the configuration along the way, at a higher computing cost.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors move the CoM along a segment with fixed feet and recompute the local region each time. The region shifts and changes shape. At the ends of the segment the CoM lies outside its own local region, so the robot cannot hold that position even though the region is not empty.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "9",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The global feasible region is the set of CoM positions where the robot can hold its weight, given its kinematics, torque limits, one-sided contacts and friction. ==new:It depends on the contacts and not on the horizontal CoM position==. ==caveat:It still depends on body height and trunk orientation==.",
+          "sources": [
+            {
+              "section": "IV",
+              "table": "II",
+              "page": 10
+            },
+            {
+              "section": "IV-A",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two sampling methods are shown on the JVRC-1 humanoid. One tests a regular grid inside the friction region and joins the valid cells. The other uses random points with Voronoi cells and needs less than half as many samples for the same area.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "10",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Sequential Iterative Projection"
+        },
+        {
+          "type": "text",
+          "md": "The SIP algorithm avoids sampling the whole area. As shown in Fig. 11, it works along one direction at a time:\n\n1. Solve inverse kinematics for the current CoM guess.\n2. Compute the local feasible region for that configuration.\n3. Find where the search direction crosses the region's edge.\n4. Move the guess toward that point by a gain, and repeat until the distance is below a tolerance.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "11",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F11"
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{\\mathbf{c}}_{k+1}=\\hat{\\mathbf{c}}_k+\\alpha(\\mathbf{e}-\\hat{\\mathbf{c}}_k)",
+          "number": "Alg. 3, step VII",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\mathbf{c}}_k",
+              "meaning": "CoM guess at iteration k"
+            },
+            {
+              "symbol": "\\mathbf{e}",
+              "meaning": "point where the search direction meets the edge of the local region"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "step gain; its value is not reported"
+            }
+          ],
+          "purpose": "Moves the CoM guess to a vertex of the global feasible region. Repeating it in many directions gives the full region."
+        },
+        {
+          "type": "text",
+          "md": "Computing times for the global region are not reported. The paper only says they are much higher than for the local region, so the online planner uses the local one.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "3D feasible volume"
+        },
+        {
+          "type": "text",
+          "md": "Stacking global regions for different body heights gives a 3D volume. The example is JVRC-1 on a vertical ladder, with feet that push and hands that can pull. Friction alone would allow any horizontal CoM position there. The volume is bounded in height by torque limits or by kinematic singularities, so ==new:it also constrains CoM height, which static methods normally cannot see==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "12",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Center of Mass and Foothold Planning",
+      "heading": "How does the region choose the CoM target and the next foothold?",
+      "kind": "method",
+      "lead": "After each touchdown the planner moves the CoM only as far as needed to enter a shrunken feasible region. At each lift-off it picks the foothold that gives the largest feasible region.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The planner is built for a static crawl with a predefined step sequence and timing. The critical phase is the swing, when three legs carry the robot and the trunk is still. The planner uses the distance between the CoM and the region's edge as its safety margin.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 12
+            },
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\max_{r}\\ \\ \\mathbf{a}_i^T\\mathbf{c}_{xy}+\\|\\mathbf{a}_i\\|_2\\,r\\le b_i,\\quad i=0,\\dots,N_h",
+          "number": "31",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "feasibility margin: radius of the largest circle around the CoM that fits in the region"
+            },
+            {
+              "symbol": "\\mathbf{c}_{xy}",
+              "meaning": "horizontal CoM position"
+            },
+            {
+              "symbol": "\\mathbf{a}_i,\\ b_i",
+              "meaning": "normal and offset of edge i of the local feasible region"
+            },
+            {
+              "symbol": "N_h",
+              "meaning": "number of edges"
+            }
+          ],
+          "purpose": "Measures how far the robot is from slipping or from a torque limit when it is still."
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "CoM target"
+        },
+        {
+          "type": "text",
+          "md": "At touchdown the planner computes the local feasible region for the next three stance feet. The joint configuration is predicted with the older heuristic planner. If the CoM is already inside, it stays. If not, the target is ==new:the closest point on the region, which avoids unnecessary sideways or backward motion==. A polynomial trajectory leads there while all four feet are on the ground.",
+          "sources": [
+            {
+              "section": "V-A",
+              "equation": "32",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "For robustness, the region is shrunk by moving its vertices toward the centroid. Scaling the torque limits instead would not help at edges set by friction. The centroid is cheaper than the Chebyshev center, but it gives a smaller margin when the region is not symmetric.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:A positive margin only says that some valid torques exist==. A whole-body controller that does not enforce torque limits may still reach one of them.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Foothold choice"
+        },
+        {
+          "type": "text",
+          "md": "The planner works in these steps at each lift-off:\n\n1. Sample candidate footholds around the default step, along the direction of motion. The example uses eight.\n2. Correct their height with the terrain map.\n3. Discard those near an edge, out of reach, or causing a shin collision.\n4. Predict the CoM and the joint configuration for the next three-leg phase, and compute the feasible region for each candidate.\n5. Choose the candidate with the largest area.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "13",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Area is used instead of the margin because several candidates often share the same margin when the nearest edge is set by friction. On flat ground, far from the torque limits, the default step is kept.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Simulation and Experimental Results",
+      "heading": "Does planning with the feasible region keep torques away from their limits?",
+      "kind": "experiment",
+      "lead": "The feasibility margin reaches zero at about the moment a joint hits its limit in simulation. Planning with the feasible region gives a larger worst-case torque margin than planning with the friction region, in simulation and on HyQ.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Friction-region walk (baseline)",
+              "definition": "Keeps the CoM inside the scaled friction region. It uses the same foothold strategy as the proposed method, so only the CoM planning differs."
+            },
+            {
+              "name": "Feasible-region walk (proposed)",
+              "definition": "Keeps the CoM inside the scaled feasible region, which covers friction and torque limits."
+            },
+            {
+              "name": "Margin validation",
+              "definition": "Simulated HyQ. A vertical load on the CoM grows from 0 to 600 N, then the robot moves sideways under constant load."
+            },
+            {
+              "name": "Pallet, simulation",
+              "definition": "HyQ crosses a 22 cm high pallet with its two lateral legs on it and the other two on flat ground."
+            },
+            {
+              "name": "Rough terrain, hardware",
+              "definition": "HyQ walks over bricks and plastic tiles with a 10 kg load on the trunk."
+            },
+            {
+              "name": "Torque violation flag β",
+              "definition": "0 if all joint torques are within their limits, 1 otherwise."
+            },
+            {
+              "name": "Minimum joint torque margin r_τ",
+              "definition": "Smallest distance of any joint torque to its limit. It is evaluated only while three legs are on the ground. It replaces the feasibility margin, which would favor the proposed method by design."
+            },
+            {
+              "name": "Number of trials",
+              "definition": "Not reported. One time series per method and scenario is shown."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 15
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Is the margin meaningful?"
+        },
+        {
+          "type": "text",
+          "md": "As the load grows, the feasibility margin falls from 0.24 m to about 0.06 m. The load is then held and the robot shifts sideways. Fig. 14 shows that ==result:the margin reaches zero after about 0.12 m, at about the time the first joint hits its torque limit==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "14",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F14"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Walking on rough terrain and with a load"
+        },
+        {
+          "type": "results",
+          "title": "Minimum joint torque margin during triple support",
+          "columns": [
+            "Scenario",
+            "Friction-region walk",
+            "Feasible-region walk"
+          ],
+          "rows": [
+            [
+              "22 cm pallet, simulation",
+              "35 N m",
+              "39 N m"
+            ],
+            [
+              "Bricks and tiles with 10 kg load, hardware",
+              "21 N m",
+              "29 N m"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "15",
+            "page": 15
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 15 shows the margin over time. ==result:The worst case improves by 4 N m in simulation and by 8 N m on hardware over the friction-region walk==. In simulation the baseline has its lowest value near the end, when the last leg steps down from the pallet.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "15",
+              "page": 15
+            },
+            {
+              "section": "VI-B",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F15"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:The safer walk is slower: up to 21 s in simulation, against 14 s for the baseline==. The planner takes more and shorter steps before it leaves the pallet. Neither method's reported minimum reaches a torque limit, so the test shows a larger reserve and not an avoided failure.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion",
+      "heading": "A fast static test for friction and torque limits together",
+      "kind": "conclusion",
+      "lead": "The local feasible region can be checked online at 50 Hz or more for contacts at any position and orientation. The global region and the 3D volume are slower and are meant for analysis and offline planning.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors see further uses in showing how payload depends on configuration, in walking with a damaged limb, in grasping and in industrial arms.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned work:\n\n- include trunk orientation and inertial accelerations, which relaxes the static assumption\n- find a closed-form solution to replace Iterative Projection\n- replace foothold sampling with gradient-based optimization",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "Why are 6D polytopes slower than cones?",
+      "kind": "appendix",
+      "lead": "The appendix collects definitions from computational geometry. Its main point is that sums of cones are cheap while sums of bounded polytopes are not.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "To combine several contacts, their force sets are added with a Minkowski sum. For two cones, it is enough to stack their rays, which takes O(p₁ + p₂) time. For two bounded polytopes it takes O(p₁ · p₂). This is why the friction-only wrench cone is fast to compute and the FWP is slow.",
+          "sources": [
+            {
+              "section": "VII-B",
+              "equation": "48",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A CoM inside the support polygon is not enough. Check torque limits too when the robot is loaded or its legs are in awkward configurations.",
+    "Friction and torque limits must be imposed on the same contact forces. Intersecting the two separate regions is too optimistic.",
+    "For quasi-static motion, projecting straight to 2D is much faster than building the 6D wrench polytope.",
+    "Use the local region for online planning near the current configuration, and the global region to ask how far the robot can really move.",
+    "A positive feasibility margin needs a torque-aware whole-body controller to be of use."
+  ],
+  "limitations": [
+    {
+      "text": "The method assumes static conditions. The region is not valid while the base moves, and dynamic gaits are left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "The local region holds only near the current configuration, and the global region is too slow for online replanning.",
+      "by": "author"
+    },
+    {
+      "text": "A positive margin does not ensure that the controller stays within the torque limits, because it may distribute the forces differently.",
+      "by": "author"
+    },
+    {
+      "text": "The planner comparison rests on one time series per method and scenario. The number of trials and the variation are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The baseline never reaches a torque limit in the reported walks, so the experiments do not show a failure that the new planner prevents. The longer duration is a cost that is not weighed.",
+      "by": "reading"
+    },
+    {
+      "text": "The humanoid examples only show computed regions. Walking and planning are tested on HyQ alone, and the global region has no timing data or physical check.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section I claims a speed-up of 20 times over wrench polytopes. The rates it quotes, 10 Hz to 66 Hz and 3 Hz to 50 Hz, give about 7 and 17 times.",
+    "The caption of Fig. 9 says triangles mark CoM positions outside their local region and squares those inside. The legend and Section IV say the opposite.",
+    "Section IV describes the CoM segment of Fig. 9 as running from (0, -0.3) to (0, +0.3), but the plot shows it along x. The legend gives the offsets in cm while the axes are in m.",
+    "Section III-C says a smaller tolerance would raise the rate, while Section II-C says a low tolerance means longer solve times.",
+    "The scaling factor in Fig. 13 is 0.8 in the text of Section V-A and 0.65 in the caption.",
+    "Equations 19 to 21 write the torque limits as one inequality per joint, although Equation 11 has an upper and a lower limit, and Section III-C counts two per joint.",
+    "Section III-E says the set A includes friction cone constraints, but Equation 22 does not contain them.",
+    "The conclusion describes the robot crossing a pallet with a 10 kg load. Section VI-B describes the pallet in simulation without mentioning a load, and the 10 kg load on bricks and tiles on hardware.",
+    "Fig. 15 labels the baseline as heuristic walk, while the text calls it the friction-region based walk.",
+    "The outline places the humanoid simulations in Section VI, but they appear in Sections III and IV."
+  ]
+}

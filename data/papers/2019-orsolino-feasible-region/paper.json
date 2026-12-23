@@ -10,24 +10,27 @@
     "Victor Barasuol",
     "Claudio Semini"
   ],
-  "venue": "IEEE T-RO",
-  "date": "2019-03",
+  "venue": "not reported",
+  "date": null,
   "links": {
     "arxiv": "1903.07999",
-    "code": "https://github.com/orsoromeo/jet-leg"
+    "code": "https://github.com/orsoromeo/jet-leg",
+    "video": "https://youtu.be/nmd_8jxtVbU"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
-    "safety-viability"
+    "safety-viability",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Defines the center-of-mass region that satisfies both friction and joint-torque limits==. On HyQ, ==result:the minimum torque margin rises from 21 to 29 Nm==.",
-    "ko": "==new:마찰과 관절 토크 한계를 모두 만족하는 무게중심 영역==을 정의했다. HyQ에서 ==result:최소 토크 여유를 21Nm에서 29Nm로 높였다==."
+    "en": "The feasible region is a 2D support region that ==new:accounts for joint-torque limits as well as friction==, computed with a modified Iterative Projection algorithm at 50 Hz or more. On the HyQ quadruped with a 10 kg load, planning with it ==result:keeps a minimum joint torque margin of 29 N m, against 21 N m with the friction region==.",
+    "ko": "feasible region은 ==new:마찰뿐 아니라 관절 토크 한계까지 고려하는== 2D 지지 영역이며, 수정한 Iterative Projection 알고리즘으로 50 Hz 이상의 속도로 계산한다. HyQ 4족 로봇에 10 kg 하중을 싣고 이 영역으로 계획하면 ==result:최소 관절 토크 여유 29 N m를 유지하며 마찰 영역을 쓸 때는 21 N m이다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "dc7daf52b48c0dde54323abc461f611910e9c5ecee3e088a49a294fb0925115f",
+  "hero": "F5.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -37,10 +40,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:50:20.571Z",
       "message": null
     }
   }

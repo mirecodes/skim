@@ -1,0 +1,691 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "결정 트리 앙상블이 Spot 로봇의 관절 위치, 속도, 토크를 3.6 s 동안 읽어 ==new:사람 라벨러가 표시했을 시점보다 먼저 slip을 예측한다==. 현장 데이터에서 ==result:F-score는 look-ahead가 없을 때 84%이고 720 ms look-ahead에서는 82%이다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "사족보행 로봇은 미끄럽고 고르지 않은 지면에서 미끄러져 넘어지며, 사후에 복구하려면 시간이 들거나 임무를 포기해야 한다. 카메라와 lidar는 어둡거나 안개가 끼거나 시야가 가려진 곳에서 성능이 떨어지고, 고유수용 감각은 보통 slip이 일어난 뒤에야 이를 알려 준다.",
+    "proposal": "저자들은 최근 관절 신호 이력에서 slip 확률을 학습하고, 확률이 0.5를 넘으면 Spot을 crawl 또는 amble 보행으로 전환한다. slip을 라벨링할 때 ==new:이상 탐지기가 먼저 기록을 좁혀 주므로 사람은 의심스러운 프레임만 확인한다==.",
+    "validation": "동굴과 지하철 터미널에서 각각 약 30분씩 수집한 여섯 번의 주행 데이터로 모델을 교차 검증한 뒤 실제 로봇에서 실행했다. ==result:모든 프레임을 확인하는 방식과 비교해 라벨링 작업량이 67% 줄었다==. ==caveat:로봇 시험은 look-ahead 0으로 수행했으며 정성적으로만 보고된다==."
+  },
+  "contributions": [
+    "예측한 slip 확률에 따라 다리 로봇의 보행을 실시간으로 전환하는 제어 아키텍처.",
+    "카메라나 lidar 없이 ==new:고유수용 감각 이력만으로 slip을 미리 예측하는== slip 모델.",
+    "전문가가 확인해야 하는 프레임 수를 줄이는 준지도 라벨링 및 학습 파이프라인.",
+    "실제 동굴과 버려진 지하철 터미널에서 수집한 데이터를 이용한 평가와 Spot 배치 실험."
+  ],
+  "terms": [
+    {
+      "term": "Proprioceptive history",
+      "definition": "36개 관절 신호의 최근 k개 샘플이다. 12개 관절의 위치, 속도, 토크로 이루어진다. 선택된 윈도우는 3.6 s이며 60개 샘플에 해당한다."
+    },
+    {
+      "term": "Look-ahead",
+      "definition": "모델에 입력되는 가장 최근 샘플과 전문가가 표시한 slip 사이의 시간이다. 0이면 현재 시점의 slip을 탐지한다는 뜻이다."
+    },
+    {
+      "term": "Crawl mode",
+      "definition": "항상 세 발이 지면에 닿아 있는 보수적인 보행이다."
+    },
+    {
+      "term": "Amble mode",
+      "definition": "한 번에 한 발씩 착지하는 보수적인 보행이다."
+    },
+    {
+      "term": "Isolation forest",
+      "definition": "무작위 분할을 하는 트리로 구성된 비지도 이상치 탐지기이다. 샘플이 트리를 통과하는 평균 경로 길이로 얼마나 정상에 가까운지를 측정한다."
+    },
+    {
+      "term": "Borderline oversampling",
+      "definition": "클래스 경계 근처에서 희소 클래스의 새 샘플을 만든다. 경계는 SVM의 서포트 벡터로 찾는다."
+    },
+    {
+      "term": "Mean decrease in impurity",
+      "definition": "입력 특징의 중요도 점수이다. 해당 특징으로 분할할 때 트리 안에서 클래스가 섞인 정도가 얼마나 줄어드는지에 근거한다."
+    },
+    {
+      "term": "Safe mode",
+      "definition": "slip 확률이 0.5를 넘을 때 반환되는 상태이다. 로봇은 이후 60 s 동안 crawl 또는 amble 보행을 사용한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.513,
+        "y0": 0.214,
+        "x1": 0.915,
+        "y1": 0.515
+      },
+      "what": "데이터 수집 현장에서 촬영한 Spot 사진이다.",
+      "howToRead": "패널 a와 f는 Valentine Cave, b는 Wells Cave, c, d, e는 로스앤젤레스 지하철 터미널이다. 지면과 조명을 비교한다.",
+      "finding": "현장은 거친 용암과 미끄러운 석회암에서 평평하고 특징 없는 바닥까지 다양하며 대부분 조명이 어둡다.",
+      "originalCaption": "Fig. 1. Spot field data collection from different sites: a) and f) Valentine Cave in Lava bed with rough ground surface, steep uniform-slopes and boulders, b) Wells cave, a limestone cave with a slippery surface and steep slopes, c) and d) Abandoned LA subway terminal with dusty terrain, cluttered and narrow doorways) e) LA subway with wide spaces and feature-less surfaces",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.7,
+        "x1": 0.475,
+        "y1": 0.891
+      },
+      "what": "관절 센싱에서 보행 전환까지 이어지는 온라인 루프이다.",
+      "howToRead": "동굴 사진에서 시작해 화살표를 따라 오른쪽의 센싱과 slip 모델로 간 뒤 아래쪽의 임계값 검사로 내려온다. 위로 향하는 분기는 로봇 위치를 이용한 선택적 costmap 갱신이다.",
+      "finding": "slip 확률이 임계값을 넘으면 safe mode가 60 s 동안 활성화된다.",
+      "originalCaption": "Fig. 2. Overview of the slip- aware traversability architecture for legged robots. (Parts of the figure adapted from: [15])",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.143,
+        "y0": 0.064,
+        "x1": 0.858,
+        "y1": 0.199
+      },
+      "what": "slip 모델을 만드는 오프라인 파이프라인이다.",
+      "howToRead": "초록색 데이터 저장소에서 왼쪽에서 오른쪽으로 읽는다. 마름모는 사람의 확인 단계이며 거부된 후보는 이상 탐지로 되돌아간다. 화살표의 라벨은 다음 단계로 전달되는 데이터이다.",
+      "finding": "사람은 이상 탐지기가 이미 표시한 프레임만 본다.",
+      "originalCaption": "Fig. 3. Pipeline for training the learning-based slip prediction model. First, an unsupervised anomaly detection marks anomalous sequences in the robot state history. A human annotator confirms if the event is a slip. The minority class then gets up-sampled and the features reduced. With this data an isolation forest model gets trained. For evaluation the probability of slip is predicted based on a sequence of robot states. If the probability is above a certain threshold a ’Safe Mode’ gets returned.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.064,
+        "x1": 0.915,
+        "y1": 0.224
+      },
+      "what": "slip 전후와 정상 보행 전후의 평균 관절 신호이다.",
+      "howToRead": "행은 위치, 속도, 토크이고 열은 12개 관절이다. 빨강은 slip, 파랑은 slip이 없는 경우이며 띠는 표준편차를 나타낸다. 가로축은 slip까지의 시간으로 -1.5 s에서 1.5 s이다.",
+      "finding": "평균 위치는 두 클래스 사이에 뚜렷한 차이가 있지만 띠가 겹치므로 신호 하나에 단일 임계값을 적용해서는 둘을 잘 구분하지 못한다.",
+      "originalCaption": "Fig. 4. Mean and standard deviation of different input features for a time window of 50 samples around slip (in red). The mean and standard deviation of an equally sized window around no-slip are shown in blue (the samples around which the no-slip window is created are sampled randomly).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.281,
+        "x1": 0.91,
+        "y1": 0.396
+      },
+      "what": "이력 길이에 따른 Precision, Recall, F-score이다.",
+      "howToRead": "가로축은 0에서 6 s까지의 이력 길이이다. 검정은 모든 특징을, 빨강은 중요한 특징만 사용한 결과이다. 곡선이 더 이상 오르지 않는 지점을 찾는다.",
+      "finding": "점수는 이력이 길어질수록 오르다가 약 3.6 s 이후 평평해진다. 줄인 특징 집합도 전체 집합과 같은 수준의 성능을 낸다.",
+      "originalCaption": "Fig. 5. Evaluation of using different lengths of proprioceptive history information on the model performance. Black curves show the performance of models using complete history information and red curves show the performance of models using only the important information in the history of same length.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.613,
+        "x1": 0.91,
+        "y1": 0.725
+      },
+      "what": "look-ahead 시간에 따른 Precision, Recall, F-score이다.",
+      "howToRead": "가로축은 0에서 1.2 s까지의 look-ahead이다. 검정은 모든 특징을, 빨강은 중요한 특징만 사용한 결과이다. 곡선이 평평하면 일찍 예측해도 손해가 적다는 뜻이다.",
+      "finding": "Precision은 거의 평평하게 유지되고 Recall과 F-score는 look-ahead가 길어질수록 서서히 떨어진다.",
+      "originalCaption": "Fig. 7. F-score of slip predictions into the future using a complete 3.6s history of robot state history (black) and using only the important instances of the robot state history in the 3.6s window (red). The important features are obtained using mean decrease in impurity by using this feature.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.066,
+        "x1": 0.889,
+        "y1": 0.206
+      },
+      "what": "slip을 탐지한 뒤 동굴을 걷는 Spot의 프레임 열 장이다.",
+      "howToRead": "번호 1에서 10까지 따라간다. 로봇은 경사면 옆에서 왼쪽에서 오른쪽으로 이동한다.",
+      "finding": "로봇은 탐지 이후 crawl mode로 계속 이동한다. 이 프레임들만으로는 소요 시간이나 성공률을 알 수 없다.",
+      "originalCaption": "Fig. 8. Time series of frames showing the Spot robot in crawl mode during field deployment near a sloped surface in a cave after detecting a slip event.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "왜 로봇 자신의 관절로 slip을 예측하는가?",
+      "kind": "intro",
+      "lead": "slip이 일어난 뒤에 반응하면 늦을 수 있으므로 로봇은 넘어지기 전에 보행을 바꿔야 한다. 저자들은 관절 신호만으로 이를 할 수 있으며 카메라, lidar, 발 센서의 약점을 피할 수 있다고 주장한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "동기가 되는 사례는 마찰이 낮고 경사, 잔해가 있으며 빛이 거의 없는 석회암 광산의 구조 로봇이다. 그곳에서 넘어지면 복구에 시간이 들거나 임무가 끝난다. 더 안전한 보행을 일찍 선택하면 이를 막을 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 방법에는 각각 한계가 있다.\n\n- **카메라와 lidar**는 앞쪽 지형을 보지만 저조도, 안개, 가림에 취약하며 접촉 자체는 측정하지 못한다.\n- **발의 힘 또는 촉각 센서**는 slip을 직접 측정하지만 반복되는 충격에 손상된다.\n- 온보드 신호에 대한 **임계값과 상태 기계**는 튜닝한 시나리오에서는 동작하지만 외삽 성능이 나쁘다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "고유수용 감각은 처리가 가볍고 어둠 속에서도 동작하지만 로봇 앞쪽을 내다볼 수 없다. 이 논문은 ==new:관절 신호의 시간 이력만으로 slip을 예측하도록 학습하여== 이 문제를 해결한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Problem Formulation",
+      "heading": "시간 윈도우에 대한 이진 분류로서의 slip 예측",
+      "kind": "background",
+      "lead": "과제는 최근 k개의 센서 샘플을 n 스텝 뒤 slip의 확률로 대응시키는 것이다. 가능한 모든 모델을 탐색하는 것은 현실적으로 불가능하므로 다음 절에서 탐색 범위를 트리 앙상블로 제한한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "각 시간 스텝의 입력은 d = 36개 값이며 네 다리의 두 hip 축과 한 knee 축의 위치, 속도, 토크이다. 라벨은 로봇이 미끄러지면 1이고 그렇지 않으면 0이다. 로봇 상태는 costmap에 쓰이는 2차원 위치뿐이다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{slip}(y_{t+n}) = J(\\mathbf{x}_{t-k:t};\\theta)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "p_{slip}",
+              "meaning": "slip 확률로 0과 1 사이의 값"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "시간 t+n의 이진 slip 라벨"
+            },
+            {
+              "symbol": "n",
+              "meaning": "look-ahead이며 n ≥ 0"
+            },
+            {
+              "symbol": "\\mathbf{x}_{t-k:t}",
+              "meaning": "시간 t-k부터 t까지의 고유수용 감각 이력"
+            },
+            {
+              "symbol": "k",
+              "meaning": "이력의 길이"
+            },
+            {
+              "symbol": "J",
+              "meaning": "slip 예측 모델"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "모델 파라미터"
+            }
+          ],
+          "purpose": "모델을 정의한다. 과거 관절 신호의 윈도우를 입력으로 받아 미래 slip의 확률을 출력한다."
+        },
+        {
+          "type": "equation",
+          "tex": "J^*,\\theta^* = \\operatorname*{argmax}_{J,\\theta}\\left[y_{t+n}\\log J(\\mathbf{x}_{t-k:t},\\theta) + (1-y_{t+n})\\log\\left(1-J(\\mathbf{x}_{t-k:t},\\theta)\\right)\\right]",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "J^*,\\theta^*",
+              "meaning": "최적 모델과 그 파라미터"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "시간 t+n의 실제 slip 라벨"
+            },
+            {
+              "symbol": "J(\\mathbf{x}_{t-k:t},\\theta)",
+              "meaning": "이력 윈도우에 대해 예측한 slip 확률"
+            }
+          ],
+          "purpose": "이상적인 목적 함수인 라벨의 로그 우도를 나타낸다. 논문은 이를 직접 풀지 않고 트리 앙상블로 근사한다."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Predictive Proprioception for Agile Robot Exploration (PrePARE)",
+      "heading": "원시 관절 로그에서 보행 전환까지",
+      "kind": "method",
+      "lead": "오프라인에서는 이상 탐지기와 사람이 slip을 라벨링하고 트리 앙상블이 이를 예측하도록 학습한다. 온라인에서는 확률이 0.5를 넘으면 로봇이 60 s 동안 보수적인 보행으로 전환한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "아키텍처"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 온라인 루프를 보여 준다. 관절 센싱이 slip 모델에 입력되고 그 출력은 임계값 τ와 비교된다. 임계값을 넘으면 ==new:예측한 slip 확률 자체가 crawl 또는 amble mode를 작동시키며== 이는 60 s 동안 유지된다. 그 시간 안에 추가 slip이 탐지되지 않으면 로봇은 일반 보행으로 돌아간다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 참양성률과 거짓양성률에 대한 예비 분석 후에 τ = 0.5를 택했으며 그 데이터는 보고하지 않는다. slip 확률과 로봇 위치를 이용해 traversability 지도에서 미끄러운 영역의 비용을 높일 수도 있다. 이 옵션에 대한 결과는 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "입력 데이터"
+        },
+        {
+          "type": "text",
+          "md": "12 자유도의 Boston Dynamics Spot이 각각 약 30분씩 여섯 번의 주행을 기록했다. Fig. 1은 현장 대부분을 보여 준다.\n\n- Valentine Cave: 가파르고 험한 표면을 가진 용암 동굴이다.\n- Wells Cave: 잔해, 좁은 통로, 낮은 천장이 있는 석회암 동굴이다.\n- 로스앤젤레스의 버려진 지하철 터미널: 먼지가 많고 어수선한 구역과 넓고 특징 없는 구역이 함께 있다.\n- Lava Beds의 Mammoth Cave: 모래 경사면과 잔해 더미가 있는 용암 동굴이다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "text": "사람이 참여하는 라벨링"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 학습 파이프라인을 보여 준다. Isolation forest가 라벨 없이 특이한 샘플을 표시한다. 근처의 slip을 놓치지 않도록 표시된 각 샘플을 중심으로 1초 길이의 윈도우를 남긴다. ==new:그다음 사람은 재생 시뮬레이션에서 이 윈도우만 보고== slip이 있는 프레임을 표시한다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "text": "균형 맞추기와 학습"
+        },
+        {
+          "type": "text",
+          "md": "slip은 드물기 때문에 두 클래스의 크기가 같아질 때까지 클래스 경계 근처에서 새 slip 샘플을 생성한다. 이는 학습 데이터에만 적용한다. 그런 다음 약한 입력 특징을 제거한다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "예측기는 P개의 결정 트리로 구성된 앙상블이며 각 트리는 부트스트랩 샘플로 학습한다. 모든 노드는 Gini impurity가 가장 낮아지는 특징과 값으로 분할한다. 그리드 탐색은 P를 50에서 1000까지, 최대 깊이를 5에서 25까지 다룬다. 선택된 값은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{slip}(y_{t+n}) = \\frac{1}{P}\\sum_{p=1}^{P} E_p(\\mathbf{x}_{t-k:t},\\Theta^*_p)",
+          "symbols": [
+            {
+              "symbol": "P",
+              "meaning": "앙상블의 트리 수"
+            },
+            {
+              "symbol": "E_p",
+              "meaning": "p번째 결정 트리"
+            },
+            {
+              "symbol": "\\Theta^*_p",
+              "meaning": "트리 p가 학습한 분할 특징과 값"
+            },
+            {
+              "symbol": "\\mathbf{x}_{t-k:t}",
+              "meaning": "고유수용 감각 이력 윈도우"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "시간 t+n의 slip 라벨"
+            }
+          ],
+          "purpose": "Algorithm 2의 마지막 줄이다. slip 확률은 모든 트리 출력의 평균이다."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "slip을 얼마나 일찍 그리고 얼마나 안정적으로 예측할 수 있는가?",
+      "kind": "experiment",
+      "lead": "3.6 s의 이력을 쓰면 모델은 주석이 달린 slip 720 ms 전까지 95% precision을 유지하며 recall은 80%에서 77%로만 떨어진다. 로봇 시험은 look-ahead 없이 수행했으므로 조기 경고는 기록된 데이터에서만 확인되었다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "All features",
+              "definition": "전체 이력을 사용하는 트리 앙상블이다. 3.6 s 동안 36개 신호의 60개 샘플이며 입력은 2160개이다."
+            },
+            {
+              "name": "Important features",
+              "definition": "각 신호에서 중요도가 낮은 시점을 제외한 동일한 모델이다. 남긴 개수는 보고되지 않는다."
+            },
+            {
+              "name": "External baseline",
+              "definition": "없다. 임계값 방식이나 다른 학습 기반 탐지기와는 비교하지 않는다."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "어려운 현장 지형에서 기록한 Spot 보행이다. 결과는 현장별로 나누지 않고 합산한다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "이상으로 표시된 프레임 가운데 사람이 재생 시뮬레이션에서 slip으로 표시한 프레임이다. slip의 수는 보고되지 않는다."
+            },
+            {
+              "name": "Validation",
+              "definition": "학습 80%와 테스트 20%로 나눈 5-fold 교차 검증이다. 테스트 데이터는 oversampling하지 않는다."
+            },
+            {
+              "name": "Precision",
+              "definition": "논문에서 TPR / (TPR + FPR)로 정의하며 개수가 아닌 비율을 사용한다."
+            },
+            {
+              "name": "Recall and F-score",
+              "definition": "Recall은 TPR / (TPR + FNR)이다. F-score는 precision과 recall의 조화 평균이다."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "equation": "3-5",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "관절 신호에 slip 정보가 담겨 있는가?"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 slip 전후의 신호를 무작위로 고른 정상 샘플 전후의 신호와 비교한다. 분포는 겹치지만 모양과 수준이 다르며 이는 이 신호로 모델을 학습하는 것을 뒷받침한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "text": "이상 탐지가 라벨링 작업을 줄여 주는가?"
+        },
+        {
+          "type": "text",
+          "md": "탐지기는 실제 slip의 98% 이상을 표시한다. 1초 윈도우를 포함하더라도 ==result:사람이 살펴야 하는 데이터는 전체 기록보다 67% 적다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "이력은 얼마나 필요한가?"
+        },
+        {
+          "type": "text",
+          "md": "모델은 0초에서 6초까지의 이력으로 학습했다. Fig. 5에서 보듯 성능은 3.6 s까지 오르다가 평평해지므로 이후에는 이 길이를 사용한다. ==result:F-score는 3.6 s에서 84%이고 이력이 없을 때는 ~72% (Fig. 5)이다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "text": "어떤 입력이 중요한가?"
+        },
+        {
+          "type": "text",
+          "md": "대부분의 신호에서 오래된 샘플보다 최근 샘플이 더 중요하다. 많은 관절 위치가 속도와 토크보다 더 중요하다. 약한 입력을 제거하면 전체 모델과 비슷하거나 더 나은 성능을 얻는다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "얼마나 앞서 예측할 수 있는가?"
+        },
+        {
+          "type": "results",
+          "title": "3.6 s 이력을 사용한 slip 예측",
+          "columns": [
+            "Look-ahead",
+            "Precision",
+            "Recall",
+            "F-score"
+          ],
+          "rows": [
+            [
+              "0 ms",
+              "95%",
+              "80%",
+              "84%"
+            ],
+            [
+              "720 ms",
+              "95%",
+              "77%",
+              "82%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 1.2 s까지 완만한 감소를 보여 주며 이때도 F-score는 ~81% (Fig. 7)이다. ==result:720 ms에서 precision은 look-ahead가 없을 때 도달한 95%와 같다==. ==caveat:Recall 77%는 slip 네 번 중 약 한 번을 놓친다는 뜻이다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "PC에서 예측 한 번에 10 ms가 걸린다. 저자들은 복구 계획이나 보행 전환을 위해 700 ms 넘는 시간이 남는다고 결론짓는다. Spot이 보행을 바꾸는 데 필요한 시간은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "로봇에서도 동작하는가?"
+        },
+        {
+          "type": "text",
+          "md": "모델은 Spot에서 실시간으로 실행되어 더 안전한 보행으로 전환시켰다. Fig. 8은 동굴의 경사면 근처 사례 하나를 보여 준다. ==caveat:배치한 모델은 look-ahead 0을 사용했으며== 관찰자가 각 경보를 눈에 보이는 slip과 맞춰 볼 수 있도록 하기 위해서였다. 시험 횟수, 탐지 횟수, 오경보 횟수, 넘어짐 횟수는 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "8",
+              "page": 6
+            },
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "관절 이력은 전문가가 알아채기 전에 slip을 경고할 수 있다",
+      "kind": "conclusion",
+      "lead": "저자들은 고유수용 감각 이력만으로도 적은 연산으로 사람 라벨러보다 앞서 slip을 예측할 수 있다고 결론짓는다. 이를 극한 지형의 자율 탐사를 향한 한 걸음으로 본다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 파이프라인은 전문가의 작업을 줄이고 실패가 드물다는 문제에 대처하기 위한 것이다. 저자들은 로봇 시험을 실시간 능력의 증거로 제시한다. 구체적인 한계나 다음 단계는 언급하지 않는다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "3.6 s 동안의 관절 위치, 속도, 토크만으로 비전이나 발 센서 없이 현장 데이터에서 slip을 예측할 수 있다.",
+    "사람이 라벨링하기 전에 비지도 이상 탐지기를 실행하는 것은 긴 로그에서 드문 실패를 찾는 실용적인 방법이다.",
+    "look-ahead를 720 ms로 늘리면 recall은 3포인트, F-score는 2포인트 떨어진다.",
+    "최근 샘플과 관절 위치가 정보 대부분을 담고 있으므로 성능 손실 없이 입력을 줄일 수 있다.",
+    "조기 보행 전환의 이점은 아직 입증되지 않았다. slip이나 넘어짐이 줄었음을 측정한 시험이 없다."
+  ],
+  "limitations": [
+    {
+      "text": "고유수용 감각은 로봇 앞쪽을 내다볼 수 없으므로 아직 닿지 않은 지형에 대한 정보를 주지 못한다.",
+      "by": "author"
+    },
+    {
+      "text": "로봇은 look-ahead 0으로 배치되었으므로 720 ms 조기 경고는 폐루프에서 시험된 적이 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "임계값 탐지기나 다른 학습 모델 같은 외부 baseline이 없어 점수를 어디에 놓아야 할지 판단하기 어렵다.",
+      "by": "reading"
+    },
+    {
+      "text": "Precision은 비율로 계산된다. slip이 드물기 때문에 실제 보행 데이터에서 개수로 계산한 precision은 훨씬 낮을 수 있으며 오경보도 훨씬 많을 수 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "논문은 fold를 주행이나 현장 기준으로 나누었는지 밝히지 않는다. 같은 보행에서 나온 겹치는 윈도우가 학습 데이터와 테스트 데이터에 함께 들어가면 점수가 부풀려질 수 있으며 새로운 현장으로의 전이는 제시되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "라벨은 재생 영상의 육안 확인에서 나오며 발의 slip을 측정한 것이 아니다. 따라서 look-ahead는 slip의 물리적 시작이 아니라 사람이 slip을 알아챈 시점을 기준으로 한다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 3의 캡션은 isolation forest를 slip 모델로 학습한다고 하지만 Section III는 isolation forest를 이상 탐지에만 쓰고 예측에는 지도 학습 결정 트리 앙상블을 쓴다.",
+    "초록은 slip을 잠재적 넘어짐 720 ms 전까지 예측한다고 하지만 Section IV는 전문가가 표시한 slip까지의 look-ahead를 측정한다. 넘어짐은 라벨링되거나 평가되지 않는다.",
+    "Section IV는 95% precision을 예측한 slip 중 실제 slip의 비율로 해석한다. 클래스가 불균형할 때 참양성률과 거짓양성률을 쓰는 Eq. 3에서는 이 해석이 나오지 않는다.",
+    "보고된 F-score(84%와 82%)는 보고된 precision과 recall의 조화 평균(약 87%와 85%)보다 낮다. fold 평균 때문일 수 있으나 논문은 이를 밝히지 않는다.",
+    "초록은 평균 precision이 0.95보다 크다고 하지만 Section IV는 95%라고 한다.",
+    "결론은 모델을 여러 현장에 배치했다고 하지만 결과에는 동굴에서의 사례 하나만 나온다.",
+    "Fig. 7의 캡션은 F-score만 언급하지만 그림에는 precision과 recall도 나타난다."
+  ]
+}

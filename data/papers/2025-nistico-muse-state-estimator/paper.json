@@ -9,7 +9,7 @@
     "Geoff Fink",
     "Claudio Semini"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2025-03",
   "links": {
     "arxiv": "2503.12101",
@@ -24,10 +24,11 @@
     "slip"
   ],
   "tldr": {
-    "en": "Fuses several sensors and ==new:reduces the influence of slipping legs==. On the FSC dataset, ==result:translational RPE is 67.6% below Pronto and 26.7% below VILENS==.",
-    "ko": "여러 센서를 융합하면서 ==new:미끄러지는 다리의 영향을 줄인다==. FSC 데이터셋에서 ==result:병진 RPE가 Pronto보다 67.6%, VILENS보다 26.7% 작다==."
+    "en": "MUSE fuses IMU, leg kinematics and camera or LiDAR odometry, and ==new:trusts leg odometry less whenever a slip detector fires==. On the outdoor FSC dataset, ==result:translational RPE over 10 m is 0.11 m, against 0.15 m for VILENS and 0.34 m for Pronto==.",
+    "ko": "MUSE는 IMU, 다리 기구학, 카메라 또는 LiDAR odometry를 융합하며 ==new:slip detector가 작동할 때마다 leg odometry를 덜 신뢰한다==. 야외 FSC dataset에서 ==result:10 m 구간 translational RPE는 0.11 m로 VILENS의 0.15 m, Pronto의 0.34 m보다 낮다==."
   },
-  "hero": "hero.webp",
+  "koSource": "39d08653233927c911b4104ba50c872ee5009943bba499b1191ab3c8e837d62b",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -38,10 +39,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:26:53.599Z",
       "message": null
     }
   }

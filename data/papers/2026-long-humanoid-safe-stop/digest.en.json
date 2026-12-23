@@ -1,0 +1,1744 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Safe-Stop trains one emergency-stop policy for a humanoid together with ==new:two estimators that judge whether that stop can still succeed==, and switches to damping when either one disagrees. In simulation the gate ==result:wrongly approves 3.89% of true failures, against 14.30% for the same gate without a time window==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Humanoids usually answer an emergency stop with one fixed maneuver. During a fast run, sharp turn or aerial phase that maneuver can cause a worse fall than a controlled one. Existing fall predictors are trained on one behavior policy and need new failure data for each new task.",
+    "proposal": "The authors treat stopping as a reach-avoid problem: reach a stable stand before falling. ==new:A stop policy, a stop-probability critic and a reach-avoid value are trained once per robot, without task information==. The stop continues only while both estimates pass their thresholds over the last five control steps.",
+    "validation": "The method is tested on a simulated Unitree G1, on 59 motion clips in MuJoCo and on five clips on the real robot. ==result:The stop policy succeeds in 96.4% of 179,650 episodes started from unseen human-motion states==. ==caveat:The hardware trials test how well the RA value predicts failure; no gated-versus-ungated comparison is reported there==."
+  },
+  "contributions": [
+    "An emergency-stop formulation that ==new:separates how to stop, whether stopping is still feasible, and when to give up==.",
+    "Two complementary estimators: ==new:one learns from outcomes of the stop policy, the other from a reach-avoid backup on height, tilt and speed==.",
+    "A windowed agreement rule that ==result:cuts false approvals by 73% relative to the instantaneous dual decision==.",
+    "An evaluation on the Unitree G1 with unseen motion-capture states, a runtime trigger study and a 150-trial hardware check."
+  ],
+  "terms": [
+    {
+      "term": "Stoppable set",
+      "definition": "States from which the fixed stop policy reaches a safe stand before it falls. It depends on the state and the stop policy, not on the task that ran before."
+    },
+    {
+      "term": "Stop probability (P)",
+      "definition": "Learned estimate, from 0 to 1, that the stop policy will succeed from the current state. High is safe."
+    },
+    {
+      "term": "RA value (V)",
+      "definition": "Reach-avoidance value, a learned danger score. Low is safe; 0 is the nominal boundary. Its input signals are clipped to -1 to 1, but the learned output reaches ~1.5 (Fig. 8)."
+    },
+    {
+      "term": "Behavior policy",
+      "definition": "Whatever controller runs before the stop command, for example locomotion or motion tracking."
+    },
+    {
+      "term": "Sampling policy",
+      "definition": "The policy that generates pre-stop states during training only. Here it is an omnidirectional locomotion policy."
+    },
+    {
+      "term": "Fall policy",
+      "definition": "The fallback when stopping is judged infeasible. Here it only puts the joints into damping mode."
+    },
+    {
+      "term": "FPR",
+      "definition": "False-positive rate: the share of true stop failures that the rule wrongly approves as stoppable. This is the safety-critical error."
+    },
+    {
+      "term": "Miss@95",
+      "definition": "The share of true failures accepted when the threshold is set to keep 95% of true successes."
+    },
+    {
+      "term": "K",
+      "definition": "Length of the decision window in control steps. The deployed value is 5 at a 50 Hz control rate."
+    },
+    {
+      "term": "BONES-SEED",
+      "definition": "A dataset of 142,220 human motion animations. Its frames serve as out-of-distribution (OOD) start states."
+    },
+    {
+      "term": "Broken score",
+      "definition": "Contact force above 10 N, weighted by how vulnerable the body part is. Used for evaluation only."
+    },
+    {
+      "term": "CVaR5%",
+      "definition": "Mean broken score over the worst 5% of episodes, a measure of tail severity."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.272,
+        "x1": 0.825,
+        "y1": 0.471
+      },
+      "what": "Two hardware sequences on the Unitree G1, one that stops safely and one that falls, with both estimates over time.",
+      "howToRead": "Each row shows video frames above a plot. Red is the RA value (left axis, low is safe), blue is the stop probability (right axis, high is safe), and dashed lines are thresholds. The background turns red at the stop trigger.",
+      "finding": "In the top row the RA value stays low and the robot settles. In the bottom row the estimates turn bad around the trigger and the robot falls.",
+      "originalCaption": "Figure 1: Safe-stop accurately predicts the stoppability of the robot. Top: When the estimates lie in a recoverable range with low reach-avoidance value and high stop-probability estimate, triggering stop policy leads to a stable halt immediately. Bottom: When the estimates lie in an unrecoverable range, the stop policy leads to a fall as predicted.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 5,
+      "crop": {
+        "x0": 0.172,
+        "y0": 0.427,
+        "x1": 0.828,
+        "y1": 0.665
+      },
+      "what": "The training pipeline and the decision loop at deployment.",
+      "howToRead": "The top box is training: states are sampled, a stop is commanded, and one rollout buffer feeds three learned parts. The bottom box is deployment: state, two estimates, the last K values, the threshold check, and the active policy.",
+      "finding": "One set of stop rollouts trains the policy and both estimators. At deployment the first failed check hands control to the fall policy.",
+      "originalCaption": "Figure 2: Safe-Stop training and inference. Training samples pre-stop states under the sampling policy, issues a randomized stop command, and rolls out the stop policy to collect targets for the stop policy, stop-probability estimator, and RA value estimator. At deployment, Safe-Stop evaluates recent stop-probability and RA-value estimates and continues with the stop policy only when all K checks pass; otherwise switches to the fall policy",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.255,
+        "y0": 0.09,
+        "x1": 0.74,
+        "y1": 0.232
+      },
+      "what": "Failure rate of the stop policy against the difficulty score of each motion clip.",
+      "howToRead": "Each grey dot is one MuJoCo clip. Blue circles and red squares are the same five clips (H1 to H5) in simulation and on hardware. The x axis is the highest RA value seen before the stop.",
+      "finding": "==result:Failures concentrate at high difficulty: 45/50 trials fail at d ≥ 0.85, against 9/510 at d ≤ 0.6==.",
+      "originalCaption": "Figure 3: RA-guided runtime trigger study. Difficulty score d = max_t V(s_t) is measured in a behavior-only pre-scan. Gray dots show all 59 MuJoCo clips; blue circles and red squares show matched sim and hardware failure rates for H1–H5.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 8,
+      "crop": {
+        "x0": 0.172,
+        "y0": 0.087,
+        "x1": 0.505,
+        "y1": 0.21
+      },
+      "what": "Mean estimates over the first five steps, for good stops and for failures that passed the check at step 0.",
+      "howToRead": "Panel (a) is the stop probability, panel (b) the RA value. Green (TP) is episodes that do stop, red (FP) is wrongly approved failures, bands are interquartile ranges, and dashed lines are thresholds.",
+      "finding": "Good stops stay flat, while wrongly approved failures drift toward the unsafe side within five steps. This is why a window helps.",
+      "originalCaption": "Figure 4: Mean TP/FP estimator trajectories after stop activation (bands: IQR). Episodes pass the instantaneous gate at step 0; FP traces lose agreement within the K=5 window.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.178,
+        "y0": 0.141,
+        "x1": 0.825,
+        "y1": 0.389
+      },
+      "what": "Stop success on unseen motion states, grouped by speed at the stop command.",
+      "howToRead": "Bars are success rate (left axis). The orange line is the number of episodes on a log scale (right axis). Hatched bars have fewer than 50 episodes and should be ignored.",
+      "finding": "Success is 95% to 97% below 2 m/s, then falls to 90%, 69% and 53% in the next three speed bins.",
+      "originalCaption": "Figure 5: Stop success rate by initial speed on out-of-distribution motion data (96.4% overall). The policy maintains > 94% success below 2 m/s and degrades gracefully at higher speeds, with a clear recoverability boundary around 2–3 m/s. The apparent recovery of the final near-5 m/s bin is caused by a very small number of rare high-speed samples, so we do not interpret it as a monotonic trend.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.178,
+        "y0": 0.573,
+        "x1": 0.825,
+        "y1": 0.79
+      },
+      "what": "Predicted safety against observed success for both estimators on unseen motion states.",
+      "howToRead": "Left is the stop probability, right is the RA value turned into a 0 to 1 score. A calibrated estimator follows the dashed diagonal. Points above it mean the estimator is too pessimistic.",
+      "finding": "Both curves rise steadily, but ==caveat:they lie well above the diagonal at low and middle scores==, so the outputs rank risk better than they measure it.",
+      "originalCaption": "Figure 6: Reliability diagrams for the stop probability (left) and the RA value (right) on out-of-distribution motion data. Both estimators are well-calibrated: predicted values closely track observed success fractions along the diagonal.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.542,
+        "x1": 0.828,
+        "y1": 0.714
+      },
+      "what": "Which unseen states each rule accepts, plotted by its two estimates.",
+      "howToRead": "The x axis is stop probability, the y axis is RA value. Panels from left to right: RA value only, stop probability only, both. Green and red are accepted states that succeed or fail; blue and orange are rejected.",
+      "finding": "Requiring both estimates gives an FPR of 18.5%, against 21.6% and 23.8% for the single rules. ==caveat:The panels use looser thresholds (-0.1 and 0.8) than the deployed gate==.",
+      "originalCaption": "Figure 8: Stoppability classifier comparison on OOD motion data (179,650 episodes). The combined classifier (right) achieves the lowest FPR (18.5%) by requiring agreement from both estimators.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Should this state still attempt to stop?",
+      "kind": "intro",
+      "lead": "A fixed stop maneuver works only while the robot is recoverable, and nothing in current systems checks that. The paper learns this check once per robot instead of once per task.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Most humanoids stop by setting the velocity command to zero and letting the locomotion controller slow down. This fails once the robot has crossed a recoverability boundary. Beyond it, forcing an upright stop can be worse than a controlled fall. Fig. 1 shows one case on each side of the boundary.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Fall predictors come closest to solving this, but each is trained on failures of one behavior policy. A new task means new failure data. Safe-Stop instead asks about the stop policy itself, so ==new:the policy and its estimators are meant to be reused across tasks without retraining==.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "What do earlier methods leave open?",
+      "kind": "related",
+      "lead": "Earlier work covers agile control, softer falls and fall prediction, but not the decision made at the stop command. Reachability theory offers the right question, and learning makes it usable for a full humanoid state.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Locomotion with RL** tracks commands and handles moderate pushes, but does not decide whether a safe stop is still possible.\n- **Fall mitigation** reduces damage after a fall is unavoidable. Safe-Stop uses it only as the fallback branch.\n- **Fall prediction** uses thresholds, recurrent networks or large datasets. SafeFall reports below 0.1% false alarms with over 400 ms lead time, but its labels come from one nominal controller.\n- **Safe RL** mostly enforces safety during training, while Safe-Stop acts at deployment.\n- **Hamilton-Jacobi reachability and capturability** ask whether a target can be reached before failure. Classical solvers scale poorly with dimension.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            },
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Problem Formulation",
+      "heading": "Stopping as a race between standing and falling",
+      "kind": "background",
+      "lead": "A state is stoppable if the fixed stop policy reaches a safe stand before it reaches a failure. This property belongs to the state and the stop policy, so the task that ran before does not matter.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The robot first follows a behavior policy. At the stop command Safe-Stop takes over and chooses between the stop policy and the fall policy. A safe stopped state is upright, nearly still, stable in contact, and within posture and height bounds. Failure means a state such as a fall.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Rollouts are random in practice, so the set is relaxed: a state counts as stoppable when its success probability is at least 1 - δ. ==new:Both estimators are defined on rollouts of the stop policy alone, which makes them independent of the task==. The states seen in training still come from a sampling policy, which need not match the deployed one.",
+          "sources": [
+            {
+              "section": "3",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Safe-Stop Framework",
+      "heading": "One stop policy, two judges, one strict gate",
+      "kind": "method",
+      "lead": "Proprioception feeds a stop policy and two separate estimators that are trained together from the same stop rollouts. At deployment the stop continues only if both estimators approve every one of the last K steps.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the full pipeline. Training states come from a locomotion policy, a stop command arrives at a random step, and the rollout that follows supplies the targets for all three learned parts.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Input and stop policy"
+        },
+        {
+          "type": "text",
+          "md": "The stop policy sees 93 values: projected gravity, base angular velocity, and offsets, velocities and previous actions of 29 joints. Task command, motion phase, reference, global position, base height and base linear velocity are left out. The estimators see the same vector with all arm-joint entries set to zero.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The policy is trained with PPO. Its rewards cover the stop objective, dynamic capturability and settling near rest, and they switch on only after the stop command. The weights are in Appendix A.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 4
+            },
+            {
+              "section": "4.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Estimator 1: stop probability"
+        },
+        {
+          "type": "text",
+          "md": "The first critic learns from what the stop policy actually achieves. It regresses a discounted success return with a squared error, and a sigmoid keeps the output between 0 and 1.",
+          "sources": [
+            {
+              "section": "4.2",
+              "equation": "2-4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R^{stop}_t = b_t + (1-b_t)\\,\\gamma_p\\,R^{stop}_{t+1}\\,(1-d_t)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "R^{stop}_t",
+              "meaning": "training target for the stop probability at step t"
+            },
+            {
+              "symbol": "b_t",
+              "meaning": "1 when the stop-success criterion is met, otherwise 0"
+            },
+            {
+              "symbol": "d_t",
+              "meaning": "1 at a true termination, not at a timeout"
+            },
+            {
+              "symbol": "\\gamma_p",
+              "meaning": "discount, set to 0.999999"
+            }
+          ],
+          "purpose": "Turns the outcome of a stop attempt into a target for every earlier state. With a discount this close to 1 it approximates eventual success."
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Estimator 2: reach-avoid value"
+        },
+        {
+          "type": "text",
+          "md": "The second network learns a danger value from physics signals only. The avoid signal g is positive when the body is too low or too tilted. The liveness signal l is positive while the base still moves. Appendix B gives both.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "V^{RA}(s_t)=\\max\\big(g(s_t),\\ \\min\\big(l(s_t),\\ V^{RA}(s_{t+1})\\big)\\big)",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "V^{RA}",
+              "meaning": "danger value; low means rest can be reached before failure"
+            },
+            {
+              "symbol": "g(s)",
+              "meaning": "avoid signal, positive for low or strongly tilted states"
+            },
+            {
+              "symbol": "l(s)",
+              "meaning": "liveness signal, positive while the robot is still moving"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "robot state at step t"
+            }
+          ],
+          "purpose": "Carries danger backward in time. The max keeps the value high in failure states, and the min lets it drop only once rest is reached."
+        },
+        {
+          "type": "text",
+          "md": "For stable training the target uses a slowly updated copy of the network. It is also blended with max(g, l), using a weight of 0.999999 on the backup. Both estimator losses are added to the PPO objective with weight one. The estimators are separate networks and send no gradient to the policy.",
+          "sources": [
+            {
+              "section": "4.2",
+              "equation": "8-9",
+              "page": 5
+            },
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "Output: the windowed gate"
+        },
+        {
+          "type": "text",
+          "md": "Single readings are noisy near the boundary, so ==new:one failed check by either estimator within the window hands control to the fall policy==. The deployed setting is a stop probability of at least 0.95 and an RA value of at most -0.3, over K = 5 steps. The gate runs before the stop command too, so the authors state that it adds no delay.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 5
+            },
+            {
+              "section": "D",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi_{SS}(s_t)=\\pi_{stop}(s_t)\\ \\text{iff}\\ \\forall k\\in\\{t-K+1,\\dots,t\\}:\\ \\hat P_\\phi(s_k)\\ge\\eta_p\\ \\text{and}\\ \\hat V_\\psi(s_k)\\le\\eta_r",
+          "symbols": [
+            {
+              "symbol": "\\pi_{SS}",
+              "meaning": "the policy Safe-Stop executes; otherwise the fall policy runs"
+            },
+            {
+              "symbol": "\\pi_{stop}",
+              "meaning": "learned stop policy"
+            },
+            {
+              "symbol": "\\hat P_\\phi",
+              "meaning": "estimated stop probability"
+            },
+            {
+              "symbol": "\\hat V_\\psi",
+              "meaning": "estimated RA value"
+            },
+            {
+              "symbol": "\\eta_p, \\eta_r",
+              "meaning": "thresholds for the two estimates"
+            },
+            {
+              "symbol": "K",
+              "meaning": "window length in control steps"
+            }
+          ],
+          "purpose": "Decides at each control step whether to keep stopping. It favors rejecting a good stop over approving a bad one."
+        },
+        {
+          "type": "text",
+          "md": "The fall policy is only a damping mode. The authors present it as a placeholder for a stronger, platform-specific fall controller.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experiments",
+      "heading": "Does it transfer, and which part of the gate matters?",
+      "kind": "experiment",
+      "lead": "The stop policy and estimators transfer from locomotion states to unseen human motions, and the RA value ranks how hard a clip is to stop. Most of the safety gain comes from the time window; the second estimator adds less.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Robot and simulator",
+              "definition": "Unitree G1 in Isaac Lab, 4,096 parallel environments, 0.005 s time step, 50 Hz control."
+            },
+            {
+              "name": "Training",
+              "definition": "Locomotion with forward speed in [-3, 3] m/s, lateral speed in [-1, 1] m/s and yaw rate in [-1, 1] rad/s. The stop comes 10 to 50 steps after the start; episodes last up to 10 s."
+            },
+            {
+              "name": "OOD test",
+              "definition": "Start states taken from random BONES-SEED frames, stop at step 0, no retraining. 179,650 valid episodes."
+            },
+            {
+              "name": "In-distribution safestop set",
+              "definition": "16,058 to 16,161 valid episodes, depending on the rollout. Used to compare decision rules."
+            },
+            {
+              "name": "Trigger study",
+              "definition": "59 MuJoCo motion-tracking clips (walk, dance, fight/sports, run), 10 repetitions each. The stop is triggered near the moment of highest RA value."
+            },
+            {
+              "name": "Difficulty score d",
+              "definition": "Highest RA value of a clip in a run without any stop."
+            },
+            {
+              "name": "Hardware",
+              "definition": "Five clips, H1 to H5, 30 attempts each. Failures are inferred from the estimator trace because robot pose was not logged."
+            },
+            {
+              "name": "Decision rules",
+              "definition": "Stop-only, P-only, V-only and dual (Safe-Stop). All share the same stop policy."
+            },
+            {
+              "name": "FPR, recall, precision",
+              "definition": "The positive class is a successful stop. FPR is the share of true failures approved; recall is the share of good stops kept."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "Stopping from unseen states"
+        },
+        {
+          "type": "text",
+          "md": "==result:The stop policy succeeds in 96.4% of unseen-state episodes (173,259/179,650) after training on locomotion only==. Success stays above 94% below 2 m/s. ==caveat:The policy reaches its limit at around 2 to 3 m/s==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The estimators separate good from bad stops with an AUC of 0.971 for the stop probability, 0.969 for the RA value and 0.972 combined. Transfer from locomotion to motion tracking gives a 1.31% fall rate. ==caveat:The reverse transfer is weaker, with a 7.99% fall rate and AUCs of 0.826 and 0.859==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 6
+            },
+            {
+              "table": "6",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.3",
+          "text": "RA value as a risk score"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 plots failure rate against difficulty. ==result:Clips with d ≤ 0.6 fail in 9/510 trials, while clips with d ≥ 0.85 fail in 45/50==. All 30/30 trials fail above d = 1.0. The rank correlation between difficulty and failure rate is 0.689 (p = 1.66×10⁻⁹).",
+          "sources": [
+            {
+              "section": "5.3",
+              "figure": "3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "The same five clips in simulation and on the real robot",
+          "columns": [
+            "Clip",
+            "Difficulty d",
+            "Sim failure rate",
+            "Real failures"
+          ],
+          "rows": [
+            [
+              "H1",
+              "-0.56",
+              "~0% (Fig. 3)",
+              "3/30"
+            ],
+            [
+              "H2",
+              "0.25",
+              "~0% (Fig. 3)",
+              "1/30"
+            ],
+            [
+              "H3",
+              "0.61",
+              "~30% (Fig. 3)",
+              "1/30"
+            ],
+            [
+              "H4",
+              "0.95",
+              "70%",
+              "15/30"
+            ],
+            [
+              "H5",
+              "1.10",
+              "100%",
+              "28/30"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "5.3",
+            "figure": "3",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The two hard clips also fail often on hardware. The easy ones show 3 to 10 percentage points of failures, which the authors attribute to state estimation, contact mismatch and latency. ==caveat:Real failures are read from the estimators' own output, so this check is not independent==.",
+          "sources": [
+            {
+              "section": "5.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.4",
+          "text": "Which part of the gate matters"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows why one reading is not enough. For failures that pass at step 0, the mean stop probability drops from ~0.97 to ~0.72 (Fig. 4) within the window, while good stops stay flat.",
+          "sources": [
+            {
+              "section": "5.4",
+              "figure": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "How the window is aggregated (values in %, FP is a count)",
+          "columns": [
+            "Rule",
+            "FPR",
+            "Recall",
+            "Precision",
+            "FP"
+          ],
+          "rows": [
+            [
+              "P only, step 0",
+              "18.07",
+              "94.32",
+              "99.02",
+              "144"
+            ],
+            [
+              "V only, step 0",
+              "19.07",
+              "94.75",
+              "98.97",
+              "152"
+            ],
+            [
+              "Dual, step 0",
+              "14.30",
+              "93.20",
+              "99.21",
+              "114"
+            ],
+            [
+              "Dual, step 4 only",
+              "10.29",
+              "96.23",
+              "99.45",
+              "82"
+            ],
+            [
+              "Dual, mean over K",
+              "8.53",
+              "94.49",
+              "99.53",
+              "68"
+            ],
+            [
+              "Dual, median over K",
+              "11.67",
+              "95.99",
+              "99.37",
+              "93"
+            ],
+            [
+              "Dual, all K pass (deployed)",
+              "3.89",
+              "90.30",
+              "99.78",
+              "31"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "The deployed rule approves 31 of 797 real failures. ==result:Requiring all five steps to pass cuts false approvals by 73% against the instantaneous dual rule==. ==caveat:The price is recall: 90.30%, against 93.20% for that rule==. Above 1 m/s the window lowers FPR from 38.6% to 11.4%.",
+          "sources": [
+            {
+              "section": "5.4",
+              "table": "1",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "At equal recall the window lowers the dual FPR from 12.72% to 4.08%. ==result:Adding the second estimator lowers FPR by a further 16% relative to the best single one==. Appendix D shows that this second gain is not always statistically clear.",
+          "sources": [
+            {
+              "section": "5.4",
+              "page": 8
+            },
+            {
+              "section": "D",
+              "table": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Hiding the arm joints from the estimators helps on unseen motions. ==result:At 95% recall the RA value misses 14.03% of failures with the arm mask, against 18.18% with full input==. For the stop probability the numbers are 15.27% and 18.40%.",
+          "sources": [
+            {
+              "section": "5.4",
+              "page": 8
+            },
+            {
+              "section": "E",
+              "table": "5",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Limitations",
+      "heading": "What the gate cannot do",
+      "kind": "conclusion",
+      "lead": "Safe-Stop avoids bad stop attempts but does not solve emergency recovery. It only compares stopping now with falling now.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The fall policy is deliberately simple. Some states look unrecoverable only for a moment, for example when the behavior policy would soon bring the robot back to a stoppable state. ==caveat:The framework cannot choose to wait and stop later==.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "7",
+      "originalHeading": "Conclusion",
+      "heading": "Stopping and judging the stop can be trained once",
+      "kind": "conclusion",
+      "lead": "A stop policy and estimators trained on locomotion remain useful under motion tracking and on unseen human motions. The windowed gate then filters out most stop attempts that would fail.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors summarize the work with 96.4% stop success and 3.89% FPR. ==caveat:These two numbers come from different test sets: unseen motions for the first, in-distribution states for the second==.",
+          "sources": [
+            {
+              "section": "7",
+              "page": 8
+            },
+            {
+              "table": "3",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Stop Policy Reward Details",
+      "heading": "Brake first, fix the posture later",
+      "kind": "appendix",
+      "lead": "Posture rewards that act too early get in the way of the braking step. Several settling terms are therefore weighted by a factor that grows as the robot slows down.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The factor is exp(-v²/v0²), so it is small at high speed and close to one near rest. The allowed speed also shrinks over the episode, which rewards a prompt stop. The value of v0 is not reported.",
+          "sources": [
+            {
+              "section": "A",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The main weights are:\n\n- **Stop objective:** smooth stop profile +4.0, smooth angular velocity +2.0, flat orientation +2.0, and +1.0 each for successful stop, base height (0.7 target) and support polygon.\n- **Braking:** capture point inside the support polygon +1.0, braking step +0.5, hard foot strikes -0.3, shuffling -0.1.\n- **Settling:** support center +0.3, arm and waist deviation -0.5 each, leg deviation -0.05, plus small penalties on action change, joint acceleration and contact force above 450 N.",
+          "sources": [
+            {
+              "section": "A",
+              "table": "2",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "B",
+      "originalHeading": "Reach-Avoid Signal Details",
+      "heading": "How are danger and rest measured?",
+      "kind": "appendix",
+      "lead": "Danger is low height or large tilt, and rest is a base speed below 0.1 m/s. Both signals are clipped to between -1 and 1 to keep training stable.",
+      "blocks": [
+        {
+          "type": "equation",
+          "tex": "g(s)=\\mathrm{clip}\\big(\\max(1-h/h_{lim},\\ \\theta/\\theta_{lim}-1),-1,1\\big),\\qquad l(s)=\\mathrm{clip}\\big(10\\,(v-v_{thr}),-1,1\\big)",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "h, h_{lim}",
+              "meaning": "base height and its limit, 0.36 m"
+            },
+            {
+              "symbol": "\\theta, \\theta_{lim}",
+              "meaning": "torso tilt from vertical and its limit, 0.8 rad"
+            },
+            {
+              "symbol": "v, v_{thr}",
+              "meaning": "base speed and the rest threshold, 0.1 m/s"
+            }
+          ],
+          "purpose": "Defines the two physical signals that feed the reach-avoid backup. Both need simulator state and are used only as training targets."
+        },
+        {
+          "type": "text",
+          "md": "The avoid signal is zero exactly at a limit and negative for an upright, tall posture. The liveness signal is -1 near rest and rises to +1 during motion.",
+          "sources": [
+            {
+              "section": "B",
+              "equation": "5-6",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "C",
+      "originalHeading": "Additional Experimental Diagnostics",
+      "heading": "Where does the stop fail on unseen motions?",
+      "kind": "appendix",
+      "lead": "Speed at the stop command is the main difficulty, with a clear drop above 2 m/s. The estimators rank states well on unseen data, but their raw values are pessimistic, and the FPR depends strongly on the chosen thresholds.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 5 groups success by speed. The printed rates fall from 95% just below 2 m/s to 90%, 69% and 53% in the next three bins. ==caveat:Most episodes are slow, so the 96.4% average says little about fast motion==.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 compares predictions with observed success. Where the predicted stop probability is ~0.15 (Fig. 6), the observed success rate is ~0.47 (Fig. 6). The error is on the cautious side.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "6",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows what each rule accepts on unseen states. ==result:Requiring agreement gives an FPR of 18.5%, against 21.6% for the RA value and 23.8% for the stop probability==. Tighter thresholds reduce it: 12.1% for the stop probability at 0.95 and 15.2% for the RA value at -0.3.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "8",
+              "page": 11
+            },
+            {
+              "figure": "9",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "A stop, once reached, lasts. Over the remaining 6 to 8 s the robot fell again in 0/61,540 in-distribution episodes and 1/14,793 OOD episodes.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "D",
+      "originalHeading": "Runtime Decision Metrics",
+      "heading": "Is the second estimator worth it?",
+      "kind": "appendix",
+      "lead": "The strict dual rule has the lowest FPR, but it also rejects the most good stops. At equal recall its lead over a single estimator is small and once not statistically clear.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Fixed thresholds",
+              "definition": "All rules on the same 16,161 in-distribution episodes with 797 failures."
+            },
+            {
+              "name": "Matched recall",
+              "definition": "Thresholds re-fit for each rule so that all keep 90.3% of good stops."
+            },
+            {
+              "name": "Replication run",
+              "definition": "A second model trained from scratch and tested on OOD states."
+            }
+          ],
+          "source": {
+            "section": "D",
+            "page": 12
+          }
+        },
+        {
+          "type": "results",
+          "title": "Decision rules at fixed thresholds",
+          "columns": [
+            "Rule",
+            "Threshold",
+            "K",
+            "FPR (%)",
+            "Recall (%)",
+            "Failures approved",
+            "Good stops rejected"
+          ],
+          "rows": [
+            [
+              "P-only",
+              "0.95",
+              "1",
+              "18.07",
+              "94.3",
+              "144",
+              "873"
+            ],
+            [
+              "P-only",
+              "0.95",
+              "5",
+              "4.77",
+              "91.2",
+              "38",
+              "1,350"
+            ],
+            [
+              "P-only",
+              "0.50",
+              "5",
+              "19.20",
+              "97.5",
+              "153",
+              "377"
+            ],
+            [
+              "V-only",
+              "-0.3",
+              "1",
+              "19.07",
+              "94.8",
+              "152",
+              "806"
+            ],
+            [
+              "V-only",
+              "-0.3",
+              "5",
+              "7.03",
+              "93.4",
+              "56",
+              "1,020"
+            ],
+            [
+              "V-only",
+              "0.0",
+              "5",
+              "14.93",
+              "96.0",
+              "119",
+              "621"
+            ],
+            [
+              "Dual",
+              "0.80/-0.1",
+              "5",
+              "9.03",
+              "94.3",
+              "72",
+              "873"
+            ],
+            [
+              "Dual",
+              "0.90/-0.2",
+              "5",
+              "6.40",
+              "92.7",
+              "51",
+              "1,118"
+            ],
+            [
+              "Dual",
+              "0.95/-0.3",
+              "5",
+              "3.89",
+              "90.3",
+              "31",
+              "1,491"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 8,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 8,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "3",
+            "page": 12
+          }
+        },
+        {
+          "type": "results",
+          "title": "FPR (%) at matched recall of 90.3%",
+          "columns": [
+            "Rule",
+            "Primary, K=1",
+            "Primary, K=5",
+            "Replication, K=1",
+            "Replication, K=5"
+          ],
+          "rows": [
+            [
+              "P-only",
+              "13.97",
+              "4.87",
+              "11.7",
+              "4.8"
+            ],
+            [
+              "V-only",
+              "14.29",
+              "4.87",
+              "17.4",
+              "9.6"
+            ],
+            [
+              "P + V",
+              "12.72",
+              "4.08",
+              "7.7",
+              "2.8"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "The window has the larger effect in every row. ==caveat:On a shared rollout V-only was 1.1 points lower than the dual rule, with a 95% interval of [-2.2, +0.0]==, so the two could not be separated there.",
+          "sources": [
+            {
+              "section": "D",
+              "table": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The deployed thresholds were tuned by hand once in simulation. A split-conformal procedure with a 5% false-approval bound picks 0.90 and -0.34, close to that choice. It reaches 4.10% FPR at 91.3% recall on held-out data.",
+          "sources": [
+            {
+              "section": "D",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "E",
+      "originalHeading": "Arm-Joint Masking for Stoppability Values",
+      "heading": "Why hide the arms from the estimators?",
+      "kind": "appendix",
+      "lead": "Arm posture carries cues tied to the training motions and hurts on unseen ones. Hiding it changes almost nothing in distribution and gives the best OOD scores.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Setup",
+              "definition": "Same stop policy, rollouts and labels for all variants. Only the estimators and their input mask change."
+            },
+            {
+              "name": "Arm mask",
+              "definition": "Zeros position, velocity and previous action of 14 arm joints, 42 entries in total."
+            }
+          ],
+          "source": {
+            "section": "E",
+            "page": 13
+          }
+        },
+        {
+          "type": "results",
+          "title": "Estimator input masks",
+          "columns": [
+            "Input",
+            "In-dist. AUC, P / V",
+            "OOD AUC, P / V",
+            "OOD miss@95 P (%)",
+            "OOD miss@95 V (%)"
+          ],
+          "rows": [
+            [
+              "Full",
+              "0.9788 / 0.9827",
+              "0.9638 / 0.9648",
+              "18.40",
+              "18.18"
+            ],
+            [
+              "Arm mask",
+              "0.9786 / 0.9826",
+              "0.9706 / 0.9679",
+              "15.27",
+              "14.03"
+            ],
+            [
+              "Waist mask",
+              "0.9774 / 0.9829",
+              "0.9629 / 0.9612",
+              "18.80",
+              "19.77"
+            ],
+            [
+              "Arm + waist mask",
+              "0.9767 / 0.9799",
+              "0.9677 / 0.9596",
+              "16.43",
+              "15.05"
+            ],
+            [
+              "Projected gravity only",
+              "0.9420 / 0.9436",
+              "0.9050 / 0.9013",
+              "28.52",
+              "28.55"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "5",
+            "page": 14
+          }
+        },
+        {
+          "type": "text",
+          "md": "The authors also plot the RA value over base pitch and waist pitch. They argue that the arm mask keeps a smooth landscape, while masking more joints removes support information. These plots are qualitative.",
+          "sources": [
+            {
+              "section": "E",
+              "figure": "10-11",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "F",
+      "originalHeading": "Sampling-Policy Ablation",
+      "heading": "Does the policy used for training states matter?",
+      "kind": "appendix",
+      "lead": "It does: states from locomotion give a better stop policy and better estimators than states from motion tracking. Task independence therefore still relies on broad training states.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Models",
+              "definition": "Two Safe-Stop models, one trained with a locomotion sampling policy and one with motion tracking."
+            },
+            {
+              "name": "Test sets",
+              "definition": "Locomotion, motion tracking and BONES-SEED. Each row has its own rollout, from 34,733 to 180,004 valid episodes."
+            }
+          ],
+          "source": {
+            "section": "F",
+            "page": 16
+          }
+        },
+        {
+          "type": "results",
+          "title": "Training states against test states",
+          "columns": [
+            "Trained on",
+            "Tested on",
+            "Fall (%)",
+            "P AUC",
+            "P miss@95 (%)",
+            "V AUC",
+            "V miss@95 (%)"
+          ],
+          "rows": [
+            [
+              "Locomotion",
+              "Locomotion",
+              "2.10",
+              "0.982",
+              "5.84",
+              "0.986",
+              "4.73"
+            ],
+            [
+              "Motion tracking",
+              "Locomotion",
+              "7.99",
+              "0.826",
+              "48.48",
+              "0.859",
+              "46.80"
+            ],
+            [
+              "Locomotion",
+              "Motion tracking",
+              "1.31",
+              "0.953",
+              "27.77",
+              "0.955",
+              "24.95"
+            ],
+            [
+              "Motion tracking",
+              "Motion tracking",
+              "1.76",
+              "0.948",
+              "24.14",
+              "0.933",
+              "32.14"
+            ],
+            [
+              "Locomotion",
+              "BONES-SEED",
+              "3.62",
+              "0.973",
+              "13.83",
+              "0.972",
+              "12.62"
+            ],
+            [
+              "Motion tracking",
+              "BONES-SEED",
+              "5.76",
+              "0.958",
+              "21.52",
+              "0.959",
+              "19.71"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "6",
+            "page": 16
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The locomotion-trained model falls less on motion tracking than the model trained there, 1.31% against 1.76%==. ==caveat:At 95% recall it still accepts about a quarter of the motion-tracking failures==, so a good AUC does not mean a safe gate.",
+          "sources": [
+            {
+              "table": "6",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "G",
+      "originalHeading": "Replication and Estimator-Training Ablations",
+      "heading": "Do the results hold across runs and training recipes?",
+      "kind": "appendix",
+      "lead": "The main trends return in a second run and across four seeds. Training the estimators later, on a frozen policy, is unreliable.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "In the replication run both main effects return: the window helps every rule, and the pair beats each single estimator. Across four seeds on OOD states, ==result:the deployed gate has an FPR of 4.2±1.0%==, at ==caveat:a recall of 85.2±4.2%, lower than the 90.3% reported in distribution==. Stop success spans 94.0% to 95.0%.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 16
+            },
+            {
+              "section": "G",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Estimators trained later on fixed-policy rollouts give 6.2% dual FPR, against 2.8% with joint training. In that later-trained group, two RA values together reach 5.8%, slightly better than the mixed pair.",
+          "sources": [
+            {
+              "section": "G",
+              "table": "4",
+              "page": 13
+            },
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In 17 staged configurations the RA value usually collapsed to a constant, while ==result:joint training never collapsed in 4/4 runs==. The authors' explanation is that a frozen, nearly deterministic policy produces few new failures to learn from.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Giving the stop policy base velocity and height hardly changes success: 94.6/94.1% with them and 94.0/95.0% without, over two seeds.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "H",
+      "originalHeading": "Damage-Weighted Evaluation",
+      "heading": "Does a better decision mean less damage?",
+      "kind": "appendix",
+      "lead": "The gate removes most of the damaging stop attempts. Once the damage of the damping fallback is counted as well, the overall catastrophic rate is not lower than with stop-only.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Data",
+              "definition": "16,058 valid episodes with 637 recorded stop failures (3.97%)."
+            },
+            {
+              "name": "Broken score",
+              "definition": "Contact force above 10 N, weighted 10 for torso and head, 1 for ankles and shoulders, 0.1 for the rest. It adds the mean and 0.3 times the maximum over bodies; the peak over time counts."
+            },
+            {
+              "name": "Diverted",
+              "definition": "Share of actually failed stop attempts that the rule sends to the fall policy."
+            },
+            {
+              "name": "Kept",
+              "definition": "Share of episodes that stay on the stop path. Median and CVaR5% cover these episodes only."
+            }
+          ],
+          "source": {
+            "section": "H",
+            "page": 17
+          }
+        },
+        {
+          "type": "results",
+          "title": "Decision quality on kept episodes",
+          "columns": [
+            "Rule",
+            "K",
+            "Kept (%)",
+            "Failed kept",
+            "Diverted (%)",
+            "Median",
+            "CVaR5%"
+          ],
+          "rows": [
+            [
+              "Stop-only",
+              "-",
+              "100.0",
+              "637",
+              "-",
+              "152",
+              "817"
+            ],
+            [
+              "P-only",
+              "5",
+              "87.1",
+              "31",
+              "95.1",
+              "147",
+              "444"
+            ],
+            [
+              "V-only",
+              "5",
+              "89.4",
+              "50",
+              "92.2",
+              "148",
+              "462"
+            ],
+            [
+              "Dual",
+              "1",
+              "89.5",
+              "105",
+              "83.5",
+              "148",
+              "479"
+            ],
+            [
+              "Dual (deployed)",
+              "5",
+              "86.1",
+              "24",
+              "96.2",
+              "147",
+              "440"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "7",
+            "page": 17
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Tail severity among kept episodes drops from 817 to 440 against stop-only==, while the median barely moves. Diversion rises steadily with tighter thresholds and longer windows, from 70.6% at the loosest setting to 96.2% at the deployed one.",
+          "sources": [
+            {
+              "section": "H",
+              "table": "7",
+              "page": 17
+            },
+            {
+              "table": "8",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Separate rollouts then count the fall policy's own damage. Median damage is 147 for Safe-Stop and 151 for stop-only. ==caveat:The catastrophic rate is 1.69% with Safe-Stop, higher than the 1.42% of stop-only==. Always damping gives 5.43%.",
+          "sources": [
+            {
+              "section": "H",
+              "page": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "I",
+      "originalHeading": "Additional SafeFall Baseline Comparison",
+      "heading": "Can a fall predictor do the same job?",
+      "kind": "appendix",
+      "lead": "A fall predictor trained in the SafeFall style approves most stops that later fail. It looks for signs of a fall, not for whether the stop policy can succeed.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "SafeFall-style predictor",
+              "definition": "The authors' version: one GRU layer with 64 units, trained on Safe-Stop rollouts, default threshold 0.5. It aborts if any of the K steps predicts a fall."
+            },
+            {
+              "name": "Data",
+              "definition": "FPR and recall come from two rollouts: 16,161 episodes with 797 failures for Safe-Stop, and 16,058 with 637 for SafeFall. Diverted and CVaR5% use the same 16,058 episodes."
+            }
+          ],
+          "source": {
+            "section": "I",
+            "page": 18
+          }
+        },
+        {
+          "type": "results",
+          "title": "Safe-Stop against a SafeFall-style predictor",
+          "columns": [
+            "Method",
+            "K",
+            "FPR (%)",
+            "Recall (%)",
+            "Diverted (%)",
+            "CVaR5%"
+          ],
+          "rows": [
+            [
+              "Dual (Safe-Stop)",
+              "5",
+              "3.89",
+              "90.3",
+              "96.2",
+              "440"
+            ],
+            [
+              "SafeFall-style",
+              "1",
+              "82.89",
+              "94.0",
+              "17.1",
+              "785"
+            ],
+            [
+              "SafeFall-style",
+              "5",
+              "60.91",
+              "91.1",
+              "39.1",
+              "642"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "9-11",
+            "page": 18
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:At similar recall the SafeFall-style predictor approves 60.91% of failures, against 3.89% for Safe-Stop==. ==caveat:Only its default threshold is tested, and the authors call it an auxiliary baseline for a different problem==.",
+          "sources": [
+            {
+              "section": "I",
+              "table": "9",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two other signals were tried:\n\n- A critic that predicts falls under the locomotion policy reaches an AUC of 0.797 and 51.0% FPR, against 0.985 and 2.1 to 3.2% for the proposed estimators. Retrained on stop-policy outcomes, it matches the stop probability.\n- Capturability from a linear inverted pendulum reaches an AUC of 0.746 and 82.5% FPR. Adding it to the stop probability does not help.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 19
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Tie the risk estimate to the policy that will act next, not to the one that ran before. The same type of critic goes from 51.0% FPR to matching the proposed one when its labels change.",
+    "Requiring agreement over a few consecutive steps gives more safety than adding a second estimator.",
+    "Hiding joints that matter little for balance, here the arms, helps a risk estimator on unseen motions at no cost in distribution.",
+    "Train the estimators together with the policy. A frozen policy yields few new failures, and the RA value then tends to collapse.",
+    "A safer decision does not guarantee less damage. The fallback has to be better than the failure it replaces."
+  ],
+  "limitations": [
+    {
+      "text": "The fall policy is only a damping mode. The authors leave a better fall controller to other work.",
+      "by": "author"
+    },
+    {
+      "text": "The framework cannot wait: it does not consider continuing the behavior policy until the robot becomes stoppable again.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware failures are inferred from the same estimators under test, because robot pose was not logged. The hardware check covers five clips and does not compare gated with ungated stopping.",
+      "by": "reading"
+    },
+    {
+      "text": "End to end, Safe-Stop has a higher catastrophic rate than stop-only (1.69% against 1.42%). The benefit is shown for the decision, not for total damage.",
+      "by": "reading"
+    },
+    {
+      "text": "Most test states are easy: 15,364 of 16,161 stops succeed without any gate. Precision near 99% is therefore not informative, and the gate rejects 1,491 good stops to catch 766 bad ones.",
+      "by": "reading"
+    },
+    {
+      "text": "The only fall-prediction baseline is the authors' own version at its default threshold, so its high FPR may partly reflect tuning.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The introduction and conclusion place 96.4% success and 3.89% FPR side by side, but the first is measured on OOD motions and the second on the in-distribution set (Table 3). Fig. 8 reports 18.5% OOD FPR at looser thresholds.",
+    "Fig. 6 is described as closely following the diagonal, but both curves lie well above it at low and middle scores.",
+    "Section 4.3 says the window looks backward and adds no delay, while Fig. 4 and Table 1 describe the window as steps 0 to 4 after the stop.",
+    "Appendix G says the pair was never worse than V-only in any evaluated domain, while Appendix D reports V-only 1.1 percentage points lower on a shared rollout (not statistically separable).",
+    "Appendix G says later-trained estimators come within 2× of joint ones, but 6.2% against 2.8% is more than 2×.",
+    "The headline stop success of 96.4% lies outside the 94.0–95.0% range given for four seeds on OOD states.",
+    "Section 5.1 says the stop policy commands velocity targets to the frozen locomotion network, while Section 4.1 describes a policy with a 29-dimensional previous action and joint-level observations.",
+    "Section 5.3 describes a 3–10 point hardware noise floor for easy clips but does not discuss H3, where simulation fails far more often (~30%, Fig. 3) than hardware (1/30).",
+    "Figs. 10 and 11 show an arm+leg mask that is not among the variants of Table 5. It is labeled as seeing the waist only, yet its value does not change with waist pitch."
+  ]
+}

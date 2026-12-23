@@ -1,0 +1,907 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Legged-robot policies are trained with a drivetrain power penalty whose ==new:weights are rescaled by gravity from a first-order torque argument==. On a 15.65 kg quadruped, ==result:added walking power is 23.4 W vs. 30.4 W for the baseline on Earth, and 12.2 W vs. 19.2 W in a lunar offload rig==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Planetary robots have tight power and thermal budgets. Power-saving rewards for legged locomotion had been validated only in Earth gravity, and reinforcement learning controllers had not been validated on a real legged robot in lunar gravity.",
+    "proposal": "The authors penalize modeled drivetrain power during PPO training. ==new:Each torque-related reward weight is multiplied by a power of Earth gravity over target gravity==, so one Earth-tuned reward set can be reused elsewhere.",
+    "validation": "Locomotion and base pose policies are compared in simulation from 1.62 to 19.62 m/s², and locomotion is tested on hardware. ==result:The scaled power-optimized policy uses 3.93 W on the simulated Moon, against 8.3 W for the best baseline==. ==caveat:At 19.62 m/s² scaling raises locomotion power from 45.7 W to 172.3 W==."
+  },
+  "contributions": [
+    "A rule that ==new:scales reward weights with gravity according to how each term depends on joint torque==, tested on two tasks.",
+    "A comparison of baseline and power-optimized rewards ==new:across four gravity levels in simulation and two test conditions on the real robot==.",
+    "A passive constant-force spring rig that offloads the robot's base, for ==new:hardware locomotion tests in simulated lunar gravity=="
+  ],
+  "terms": [
+    {
+      "term": "Gravity factor α_g",
+      "definition": "Earth gravity divided by target gravity, g_E/g. It is about 6 for the Moon and 0.5 for the Super-Earth case, so penalties grow in low gravity."
+    },
+    {
+      "term": "Baseline",
+      "definition": "Policies trained with common regularizations: squared torque, action rate and joint acceleration."
+    },
+    {
+      "term": "Power-optimized",
+      "definition": "Policies trained with the modeled power penalty (joint power plus winding loss) in place of the baseline regularizations."
+    },
+    {
+      "term": "Gravity-scaled",
+      "definition": "Torque-dependent reward weights are multiplied by α_g or α_g². In the baseline set only the squared-torque weight changes."
+    },
+    {
+      "term": "Winding loss",
+      "definition": "Resistive heating in the motor windings, proportional to the square of joint torque."
+    },
+    {
+      "term": "Recuperation loss",
+      "definition": "Braking energy that does not return to the battery. Magnecko's electronics cannot recuperate at all."
+    },
+    {
+      "term": "Super-Earth",
+      "definition": "A hypothetical planet with 19.62 m/s², twice Earth gravity."
+    },
+    {
+      "term": "Magnecko",
+      "definition": "The test robot: a 15.65 kg quadruped with insect-style legs, 0.5 m leg length and 12 actuated joints."
+    },
+    {
+      "term": "Standby power",
+      "definition": "77 W drawn with all systems on and no drive torque. It is subtracted from all hardware power values."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.196,
+        "x1": 0.915,
+        "y1": 0.408
+      },
+      "what": "Photos of Magnecko walking and holding a base pose in Earth gravity and in the lunar test setup.",
+      "howToRead": "The top row with the brown frame is Earth gravity and the bottom row with the blue frame is simulated lunar gravity. The left column is locomotion and the right column is base pose control.",
+      "finding": "Both tasks were run on the real robot in both conditions, but the paper reports hardware power only for locomotion.",
+      "originalCaption": "Fig. 1: Our robot can efficiently walk in earth gravity (top left) and in a lunar gravity test setup (bottom left) using gravity-scaled power-optimized control policies. Additionally, we created a base pose tracking controller that can operate in the same environments (top and bottom right).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.058,
+        "x1": 0.912,
+        "y1": 0.316
+      },
+      "what": "The training setup, with one shared reward function and a separate training loop for each gravity.",
+      "howToRead": "Start at the reward function on the right. It passes through a gravity-based scaling block into the Earth loop (green) or the Moon loop (blue). In each loop the policy maps command c and observations o to joint targets, and PPO updates it from reward R.",
+      "finding": "The two loops have the same structure. In the diagram they differ only in gravity and in the reward scaling.",
+      "originalCaption": "Fig. 2: Overview of our training setup: We use PPO [21] with an asymmetric actor-critic setup. Scaling the reward function with gravity based on first principles allows our setup to scale across multiple gravity levels.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.59,
+        "x1": 0.465,
+        "y1": 0.779
+      },
+      "what": "Where power is lost in one joint drive.",
+      "howToRead": "The red box enlarges one actuator. Labels point to the gearbox, the motor windings and the electronics.",
+      "finding": "There are three losses. Winding and recuperation losses enter the reward, while gearbox loss is covered by the identified joint damping.",
+      "originalCaption": "Fig. 3: Power losses in the drivetrain. Recuperation loss occurs because not all the kinetic energy is effectively converted to electrical energy when the drivetrain is braking.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.916,
+        "y1": 0.326
+      },
+      "what": "The constant-force spring unit and the wheeled gantry used for lunar gravity tests.",
+      "howToRead": "Left: two spring coils pull on one rope that leaves through a guide. Right: the unit sits on the gantry above the robot; h is the rope height and r is the sideways offset of the robot.",
+      "finding": "The rope pulls only on the base. When the robot moves off centre by r, the pull gains a horizontal part.",
+      "originalCaption": "Fig. 4: Our constant force spring offload system (left) allows us to test lunar locomotion policies on the real robot. We mounted the system on a wheeled gantry (right) to conduct locomotion tests and measure the robot's power consumption during locomotion.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do planetary legged robots need power-efficient, gravity-aware control?",
+      "kind": "intro",
+      "lead": "Legged robots can reach lunar pits, crater walls and lava tubes that are hard for wheels, but their power budget is small. The paper asks how to train efficient controllers that carry over between gravity levels.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Planetary rovers have almost all used wheels. Wheels are reliable on fairly flat ground but struggle on steep granular slopes and unstructured terrain. Legged robots have done well in analog missions, and a legged robot was chosen for the LunarLeaper mission concept, which targets lunar lava tubes.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A legged robot can also tilt and turn its base while standing. This helps to aim cameras, antennas and solar panels, which is why base pose control is the second task. In Fig. 1 the robot performs both tasks in both test conditions.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "The controllers are trained for rough terrain, but ==caveat:all evaluations use flat, rigid ground== to keep the comparison fair.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Efficient gaits were studied on Earth, low gravity mostly in simulation",
+      "kind": "related",
+      "lead": "Earlier work covers either legged robots for space or power-efficient learned gaits. The authors found no validation of power-based rewards across gravity levels, and no legged locomotion study on a real robot in lunar gravity.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Legged locomotion in space"
+        },
+        {
+          "type": "text",
+          "md": "Analog tests reached slopes of 35° on firm ground and 25° on Martian analog soil, but in Earth gravity. Low-gravity studies were limited to simulation or to hardware with reduced dimensionality in microgravity.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Power-efficient locomotion"
+        },
+        {
+          "type": "text",
+          "md": "Most methods compute power from simulated torque and velocity and penalize it. Others learn a power model from robot data (Valsecchi et al.) or minimize power under the constraint of keeping maximum task reward (Mahankali et al.). All were validated in Earth gravity, so ==new:testing power rewards across gravity levels== is the gap addressed here.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "Penalize drivetrain power, and rescale the penalty with gravity",
+      "kind": "method",
+      "lead": "Joint torque is assumed to be roughly proportional to gravity, so linear torque terms are scaled by α_g and quadratic ones by α_g². The same PPO setup then trains locomotion and base pose policies for each gravity, and a spring rig brings the lunar policies to the real robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Policies are trained in IsaacLab with PPO. As Fig. 2 shows, each gravity level has its own training run, and only the scaled reward links it to the Earth setup. Actor and critic are MLPs with hidden layers of 512, 256 and 128 units. Training takes 3000 iterations, or 3 h on an RTX4090. Joint friction, damping and armature come from system identification.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            },
+            {
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Gravity-based reward scaling"
+        },
+        {
+          "type": "text",
+          "md": "The argument starts from the multi-body equation of motion. 67 % of the robot's mass is in the base and hip actuators, so leg inertia is neglected. Base accelerations are assumed small, so contact forces mostly carry weight. ==new:Torque then grows in proportion to gravity, which fixes how each penalty weight must change==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau \\propto g \\;\\Rightarrow\\; w_i=\\alpha_g\\,w_{iE}\\ \\text{(linear in }\\tau),\\qquad w_i=\\alpha_g^{2}\\,w_{iE}\\ \\text{(quadratic in }\\tau),\\qquad \\alpha_g=\\frac{g_E}{g}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\tau",
+              "meaning": "joint torques (approximately proportional to gravity)"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "weight of reward term i in the target gravity"
+            },
+            {
+              "symbol": "w_{iE}",
+              "meaning": "weight of the same term tuned for Earth"
+            },
+            {
+              "symbol": "\\alpha_g",
+              "meaning": "gravity factor"
+            },
+            {
+              "symbol": "g_E,\\ g",
+              "meaning": "Earth gravity and target gravity"
+            }
+          ],
+          "purpose": "Keeps the relative size of the reward terms constant across gravity levels. The paper numbers only the quadratic case as Eq. 1; the linear case is given in the text."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Power-optimized reward"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the three drivetrain losses. Gearbox loss is already contained in the identified damping, so the reward adds only a joint power term and a winding term.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "r_{Power}=r_{Joint}+r_{Winding},\\quad r_{Joint}=\\max(\\tau\\cdot\\dot q,0)-\\min(\\eta_{Recup}\\cdot\\tau\\cdot\\dot q,0),\\quad r_{Winding}=\\left(\\frac{\\tau}{G\\cdot k_t}\\right)^{2}\\cdot R",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "r_{Power}",
+              "meaning": "modeled power, used as a penalty"
+            },
+            {
+              "symbol": "r_{Joint}",
+              "meaning": "mechanical joint power, including the recuperation term"
+            },
+            {
+              "symbol": "r_{Winding}",
+              "meaning": "resistive heating in the motor windings"
+            },
+            {
+              "symbol": "\\tau,\\ \\dot q",
+              "meaning": "joint torque and joint velocity"
+            },
+            {
+              "symbol": "\\eta_{Recup}",
+              "meaning": "recuperation parameter, set to 0 because the robot cannot recuperate"
+            },
+            {
+              "symbol": "G",
+              "meaning": "gearbox ratio"
+            },
+            {
+              "symbol": "k_t",
+              "meaning": "motor torque constant"
+            },
+            {
+              "symbol": "R",
+              "meaning": "winding resistance"
+            }
+          ],
+          "purpose": "Defines the power penalty. Its Earth weight is −3·10⁻³. The joint term is scaled with α_g and the winding term with α_g²."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Policy inputs, outputs and training"
+        },
+        {
+          "type": "text",
+          "md": "- **Command (3 values):** planar x, y and yaw velocity for locomotion; base height, pitch and yaw velocity for base pose control.\n- **Actor input (66 values):** command, eight steps of IMU angular velocity, projected gravity, joint positions, joint velocities and previous actions.\n- **Critic input (48 values):** the same, but with the true base twist instead of the IMU history.\n- **Output (12 values):** joint position offsets at 50 Hz, tracked by PD controllers.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "6-7",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "q^{*}=\\sigma_a\\cdot a+q_{def}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "q^{*}",
+              "meaning": "target joint positions"
+            },
+            {
+              "symbol": "\\sigma_a",
+              "meaning": "action scale, 0.3"
+            },
+            {
+              "symbol": "a",
+              "meaning": "policy output, 12 values"
+            },
+            {
+              "symbol": "q_{def}",
+              "meaning": "default joint positions"
+            }
+          ],
+          "purpose": "Turns the network output into PD targets."
+        },
+        {
+          "type": "results",
+          "title": "Reward terms and Earth weights",
+          "columns": [
+            "Group",
+            "Term",
+            "Expression",
+            "Weight"
+          ],
+          "rows": [
+            [
+              "Shared",
+              "Joint limits",
+              "sum of limit violations",
+              "−2.0"
+            ],
+            [
+              "Shared",
+              "Undesired contacts",
+              "number of contacts n_c",
+              "−2.0"
+            ],
+            [
+              "Baseline",
+              "Torque",
+              "|τ|²",
+              "−α_g²·10⁻⁴"
+            ],
+            [
+              "Baseline",
+              "Action rate",
+              "|a_t − a_(t−1)|²",
+              "−0.08"
+            ],
+            [
+              "Baseline",
+              "Joint acceleration",
+              "|q̈|²",
+              "−8·10⁻⁷"
+            ],
+            [
+              "Power-optimized",
+              "Power",
+              "r_Power (Eq. 2)",
+              "−3·10⁻³, scaled per term"
+            ],
+            [
+              "Locomotion",
+              "Linear tracking",
+              "exp(−(e_vx² + e_vy²)/0.25)",
+              "1.0"
+            ],
+            [
+              "Locomotion",
+              "Yaw tracking",
+              "exp(−e_ψ̇²/0.25)",
+              "0.5"
+            ],
+            [
+              "Locomotion",
+              "Foot impact velocity",
+              "|v_F|² on contact",
+              "−0.6"
+            ],
+            [
+              "Base pose",
+              "Height tracking",
+              "exp(−e_h²/0.1²)",
+              "1.0"
+            ],
+            [
+              "Base pose",
+              "Pitch tracking",
+              "exp(−e_θ²/0.15²)",
+              "1.0"
+            ],
+            [
+              "Base pose",
+              "Yaw tracking",
+              "exp(−e_ψ̇²/0.15²)",
+              "2.0"
+            ],
+            [
+              "Base pose",
+              "XY velocity",
+              "|v_x² + v_y²|",
+              "−0.6"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Training randomizes several conditions:\n\n- velocity disturbances up to 0.7 m/s and constant forces up to 5 N\n- robot mass by ±2 kg\n- static friction from 0.4 to 1.4 and dynamic friction from 0.1 to 1.4\n- slopes up to 23°, random boxes up to 0.1 m and noise terrain up to 0.1 m\n\nTwo curricula raise terrain difficulty and the power penalty over time, so the policy learns tracking first and efficiency later. Left/right and front/back symmetry is used for data augmentation.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The rig lifts only the base, so the legs still feel Earth gravity on hardware. To bridge this, the legs' gravity compensation torques are fed forward to the actuators in both training and deployment. The policy only acts around that compensation.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Gravity offload rig"
+        },
+        {
+          "type": "text",
+          "md": "The rig in Fig. 4 uses two constant-force spring coils and a 2 mm Dyneema rope attached near the centre of gravity. It adds about 1.5 kg of parasitic mass, against 13 kg for a counterweight, and avoids the bandwidth limits of an active system. It rides on a wheeled gantry that follows the robot.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "The springs deliver 117.2 N instead of the required 128.2 N. Removing the 0.8 kg battery recovers 7.9 N. The last 3.1 N is handled by adding 1.9 kg to the simulated robot when training the lunar policy.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A tilted rope adds force errors. For a sideways offset below 0.15 m at 1.9 m height, the vertical error stays below 0.37 N, but ==caveat:the horizontal disturbance can reach 9.27 N==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "8-9",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "Does scaling keep the policies usable, and how much power is saved?",
+      "kind": "experiment",
+      "lead": "In low gravity, only the scaled power-optimized locomotion policy is rated good on the Moon, and it uses the least power on Mars and the Moon. On hardware the power-optimized policy beats the baseline in both tested conditions, but at twice Earth gravity the scaling costs power.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "Common regularizations with Earth weights, retrained in each gravity."
+            },
+            {
+              "name": "Gravity-scaled baseline",
+              "definition": "The same set, with the squared-torque weight multiplied by α_g²."
+            },
+            {
+              "name": "Power-optimized",
+              "definition": "The power penalty with Earth weights, retrained in each gravity."
+            },
+            {
+              "name": "Gravity-scaled and power-optimized",
+              "definition": "The proposed method: joint power scaled by α_g and winding loss by α_g²."
+            },
+            {
+              "name": "Gravity levels",
+              "definition": "Earth 9.81, Mars 3.73, Moon 1.62 and Super-Earth 19.62 m/s². On Earth the scaled and unscaled versions are identical."
+            },
+            {
+              "name": "Locomotion test",
+              "definition": "Commanded 0.4 m/s on flat terrain, 15 s per experiment."
+            },
+            {
+              "name": "Base pose test",
+              "definition": "Start at 0.32 m height, then flat pitch, maximum pitch of 0.5 rad and maximum yaw of 0.5 rad/s, 15 s per experiment. Simulation only for the reported numbers."
+            },
+            {
+              "name": "Simulated power",
+              "definition": "Computed with the authors' own power model, the same one used as the reward."
+            },
+            {
+              "name": "Quality rating",
+              "definition": "Visual judgment by the authors: good (✓), medium (∼) or bad (✗). Rating criteria are not reported."
+            },
+            {
+              "name": "Hardware power",
+              "definition": "Supply voltage and current measured with an oscilloscope, averaged over 15 s (roughly 22 gait cycles), minus 77 W standby. Number of runs and spread are not reported."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Four gravity levels in simulation"
+        },
+        {
+          "type": "results",
+          "title": "Simulated locomotion: power in W and quality rating",
+          "columns": [
+            "Gravity",
+            "Baseline",
+            "Gravity-scaled baseline",
+            "Power-optimized",
+            "Gravity-scaled and power-optimized"
+          ],
+          "rows": [
+            [
+              "Earth",
+              "66.6 (✓)",
+              "66.6 (✓)",
+              "39.9 (✓)",
+              "39.9 (✓)"
+            ],
+            [
+              "Mars",
+              "18.9 (✓)",
+              "18.1 (✓)",
+              "59.6 (∼)",
+              "15.4 (✓)"
+            ],
+            [
+              "Moon",
+              "10.6 (∼)",
+              "8.3 (∼)",
+              "26.5 (✗)",
+              "3.93 (✓)"
+            ],
+            [
+              "Super-Earth",
+              "121.7 (✓)",
+              "161.7 (✓)",
+              "45.7 (✓)",
+              "172.3 (✓)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Without scaling, the power reward fails in low gravity: the Moon policy is rated bad and uses 26.5 W. ==result:With scaling it is rated good and needs 3.93 W, against 8.3 W for the best baseline==. ==caveat:On the Super-Earth the scaled version is the worst of all four at 172.3 W==. The standard deviation of the velocity tracking error stayed below 0.05 m/s in all locomotion tests.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Simulated base pose control: power in W and quality rating",
+          "columns": [
+            "Gravity",
+            "Baseline",
+            "Gravity-scaled baseline",
+            "Power-optimized",
+            "Gravity-scaled and power-optimized"
+          ],
+          "rows": [
+            [
+              "Earth",
+              "59.8 (∼)",
+              "59.8 (∼)",
+              "24.3 (✓)",
+              "24.3 (✓)"
+            ],
+            [
+              "Mars",
+              "16.0 (✗)",
+              "19.6 (∼)",
+              "7.3 (∼)",
+              "5.0 (∼)"
+            ],
+            [
+              "Moon",
+              "3.4 (∼)",
+              "4.4 (∼)",
+              "5.9 (✗)",
+              "2.2 (✓)"
+            ],
+            [
+              "Super-Earth",
+              "89.9 (∼)",
+              "111.8 (∼)",
+              "31.4 (∼)",
+              "83.0 (∼)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Base pose control shows the same pattern. ==result:The scaled power-optimized policy uses 2.2 W on the Moon, against 3.4 W for the best baseline==. ==caveat:On Mars and the Super-Earth it is rated only medium==, and on the Super-Earth the unscaled version needs far less power (31.4 W against 83.0 W).",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Real robot, Earth and simulated Moon"
+        },
+        {
+          "type": "text",
+          "md": "The gravity-scaled baseline and the gravity-scaled power-optimized locomotion policies were run on a flat surface with high-friction mats. ==caveat:The rig is not true lunar gravity: one force acts on the base, and the motors hold up the legs==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Real robot locomotion: added power in W, without 77 W standby",
+          "columns": [
+            "Condition",
+            "Baseline",
+            "Power-optimized",
+            "Reduction"
+          ],
+          "rows": [
+            [
+              "Earth, 9.81 m/s²",
+              "30.4",
+              "23.4",
+              "23 %"
+            ],
+            [
+              "Lunar test setup, 1.62 m/s²",
+              "19.2",
+              "12.2",
+              "36 %"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "V",
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The power-optimized policy draws less power than the baseline in both conditions==, which is 23 % on Earth (30.4 W to 23.4 W) and 36 % in the lunar setup (19.2 W to 12.2 W). The direction matches the simulation, but ==caveat:absolute values do not: 39.9 W simulated against 23.4 W measured on Earth, 3.93 W against 12.2 W on the Moon==.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Discussion",
+      "heading": "Where the savings come from, and where the scaling law breaks",
+      "kind": "conclusion",
+      "lead": "Efficient policies walk with a high base and nearly straight legs, which lowers support torque. The scaling law helps in low gravity but needs revision for high gravity.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A high base puts the legs close to their singularity, so the joints need less torque to carry the body. The authors name this as the main source of the savings. Without scaling, low-gravity policies trained with the power reward show erratic, very large and fast leg motions.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            },
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Scaling changes the baseline policies less than the power-optimized ones. Because the unscaled reward won on the Super-Earth, the authors say the law should be revisited and tested over a wider range of gravity.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:Standby power of 77 W is about six times the added power of the efficient lunar gait==. A real mission would therefore also need more efficient onboard electronics, above all the motor controllers.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "Scaled power rewards work in low gravity; high gravity and soft soil remain open",
+      "kind": "conclusion",
+      "lead": "Power-based rewards give efficient controllers for both tasks, but they transfer poorly to other gravity levels unless rescaled. The rescaling worsens efficiency in the Super-Earth case.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Planned next steps:\n\n- scaling laws that stay efficient in high gravity\n- gravity offload tests on granular terrain\n- a rig with adjustable offload force, usable for several robots of similar mass",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 6
+            },
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "When retraining for another gravity, rescale torque-dependent penalties: linear terms by g_E/g and quadratic terms by its square.",
+    "An Earth-tuned power penalty is too weak in low gravity and gives erratic motion, so reusing it unscaled can be worse than a standard baseline.",
+    "Do not use this law above Earth gravity without checking it: at 19.62 m/s² the unscaled power reward was far more efficient.",
+    "Leg gravity compensation as a feedforward term lets a base-only offload rig test low-gravity policies.",
+    "With 77 W of standby power, gait efficiency is only a small part of this robot's energy budget."
+  ],
+  "limitations": [
+    {
+      "text": "Scaling makes the power-optimized policies less efficient on the Super-Earth, so the law does not hold across the whole tested range.",
+      "by": "author"
+    },
+    {
+      "text": "Power was measured only on flat, rigid ground. The trend on rough or granular terrain is a hypothesis.",
+      "by": "author"
+    },
+    {
+      "text": "The rig pulls on the base only, has no force tuning and adds a horizontal disturbance of up to 9.27 N.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware tests compare only gravity-scaled policies, so the benefit of the scaling itself is shown only in simulation.",
+      "by": "reading"
+    },
+    {
+      "text": "Policy quality is a visual rating by the authors without stated criteria, and no number of runs, seeds or spread is given for power.",
+      "by": "reading"
+    },
+    {
+      "text": "Simulated power comes from the same model that the policy is trained to minimize, which favours the power-optimized set. Its absolute values differ clearly from the hardware measurements, and the paper does not discuss this.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V says the power-optimized reward gave more efficient and better policies across both tasks and all gravity levels. Table II shows exceptions: unscaled, it uses more power than the baseline for locomotion on Mars (59.6 vs. 18.9 W) and on the Moon for both tasks; scaled, it uses more for Super-Earth locomotion (172.3 vs. 121.7 W).",
+    "Section V says the best power-optimized policy beats the best baseline in qualitative and quantitative evaluation for every gravity and task. In Table II several quality ratings are ties, for example locomotion on Earth, Mars and Super-Earth.",
+    "The abstract says the approach scales successfully across all tested gravity levels, while the conclusion says scaling deteriorates power efficiency in the Super-Earth case.",
+    "The IMU history is described as eight time steps with 24 values, but the index range t to t−8 covers nine steps.",
+    "In Eq. 3 a larger recuperation parameter increases the penalty during braking, which is the opposite of what a recuperation efficiency would do. It has no effect here because the parameter is set to 0."
+  ]
+}

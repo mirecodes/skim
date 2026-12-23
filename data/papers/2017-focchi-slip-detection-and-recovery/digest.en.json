@@ -1,0 +1,808 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A slipping foot is found by comparing foot speeds in the base frame, and ==new:the slip itself is used to estimate the surface normal and friction coefficient==, which are then corrected smoothly in the whole-body controller. In simulation, ==result:the HyQ quadruped crosses ice patches with friction 0.15 to 0.3, where it falls after a few steps without recovery==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Whole-body controllers assume that stance feet do not move. If the assumed surface normal or friction coefficient is wrong, the controller asks for forces outside the real friction cone, the foot slips, and both balance and leg odometry degrade.",
+    "proposal": "The method detects the slipping leg from foot velocities and estimates the normal and friction from the slip direction and the ground force. ==new:It corrects the controller's terrain parameters instead of adding a corrective force==.",
+    "validation": "HyQ walks in simulation on flat ice patches and up a slippery ramp. ==result:Forward odometry error stays below 1 cm with recovery, against 18 cm over 50 cm walked without it==. ==caveat:There is no hardware experiment, and only one leg slips at a time=="
+  },
+  "contributions": [
+    "A slip detector that ==new:compares stance foot speeds in the base frame against their median==, so it does not need the estimated base linear velocity.",
+    "Online estimation of ==new:both the surface normal and the friction coefficient from encoders, gyro and joint torques==, without foot sensors.",
+    "A short-term recovery that ==new:moves the normal and friction used in the force optimization smoothly to the estimated values==, which avoids torque steps."
+  ],
+  "terms": [
+    {
+      "term": "GRF",
+      "definition": "Ground reaction force, the force the ground applies to a stance foot. Here it is a decision variable of the controller and is estimated from joint torques."
+    },
+    {
+      "term": "Friction cone",
+      "definition": "The set of contact forces that do not cause slip. Its axis is the surface normal and its half-angle is the arctangent of the friction coefficient."
+    },
+    {
+      "term": "Whole-body controller",
+      "definition": "A quadratic program that realizes a desired body wrench by choosing ground reaction forces within friction cone and unilateral limits."
+    },
+    {
+      "term": "Base frame",
+      "definition": "The coordinate frame fixed to the robot trunk. Foot velocities in it come from encoders and the gyro, without a base velocity estimate."
+    },
+    {
+      "term": "Leg odometry",
+      "definition": "Estimation of base motion from leg kinematics, assuming that the stance feet do not move."
+    },
+    {
+      "term": "Actual and estimated parameters",
+      "definition": "Symbols with a hat are the values the controller currently uses (\"actual\" in the paper). Symbols without a hat are the values estimated during the slip."
+    },
+    {
+      "term": "Freezing mode",
+      "definition": "A last resort that stiffens all joints in the current posture, so the robot behaves like a rigid chair."
+    },
+    {
+      "term": "LF, RF, LH, RH",
+      "definition": "Left front, right front, left hind and right hind leg."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.12,
+        "y0": 0.08,
+        "x1": 0.878,
+        "y1": 0.305
+      },
+      "what": "The slip detection and recovery pipeline around the existing controller.",
+      "howToRead": "The yellow boxes on top are the normal control chain. The dashed red frame holds the added part, read from right to left: detection, estimation, correction, then a check whether the foot still slips.",
+      "finding": "The correction acts only on the normal and friction given to the whole-body controller. If the slip cannot be recovered, the robot enters freezing mode.",
+      "originalCaption": "Fig. 1 Slip recovery pipeline (blue blocks): detection, estimation and correction. The yellow blocks are: the body, feet trajectory generation and the high level control (whole body) and the low level one (torque)",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.25,
+        "y0": 0.082,
+        "x1": 0.747,
+        "y1": 0.203
+      },
+      "what": "The geometry behind the normal estimate (left) and its correction (right).",
+      "howToRead": "The red dot is the foot. Left: force F, slip velocity v and normal n lie in the dashed plane. Right: the controller's normal (blue) is rotated about the axis e toward the estimated normal (green).",
+      "finding": "The normal is perpendicular to the slip velocity and lies in the plane of force and velocity, so these two vectors determine it.",
+      "originalCaption": "Fig. 2 Left vector definitions for slip detection (for a generic foot on a slope). The red dot is the foot location, Π is the plane where the ground reaction force F and the foot velocity vector v lie while n is the estimated surface normal. Right slip recovery definitions: n̂ is the actual normal used in the controller. ê is the axis of rotation to move n̂ towards n while Δθ is the correction angle",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "setup",
+      "page": 10,
+      "crop": {
+        "x0": 0.122,
+        "y0": 0.64,
+        "x1": 0.873,
+        "y1": 0.803
+      },
+      "what": "The two simulated tests: ice patches (left) and a ramp (right).",
+      "howToRead": "Left: labels give the friction coefficient of each patch; olive lines are cone boundaries and light green lines are ground forces. Right: compare the controller's normal with the estimated normal n at the slipping front foot.",
+      "finding": "On the ramp, the plane fitted through the stance feet does not match the surface under the front foot, so the controller's normal is wrong.",
+      "originalCaption": "Fig. 4 Simulation screen-shots of the robot walking on ice patches (left) and on a ramp (right). In the left plot, olive green lines represent the cone boundaries while the ground reaction forces are depicted in light green. In the right plot n̂ is converging toward n while the LF foot is slipping after the touch-down",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.483,
+        "y0": 0.086,
+        "x1": 0.878,
+        "y1": 0.287
+      },
+      "what": "Estimated friction coefficient of each leg on the ice patches, with the error below.",
+      "howToRead": "One colour per leg. In the upper plot, solid lines are estimates and dashed lines are the true patch values. The lower plot is the error in percent.",
+      "finding": "Each leg starts at the default 0.6 and drops to a value near the true one when it slips. ==result:The error stays below 13% of the true friction==.",
+      "originalCaption": "Fig. 5 Friction coefficients estimation for the 4 legs in the ice patches simulation. Upper plot solid lines are the estimated μ, dashed lines are the ground truth. Lower plot are the percent estimation errors",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.48,
+        "y0": 0.088,
+        "x1": 0.887,
+        "y1": 0.296
+      },
+      "what": "Leg odometry error without recovery (top) and with recovery (bottom).",
+      "howToRead": "Blue, green and red are the x, y and z errors in metres on the left axis. The black line in the lower plot is the distance covered, on the right axis.",
+      "finding": "Without recovery the forward error grows step by step until the fall. With recovery it stays small over the same time.",
+      "originalCaption": "Fig. 6 Plot of the Cartesian components of the odometry error, without (upper plot) and with (lower plot) slip recovery. The black line is the covered distance (right ordinate)",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 13,
+      "crop": {
+        "x0": 0.295,
+        "y0": 0.08,
+        "x1": 0.71,
+        "y1": 0.27
+      },
+      "what": "One slip of the left front foot just after touch-down on the ramp.",
+      "howToRead": "The top three plots are the components of the normal: red is estimated, blue is used by the controller, dotted is the truth. In the bottom plot, blue is friction cone violation and red is a stance knee torque. Red shading is estimation, blue shading is correction.",
+      "finding": "The controller's normal converges smoothly to the estimate, and the stance knee torque shows no step.",
+      "originalCaption": "Fig. 7 Slip event for the LF foot at the touch-down (ramp simulation). (First 3 upper plots) Cartesian components of the surface normal where: n̂ is the actual value, n is the estimated value and ngt is the ground truth (from simulation). Lower plot the blue line depicts the friction cone violation (in a [0–1] range) while the red line is the torque in the knee joint of the RH leg (stance). The estimation phase is shaded in red, while the correction phase is in blue",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 13,
+      "crop": {
+        "x0": 0.475,
+        "y0": 0.372,
+        "x1": 0.89,
+        "y1": 0.565
+      },
+      "what": "One slip of the left front leg while the body moves over four stance feet.",
+      "howToRead": "The top plot is the speed of each foot in m/s, one colour per leg. The bottom plot is the slip flag of each leg. Look for the one line that leaves the group.",
+      "finding": "Only the slipping foot leaves the common speed, and it rejoins the group shortly after detection. The later rise is common to all feet and raises no flag.",
+      "originalCaption": "Fig. 8 Slip event for the LF leg during the body motion. Upper plot of the velocity (norm) v of the feet. Lower boolean flags which monitor which leg is slipping",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Why does a force-optimizing controller still slip?",
+      "kind": "intro",
+      "lead": "With good torque tracking and no disturbance, a slip means that the controller has the wrong surface normal or the wrong friction coefficient. The paper therefore corrects these two parameters instead of commanding an extra force.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Whole-body inverse dynamics assumes fixed stance feet. A slip breaks this assumption in two ways: the ground cannot deliver the requested tangential force, and the support triangle deforms. Both can end in a fall even at low speed. Leg odometry also drifts, because it relies on the same assumption.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two uncertainties cause slips even when ground forces are optimized:\n\n- **Surface normal.** It often comes from a plane fitted through the stance feet, which is wrong where the terrain changes locally, such as at the foot of a ramp.\n- **Friction coefficient.** It is rarely known in advance and is usually guessed from visual semantics.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The closest earlier work, by Takemura et al., changes gait frequency and stride length as a long-term strategy and adds a force at the moment of slip as a short-term one. The authors object that this needs a correct normal, and that the extra force may not be realizable because robot weight and contact constraints limit it.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The proposal, shown in Fig. 1, runs on top of an existing quadratic-program controller. ==new:It detects the slip, estimates normal and friction from proprioception, and feeds them back to the controller==. ==caveat:It needs a torque-controlled robot whose controller optimizes ground forces, and at least three stance legs==.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Slip Detection",
+      "heading": "Which foot moves differently from the others?",
+      "kind": "method",
+      "lead": "All stance feet that hold their grip move at the same velocity relative to the base, so a slipping foot is an outlier. The detector compares each foot's speed with the median and flags the leg if the difference exceeds a threshold.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Force-based detection checks the ratio of tangential to normal force, or looks for high-frequency ripple in the force signal. It needs a costly six-axis sensor at the foot, which repeated impacts can damage, and touch-down itself disturbs the signal. The authors prefer kinematics for this reason.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Among kinematic signals, acceleration is noisy and position reacts late because it is the integral of velocity. Velocity is the compromise. The remaining choice is the frame in which velocities are compared.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "0 \\approx {}^{w}\\dot{x}_f = {}^{w}\\dot{x}_b + {}^{w}R_b\\,\\underbrace{\\left({}^{b}\\dot{x}_f + {}^{b}\\omega_b \\times {}^{b}x_f\\right)}_{{}^{b}\\dot{\\tilde{x}}_f}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "{}^{w}\\dot{x}_f",
+              "meaning": "foot velocity in the world frame, zero for a foot that does not slip"
+            },
+            {
+              "symbol": "{}^{w}\\dot{x}_b",
+              "meaning": "linear velocity of the base in the world frame, which must be estimated"
+            },
+            {
+              "symbol": "{}^{w}R_b",
+              "meaning": "rotation matrix giving the orientation of the base"
+            },
+            {
+              "symbol": "{}^{b}x_f,\\ {}^{b}\\dot{x}_f",
+              "meaning": "foot position and velocity in the base frame, from encoders"
+            },
+            {
+              "symbol": "{}^{b}\\omega_b",
+              "meaning": "angular velocity of the base, from the IMU"
+            },
+            {
+              "symbol": "{}^{b}\\dot{\\tilde{x}}_f",
+              "meaning": "foot velocity in the base frame including the effect of base rotation"
+            }
+          ],
+          "purpose": "Shows why the world frame is a poor choice: it brings in the estimated base velocity. The term in brackets uses only direct measurements and is equal for all feet that hold."
+        },
+        {
+          "type": "text",
+          "md": "==new:The detector therefore compares the norms of the bracketed term across stance feet==. An error in the base velocity estimate then cannot cause a false alarm. The idea resembles a car's anti-lock braking system, which compares wheel speeds.",
+          "sources": [
+            {
+              "section": "2",
+              "equation": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Algorithm 1 runs at every control step:\n\n1. Compute the speed of every stance foot.\n2. Take the median of these speeds.\n3. Flag a leg if its speed differs from the median by more than a threshold `th`.\n\nThe threshold is tuned by experiment; its value is not reported. A flagged leg is removed from the odometry until its slip ends.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:The median cannot tell which feet slip when two slip together==. The authors suggest checking foot velocities against a base velocity integrated from the IMU over a short time, but only sketch this idea.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            },
+            {
+              "section": "2",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Surface Normal and Friction Coefficient Estimation",
+      "heading": "What does the slip itself reveal about the ground?",
+      "kind": "method",
+      "lead": "A sliding foot moves along the surface, and its contact force lies on the edge of the friction cone. These two facts give the normal and the friction coefficient from the measured force and velocity.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The inputs are the ground force F, estimated from joint torques, and the slip velocity v. The method assumes:\n\n- friction is the same in all directions;\n- the normal is constant over the distance covered by the slip;\n- contact is hard, and friction torque about the normal is negligible for a point foot.\n\nStatic and dynamic friction are not distinguished.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            },
+            {
+              "section": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "As long as the foot stays on the ground, v is tangent to the surface, so the normal is perpendicular to it. The normal also lies in the plane of F and v, as Fig. 2 (left) shows.",
+          "sources": [
+            {
+              "section": "3",
+              "figure": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi = \\frac{v \\times F}{\\lVert v \\times F \\rVert}, \\qquad n = \\frac{\\pi \\times v}{\\lVert \\pi \\times v \\rVert}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "v",
+              "meaning": "slip velocity of the foot"
+            },
+            {
+              "symbol": "F",
+              "meaning": "ground reaction force at the foot"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "unit normal of the plane that contains F and v"
+            },
+            {
+              "symbol": "n",
+              "meaning": "estimated surface normal"
+            }
+          ],
+          "purpose": "Gives the surface normal from force and slip velocity alone."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mu = \\tan(\\varphi) = \\frac{\\sin(\\varphi)}{\\cos(\\varphi)} = \\frac{\\lVert F \\times n \\rVert}{F \\cdot n}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\mu",
+              "meaning": "estimated friction coefficient"
+            },
+            {
+              "symbol": "\\varphi",
+              "meaning": "angle between the ground force F and the normal n"
+            },
+            {
+              "symbol": "F",
+              "meaning": "ground reaction force at the foot"
+            },
+            {
+              "symbol": "n",
+              "meaning": "estimated surface normal"
+            }
+          ],
+          "purpose": "Gives the friction coefficient, because the force lies on the cone edge during a slip."
+        },
+        {
+          "type": "text",
+          "md": "The outputs are smoothed. The normal is averaged over N samples along the geodesic, and friction uses a moving average that weights recent samples more. If the controller approximates the cone by an inscribed pyramid, the friction estimate must be scaled by 1/√2.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            },
+            {
+              "section": "3",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Slip Recovery",
+      "heading": "Correct the controller's picture of the ground and the slip stops",
+      "kind": "method",
+      "lead": "Once the commanded force is back inside the real friction cone, friction decelerates the foot until it holds again. The method gets there by moving the controller's normal and friction gradually to the estimated values.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Dynamics of Slippage"
+        },
+        {
+          "type": "text",
+          "md": "The authors explain slip with a mass on a plane and then with a point foot in 3D. If the load needs a force outside the cone, the ground can only return a force on the cone edge. The remaining net force accelerates the foot. If the load moves back inside the cone while the foot slides, the net force opposes the motion and grip returns.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "3",
+              "page": 7
+            },
+            {
+              "section": "4.1",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Smooth Correction of Friction Parameters"
+        },
+        {
+          "type": "text",
+          "md": "The inputs are the estimated n and μ; the outputs are the values the controller uses, written with a hat. ==new:They converge with first-order dynamics, so the joint torques do not jump==. Fig. 2 (right) shows the rotation of the normal.",
+          "sources": [
+            {
+              "section": "4.2",
+              "figure": "2",
+              "equation": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\Delta\\theta(k) &= \\operatorname{atan}\\!\\left(\\lVert \\hat{n}\\times n\\rVert/(\\hat{n}\\cdot n)\\right)\\\\ \\omega_\\theta(k) &= \\hat{e}(k)\\,K_n\\,\\Delta\\theta(k)\\\\ \\hat{n}(k+1) &= R(\\omega_\\theta(k)\\,dt)\\,\\hat{n}(k)\\\\ \\hat{\\mu}(k+1) &= K_\\mu\\,\\mu + (1-K_\\mu)\\,\\hat{\\mu}\\end{aligned}",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "\\hat{n},\\ \\hat{\\mu}",
+              "meaning": "normal and friction coefficient used by the controller"
+            },
+            {
+              "symbol": "n,\\ \\mu",
+              "meaning": "normal and friction coefficient estimated during the slip"
+            },
+            {
+              "symbol": "\\Delta\\theta",
+              "meaning": "angle between the controller's normal and the estimated normal"
+            },
+            {
+              "symbol": "\\hat{e}",
+              "meaning": "rotation axis perpendicular to both normals"
+            },
+            {
+              "symbol": "\\omega_\\theta",
+              "meaning": "angular rate at which the controller's normal is rotated"
+            },
+            {
+              "symbol": "R(\\cdot)",
+              "meaning": "rotation matrix from a rotation vector, by Rodrigues' formula"
+            },
+            {
+              "symbol": "K_n,\\ K_\\mu",
+              "meaning": "scalar gains that set the convergence rates; values not reported"
+            },
+            {
+              "symbol": "dt",
+              "meaning": "duration of one control step"
+            },
+            {
+              "symbol": "k",
+              "meaning": "control step index"
+            }
+          ],
+          "purpose": "Moves the controller's normal and friction smoothly toward the estimates at every control step."
+        },
+        {
+          "type": "text",
+          "md": "The goal is to end the slip within tens of milliseconds, so that the support polygon hardly changes. ==caveat:The method assumes a stabilizing controller and does not analyse how much slip is tolerable==.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "Freezing Mode"
+        },
+        {
+          "type": "text",
+          "md": "If friction is too low to stop the foot within tens of milliseconds, all joints are stiffened in the current posture. The robot then acts like a rigid chair, which the authors say is stable even if all feet slip. No result for this mode is reported.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Simulation Results",
+      "heading": "Does the recovery keep HyQ walking on ice and ramps?",
+      "kind": "experiment",
+      "lead": "With recovery the simulated robot crosses all ice patches and climbs a slippery ramp; without it, it falls on the patches after a few steps. The evidence consists of single simulated runs and two magnified slip events.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Robot",
+              "definition": "Dynamic model of HyQ, a quadruped with point feet, 1 m long and 80 kg, in a statically stable walk."
+            },
+            {
+              "name": "Simulator",
+              "definition": "SL with spring-damper contact, Coulomb friction and ideal joint torque sources. Optimization and simulation run at 1 kHz."
+            },
+            {
+              "name": "With recovery",
+              "definition": "The full pipeline of detection, estimation and correction on top of the whole-body controller."
+            },
+            {
+              "name": "Without recovery",
+              "definition": "No slip recovery strategy. This is the only comparison; no other published method is tested."
+            },
+            {
+              "name": "Ice patches",
+              "definition": "Flat ground with four patch types, friction 0.25, 0.2, 0.3 and 0.15, each 75 cm long. The controller starts from a default friction of 0.6."
+            },
+            {
+              "name": "Slippery ramp",
+              "definition": "Transition from flat ground to a 0.25 rad incline with friction 0.5."
+            },
+            {
+              "name": "Sensing",
+              "definition": "Ground forces are estimated from joint torques, and the base state from leg odometry. The initial normal comes from a least-squares plane through the stance feet, updated at each touch-down."
+            },
+            {
+              "name": "Metrics and ground truth",
+              "definition": "Friction error in percent, odometry error per axis, and duration of the slip. True friction and normals come from the simulation."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 10
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows both tests. The patches test the friction estimate, and the ramp tests the estimate of the normal.",
+          "sources": [
+            {
+              "section": "5",
+              "figure": "4",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Main outcomes in simulation",
+          "columns": [
+            "Test",
+            "Measure",
+            "Without recovery",
+            "With recovery"
+          ],
+          "rows": [
+            [
+              "Ice patches",
+              "Traversal",
+              "Falls after a few steps",
+              "Crosses all patches"
+            ],
+            [
+              "Ice patches",
+              "Forward odometry error",
+              "18 cm out of 50 cm walked",
+              "Below 1 cm"
+            ],
+            [
+              "Ice patches",
+              "Friction estimation error",
+              "Not applicable",
+              "Always below 13%"
+            ],
+            [
+              "Ramp, slip at touch-down",
+              "Slip interval",
+              "Not reported",
+              "28 to 80 ms"
+            ],
+            [
+              "Ramp, slip in stance",
+              "Time from detection to end of slip",
+              "Not reported",
+              "Less than 40 ms"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "5.1, 5.2",
+            "page": 11
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "Ice Patches"
+        },
+        {
+          "type": "text",
+          "md": "==result:With recovery the robot crosses every patch, including the most slippery last ones; without it, it falls after a few steps==. Fig. 5 shows how each leg replaces the default friction of 0.6 by its own estimate at its first slip. The estimate uses a window of 4 samples, and its error is always below 13%.",
+          "sources": [
+            {
+              "section": "5.1",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Stopping slips also protects odometry, as Fig. 6 shows. ==result:The forward error is below 1 cm with recovery, against 18 cm out of 50 cm walked without it==, over the same time window before the fall.",
+          "sources": [
+            {
+              "section": "5.1",
+              "figure": "6",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:A small slip remains at every touch-down, even after friction has been identified==. The foot must press beyond a force threshold before stance is recognized, and this first force is not optimized. The authors say it is recovered immediately.",
+          "sources": [
+            {
+              "section": "5.1",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "Slippery Ramp"
+        },
+        {
+          "type": "text",
+          "md": "When only the front feet are on the ramp, the fitted plane is wrong, and so is the controller's normal. Fig. 7 follows one touch-down of the left front foot. The slip is detected at 28 ms and ends at 80 ms, and the friction limit is violated throughout. The torques of the stance legs show no step.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "7",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows a slip that starts around 170 ms while the leg is already in stance. The foot speed peaks at ~0.6 m/s (Fig. 8). ==result:The foot returns to the speed of the other feet in less than 40 ms after detection==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "8",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusions and Future Works",
+      "heading": "Works in simulation; friction estimates can only go down",
+      "kind": "conclusion",
+      "lead": "The authors conclude that the recovery is essential on very slippery ground and where the terrain inclination is misjudged. Hardware tests and a way to raise the friction estimate again are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The friction estimate could also set how cautious the gait should be. ==caveat:In the current version the estimate can only decrease, so the robot stays too conservative after leaving slippery ground==.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 13
+            },
+            {
+              "section": "6",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned work:\n\n- constrain the tangential ground force in the optimization to brake the slipping foot faster;\n- use vision to give a default friction value and a difficulty rating for the terrain;\n- test on the real HyQ, on slippery slopes and Teflon patches.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Comparing stance foot speeds in the base frame avoids the drift of base velocity estimates and needs only encoders and a gyro.",
+    "A slip is also a measurement: force and slip velocity together give the surface normal and the friction coefficient.",
+    "If the controller already optimizes ground forces, correcting its terrain parameters is an alternative to adding a recovery force.",
+    "Median-based detection is limited to one slipping leg with at least three in stance, so it does not carry over directly to trotting.",
+    "Remove a slipping leg from odometry until it holds again."
+  ],
+  "limitations": [
+    {
+      "text": "All results are from simulation. Tests on the real HyQ are named as future work.",
+      "by": "author"
+    },
+    {
+      "text": "Only one slipping leg is handled, with at least three legs in contact. The solution for several slipping legs is only sketched.",
+      "by": "author"
+    },
+    {
+      "text": "The friction estimate can only decrease, so it becomes too conservative when the robot returns to better ground.",
+      "by": "author"
+    },
+    {
+      "text": "The simulator has ideal torque sources and rigid bodies. Force estimates from real joint torques would be noisier, and both the normal and the friction estimate depend on them.",
+      "by": "reading"
+    },
+    {
+      "text": "The only baseline is the same controller without recovery. Neither Takemura's method nor a low default friction value is compared.",
+      "by": "reading"
+    },
+    {
+      "text": "No number of trials, detection rate or false alarm rate is given, and the threshold and gains are not reported. Freezing mode is described but not evaluated.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The conclusion says slippage was reduced in less than 40 ms, but the touch-down slip in Fig. 7 lasts from 28 ms to 80 ms, which is 52 ms.",
+    "Section 5.1 reports an 18 cm forward odometry error without recovery, but the axis of Fig. 6 ends at 0.08 m, so this value cannot be seen in the plot.",
+    "Section 2 says to compare foot velocities that include the base rotation term, while Algorithm 1 uses the plain base-frame foot velocity without it.",
+    "The text after Eq. 4 names the gains K_n and K_w, but the equation uses K_n and K_μ.",
+    "Section 1 speaks of a possible solution for more than two slipping legs, while Section 2 discusses the case of two slipping legs."
+  ]
+}

@@ -1,0 +1,835 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "FT-Net trains ==new:one policy for normal walking, recovery after a motor failure, and three-legged walking==, with an adaptor that infers the fault from proprioceptive history. In Gazebo, ==result:stand-still recovery succeeds in 100.0% of trials, against 78.1% for the best baseline==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A quadruped that loses a motor can fall, and its dynamics change far more than in the usual sim-to-real gap. Model-based methods need explicit fault detection and isolation. Earlier learned methods cover locked joints or weakened motors, often only in simulation.",
+    "proposal": "The authors train a policy with PPO on randomly weakened or dead motors. ==new:Balance rewards from an inverted pendulum model and the support polygon guide recovery==, and an adaptor trained at the same time replaces the fault information that is unavailable on the real robot.",
+    "validation": "The controller is trained in Isaac Gym, compared with four other controllers in Gazebo, and run on a Unitree Go1. ==result:Final deviation at 10% motor strength is 0.14 m, against 0.18 m for the best baseline==. ==caveat:The baseline comparison is in simulation only, and hardware trial counts are not reported==."
+  },
+  "contributions": [
+    "A learned controller that handles ==new:complete motor failure at any joint position and gait phase==, without a separate diagnosis step.",
+    "Reward terms for dynamic balance, ==new:built from a variable-height inverted pendulum and the support polygon==.",
+    "A single policy that ==new:switches from a four-legged to a three-legged gait by itself== when a motor stops working.",
+    "Tests in simulation and on a Unitree Go1, including grass, cobble and slopes with a failed motor."
+  ],
+  "terms": [
+    {
+      "term": "Failure coefficient α",
+      "definition": "Factor from 0 to 1 that multiplies the torque of the failed joint. 1 is intact, 0 is complete failure."
+    },
+    {
+      "term": "Partial and complete failure",
+      "definition": "Partial failure is a weakened motor (0 < α < 1). Complete failure is a motor that does not respond to any command (α = 0)."
+    },
+    {
+      "term": "VHIP",
+      "definition": "Variable-height inverted pendulum. The robot is a point mass at the center of mass, joined to the center of pressure by a massless rod of changing length."
+    },
+    {
+      "term": "COM and COP",
+      "definition": "Center of mass, and center of pressure. The COP is the point where the total ground reaction force acts."
+    },
+    {
+      "term": "Support polygon",
+      "definition": "The ground area spanned by the feet in contact. With three feet it is a triangle."
+    },
+    {
+      "term": "Encoder and latent vector",
+      "definition": "The encoder compresses true simulation parameters, including motor strengths, into a short vector that the policy reads."
+    },
+    {
+      "term": "Adaptor",
+      "definition": "A small CNN that estimates the same latent vector from the last 30 observations, so the true parameters are not needed on the robot."
+    },
+    {
+      "term": "SHAP value",
+      "definition": "A measure of how much each input contributes to a network's output. Here it shows which past time steps drive the adaptor."
+    },
+    {
+      "term": "FD, SsR, DynR, FTL",
+      "definition": "Final deviation, stand-still recovery success rate, dynamic recovery, and fault-tolerant locomotion. These are the columns of the baseline comparison."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.077,
+        "y0": 0.082,
+        "x1": 0.931,
+        "y1": 0.27
+      },
+      "what": "The training and deployment pipeline of FT-Net.",
+      "howToRead": "The left orange half is training in simulation, the right green half is deployment on the robot. Yellow boxes are used in both. Blue outlines mark networks that are updated together. Green tags give the rate of each thread.",
+      "finding": "The encoder is used only in training. On the robot, the adaptor runs at 100 Hz and supplies the latent vector to a 250 Hz policy.",
+      "originalCaption": "Fig. 2. Online adaptive framework of FT-Net. Section III-A. Learning the locomotion policy with PPO algorithm [27]. The physical parameter encoder E_θ, adaptor E_φ, and policy networks π are updated synchornously. Section III-C. The online adaptor E_φ implicitly identifies the fault. Section IV. Multi-threading real hardware deployment, where we forward the adaptor and policy network in different frequencies.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.353,
+        "x1": 0.937,
+        "y1": 0.52
+      },
+      "what": "The inverted pendulum model and support triangle behind the balance rewards.",
+      "howToRead": "Left: the brown point is the center of mass, the green point is the center of pressure, and θ is the angle of the line between them from vertical. Right: the same triangle from above, with distances d1 to d3 from the projected center of mass to the edges.",
+      "finding": "The rewards penalize a large θ, a large angular acceleration of θ, and the largest of the three edge distances.",
+      "originalCaption": "Fig. 3. VHIP model of the robot (Left). The top view of the model regarding the xy plane (Right).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.073,
+        "y0": 0.082,
+        "x1": 0.493,
+        "y1": 0.283
+      },
+      "what": "A t-SNE map of the adaptor's latent vector, recorded on the real Go1.",
+      "howToRead": "Each color is one condition, linked to a photo with the failed joint and its α. Dashed lines separate the regions of the four legs. Grey in the center is the normal state.",
+      "finding": "The normal state sits in the center, and ==result:each failed leg has its own region, with partial and complete failure in separate clusters==.",
+      "originalCaption": "Fig. 4. t-SNE for encoded vector e_t^φ with different representations of failures. The normal state lies in the center of all situations and the failures on the other legs occupy over the surrounding area.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 6,
+      "crop": {
+        "x0": 0.092,
+        "y0": 0.082,
+        "x1": 0.902,
+        "y1": 0.328
+      },
+      "what": "What the adaptor perceives while a leg fails and the robot recovers.",
+      "howToRead": "Each column is one moment, in time order from left to right. Row (a) is the robot. In row (b), ball color is the estimated motor strength (green intact, red failed) and ball size is the uncertainty. Row (c) shows how much each of the 30 past steps contributes, with the failure moment marked.",
+      "finding": "The failed joint turns red within the sequence, and the failure moment dominates the adaptor's input until it leaves the history buffer.",
+      "originalCaption": "Fig. 5. (a) The failure event emerges during the motion, the failure leg is marked in a red outline. (b) The color and the radius of the ball are the mean and the standard deviation of the estimated failure coefficient α, respectively. (c) The SHAP value within a history buffer during the emergence. (* A column of pictures represents the event at the same time step).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.063,
+        "y0": 0.399,
+        "x1": 0.487,
+        "y1": 0.498
+      },
+      "what": "Forward velocity before, during and after a complete failure on the rear left leg.",
+      "howToRead": "The blue line is measured velocity and the red dashed line is the command. The two vertical dashed lines enclose the recovery phase.",
+      "finding": "Velocity drops during recovery and then returns to the level of the command, mostly somewhat above it, with faster and larger swings than before.",
+      "originalCaption": "Fig. 6. Velocity tracking performance before and after the failure is triggered on the rear left (RL) leg.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.398,
+        "x1": 0.926,
+        "y1": 0.583
+      },
+      "what": "Foot contact over time for four calf motor failures.",
+      "howToRead": "Each panel is one failure case. Colored bars show when a foot is on the ground: blue FL, green FR, orange RL, red RR. From top to bottom: FR at α = 0.2, RL at 0.2, FR at 0, RL at 0. Compare the bars before and after the middle of each panel.",
+      "finding": "With a weakened motor all four feet keep stepping in a changed rhythm. With a dead motor the failed foot almost stops touching the ground.",
+      "originalCaption": "Fig. 7. Time history of the gait for four different failure cases. From top to bottom: α_FRcalf = 0.2, α_RLcalf = 0.2, α_FRcalf = 0, and α_RLcalf = 0.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.277,
+        "x1": 0.93,
+        "y1": 0.388
+      },
+      "what": "Learning curves for four reward designs, and the elbow-walking behavior of the weaker ones.",
+      "howToRead": "Left: episode reward over training iterations, with FT-Net in red. Right: the inferior policy in simulation (top) and on the real robot (bottom), with the elbow contact circled in red.",
+      "finding": "FT-Net reaches the highest episode reward. The other designs learn to support the body on the elbow of the faulty leg.",
+      "originalCaption": "Fig. 9. (Left) Learning curves of different approaches. (Right) The inferior policy leads to the robot moving forward using the elbow on the faulty leg, in which the constant impulse potentially causes more damage.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "What is missing for a quadruped that loses a motor?",
+      "kind": "intro",
+      "lead": "Existing controllers either need to locate the fault first or cover only easy failure types. The paper aims at complete motor failure that can happen at any moment and is never announced to the controller.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robots working outdoors can lose a motor through aging circuits, power shortage or malfunction. The robot then lacks torque, tends to fall, and has to change its gait at once.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Model-based solutions need detailed models, fault isolation and real-time coordination. Learned ones have mostly treated locked joints or reduced motor strength, and few were tested on hardware.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "FT-Net sets three goals:\n\n- The failure may occur at any joint position and any phase of the gait.\n- ==new:The motor may fail completely, not only lose strength==.\n- The controller must work out the failed location by itself.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Works",
+      "heading": "Diagnosis is costly, and learned methods assume too much",
+      "kind": "related",
+      "lead": "Conventional methods depend on diagnosing the fault and on models that grow with every failure type. Learned methods avoid the modeling but usually assume a known fault or stay in simulation.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Conventional controllers identify the fault from deviations in the system response, then switch to a gait planned for that case. This adds delay, and measuring the robot under many failures is laborious. Robust controllers skip the diagnosis, but their models become more complex as more faults are covered. Few of these works handle the fall that usually follows a failure.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Learned controllers address weakened motors, locked joints, or less realistic damage such as missing or shortened limbs. According to the authors, they consider cases where the locked position is known. Learned recovery from falls exists too, but it normally starts from a nearly static state with all motors working.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "FT-Net Pipeline",
+      "heading": "How does the policy learn to walk with a fault it is never told about?",
+      "kind": "method",
+      "lead": "A policy, an encoder of true parameters and an adaptor are trained together on robots with random motor failures. Balance rewards shape the recovery, and the adaptor replaces the encoder on the real robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the whole pipeline. In training, the policy reads the current observation and a latent vector from the encoder. On the robot, the latent vector comes from the adaptor instead.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Input, output and rewards"
+        },
+        {
+          "type": "text",
+          "md": "**Input.** The observation has 49 values: base angular velocity, projected gravity, commanded velocity, joint positions and velocities, last actions, and four foot contact flags. The encoder adds a latent vector computed from motor strengths (12 values), rigid body properties (12) and a terrain height map (187).",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The policy gives target positions for all 12 joints. A PD controller turns them into torques, with a target joint velocity of 0.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Common rewards.** The main terms reward tracking of planar velocity (weight 1.0) and yaw velocity (0.5). Others cover vertical and angular velocity, action rate, joint acceleration, feet air time and distance from the initial joint pose.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Balance rewards.** ==new:Three extra penalties describe how close the robot is to falling==, based on the model in Fig. 3:\n\n- the angle θ of the line from center of pressure to center of mass (weight -0.015)\n- the squared angular acceleration of θ (-0.01)\n- the largest distance from the projected center of mass to the support polygon edges (-0.01)",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "I",
+              "page": 3
+            },
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\theta=\\arccos\\frac{p_{COM,z}}{\\lVert p_{COM}-p_{COP}\\rVert},\\qquad \\ddot{\\theta}=-\\frac{g}{\\lVert p_{COM}-p_{COP}\\rVert}\\sin\\theta",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\theta",
+              "meaning": "angle between the vertical and the line from center of pressure to center of mass"
+            },
+            {
+              "symbol": "p_{COM}",
+              "meaning": "position of the center of mass; the subscript z is its height"
+            },
+            {
+              "symbol": "p_{COP}",
+              "meaning": "center of pressure, the average of the contact positions weighted by normal force"
+            },
+            {
+              "symbol": "g",
+              "meaning": "acceleration of gravity"
+            }
+          ],
+          "purpose": "Measures how far the robot leans and how fast that lean accelerates. Both are penalized. Base linear acceleration is neglected."
+        },
+        {
+          "type": "equation",
+          "tex": "d_i=\\frac{S_{\\Delta COM^{proj}C_iC_j}}{\\lVert \\overrightarrow{C_iC_j}\\rVert}=\\frac{\\lVert o_i\\times o_j\\rVert}{2\\lVert o_i-o_j\\rVert},\\qquad o_i=COM^{proj}-C_i",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "d_i",
+              "meaning": "distance from the projected center of mass to a support polygon edge, as printed in the paper"
+            },
+            {
+              "symbol": "S",
+              "meaning": "area of the triangle formed by the projected center of mass and two contact points"
+            },
+            {
+              "symbol": "C_i, C_j",
+              "meaning": "two neighboring foot contact positions"
+            },
+            {
+              "symbol": "COM^{proj}",
+              "meaning": "projection of the center of mass on the ground"
+            },
+            {
+              "symbol": "o_i",
+              "meaning": "vector from contact point i to the projected center of mass"
+            }
+          ],
+          "purpose": "Keeps the center of mass well inside the support polygon. The penalty uses the largest d_i, which gave a better policy than rewarding the smallest one."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Simulated motor failures"
+        },
+        {
+          "type": "text",
+          "md": "A failure scales the torque of one joint, drawn uniformly from all 12, by α. Severe failures use α from 0 to 0.1 and moderate ones use 0.1 to 1. The limit of 0.1 was chosen because the Go1 can hardly stand below it. The other motors vary between 0.9 and 1.1 of their strength.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "7-8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Severe cases are rare under uniform sampling, so training draws them three times as often as uniform sampling would.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau'=\\alpha\\,\\tau=\\alpha K_p(q_d-q)+\\alpha K_d(\\dot q_d-\\dot q),\\qquad \\alpha\\sim pF_s+(1-p)F_m,\\quad p\\sim B(1,p_s)",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "\\tau'",
+              "meaning": "torque actually applied at the failed joint"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "torque of the intact joint"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "failure coefficient, 0 for complete failure"
+            },
+            {
+              "symbol": "K_p, K_d",
+              "meaning": "gains of the joint PD controller"
+            },
+            {
+              "symbol": "q_d, q",
+              "meaning": "target and measured joint position; dots mark velocities"
+            },
+            {
+              "symbol": "F_s, F_m",
+              "meaning": "uniform distributions of severe failure on (0, s_thres) and moderate failure on (s_thres, 1), with s_thres = 0.1"
+            },
+            {
+              "symbol": "p, p_s",
+              "meaning": "Bernoulli variable and its probability; p_s divided by s_thres is set to 3"
+            }
+          ],
+          "purpose": "Defines how a failure acts on the robot and how often severe failures appear in training. In practice α only rescales the PD gains."
+        },
+        {
+          "type": "text",
+          "md": "With a broken calf joint, the policy tended to fling the calf toward the middle of the body in simulation. This is unsafe on hardware. The calf joint range is therefore limited by a bound L = 2.1 whenever its motor strength is below 0.1.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "The adaptor"
+        },
+        {
+          "type": "text",
+          "md": "The adaptor learns by regression to reproduce the encoder's latent vector from the last 30 observations. Teacher-student methods train the student afterwards. Here ==new:policy and adaptor are optimized at the same time==, which saves the second training stage.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "10",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "e_t^{\\varphi}=E_{\\varphi}(o_{t-1},\\ldots,o_{t-N})",
+          "number": "10",
+          "symbols": [
+            {
+              "symbol": "e_t^{\\varphi}",
+              "meaning": "estimated latent vector at time t"
+            },
+            {
+              "symbol": "E_{\\varphi}",
+              "meaning": "adaptor network, a 3-layer CNN"
+            },
+            {
+              "symbol": "o_{t-1},\\ldots,o_{t-N}",
+              "meaning": "past observations"
+            },
+            {
+              "symbol": "N",
+              "meaning": "history length, 30 steps"
+            }
+          ],
+          "purpose": "Replaces the true physical and fault parameters on the real robot, where they cannot be measured."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Does the robot recognize the fault, get up and keep walking?",
+      "kind": "experiment",
+      "lead": "The adaptor separates failures by leg and severity, and the robot recovers and walks on three legs after a complete calf motor failure. FT-Net has the lowest deviation and the highest recovery rate in Gazebo, but the hardware results are mostly single demonstrations.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "FT-Net",
+              "definition": "The proposed policy with the jointly trained adaptor and the balance rewards."
+            },
+            {
+              "name": "OCS2",
+              "definition": "Model predictive control, used as the model-based baseline."
+            },
+            {
+              "name": "DRParam",
+              "definition": "Reinforcement learning with domain randomization of the physical parameters."
+            },
+            {
+              "name": "NetParam",
+              "definition": "The policy receives physical parameters without encoding."
+            },
+            {
+              "name": "EncNetParam",
+              "definition": "The policy uses offline encoded parameters, as in teacher-student methods."
+            },
+            {
+              "name": "Baseline, GCPO, ACDR",
+              "definition": "Other reward designs, compared by learning curve. GCPO rewards recovery through the distance between zero moment point and center of mass. ACDR uses a constant penalty."
+            },
+            {
+              "name": "Training",
+              "definition": "Isaac Gym, 4096 parallel Go1 robots, about 2000 episodes of 24 s, terrain undulation within ±5 cm. About 1.2 hours on one RTX 3080Ti laptop GPU."
+            },
+            {
+              "name": "Hardware",
+              "definition": "Unitree Go1-NX, 12 kg, 12 actuated joints. PD gains: 30.0, 50.0 and 50.0 for hip, thigh and calf; damping 2.0."
+            },
+            {
+              "name": "FD",
+              "definition": "Final deviation: sideways distance from the world x-axis after walking 4 m forward. Mean of 5 trajectories for the failure cases of the 4 legs."
+            },
+            {
+              "name": "SsR",
+              "definition": "Success rate of recovery from standing still, counted over 64 experiments."
+            },
+            {
+              "name": "DynR, FTL",
+              "definition": "Dynamic recovery and fault-tolerant locomotion, reported only as achieved or not."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Vicon velocity in the complete failure experiment on hardware; true simulation parameters for training the fault estimate."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "table": "II",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Can the adaptor tell failures apart?"
+        },
+        {
+          "type": "text",
+          "md": "The latent vector was recorded on the real Go1 for 500 time steps, for complete failure and for α = 0.2. In Fig. 4, ==result:the four legs form separate regions around the normal state, with partial and complete failure split==. ==caveat:Only calf joint failures are labeled in the figure==, although training covers all 12 joints.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "What happens inside the adaptor when a motor fails?"
+        },
+        {
+          "type": "text",
+          "md": "An extra network decodes the latent vector into physical parameters with a mean and an uncertainty. In Fig. 5, the estimated strength of the failed joint falls step by step to 0. The robot grows more certain about the three healthy legs. It grows less certain about the intact joints on the faulty leg, which are hardly used.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "In normal walking, all 30 past steps contribute about equally to the adaptor's output. When a failure enters the history, its time step gets the highest SHAP value. The influence fades once recovery is done.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Recovery and walking on hardware"
+        },
+        {
+          "type": "text",
+          "md": "The robot follows a 0.35 m/s command and the failure is triggered halfway. With α = 0.2 it squats slightly and changes to a limping gait on four legs.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "With α = 0 on the front right leg, the robot collapses first. It then places the rear right leg far from the body to widen the support area, pushes itself up, and moves the front left leg close to the body axis. Friction holds the dead calf up for a while. Fig. 7 shows ==result:the gait changing from four legs to the remaining three after complete failure==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 gives the velocity for a rear left failure. It drops to ~0.15 m/s (Fig. 6) in a recovery phase of ~0.5 s (Fig. 6), then ==result:returns to tracking the 0.35 m/s command after recovery==. ==caveat:No tracking error is reported==, and the oscillation is visibly larger than before the failure.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Do the balance rewards help?"
+        },
+        {
+          "type": "text",
+          "md": "Without the balance rewards, the policy takes longer and more aggressive steps, which can overturn the robot when a fault happens on uneven ground. With them, the projected center of mass stays inside the feasible region and the stability margin is larger. ==caveat:The plots behind these statements are only in the supplementary material==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On hardware, the robot crossed cobble, grass and slopes with a failed motor at ==result:a 100% success rate==. ==caveat:The number of trials is not reported==, and no baseline was run there.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Comparison with other controllers"
+        },
+        {
+          "type": "results",
+          "title": "Baseline comparison in Gazebo",
+          "columns": [
+            "Method",
+            "FD at α = 0.3 [m]",
+            "FD at α = 0.1 [m]",
+            "SsR at α = 0.0 [%]",
+            "DynR at α = 0.0",
+            "FTL at α = 0.0"
+          ],
+          "rows": [
+            [
+              "OCS2",
+              "0.8",
+              "failed",
+              "failed",
+              "no",
+              "no"
+            ],
+            [
+              "NetParam",
+              "0.15",
+              "0.21",
+              "62.5",
+              "no",
+              "no"
+            ],
+            [
+              "DRParam",
+              "0.21",
+              "0.27",
+              "45.3",
+              "no",
+              "no"
+            ],
+            [
+              "EncNetParam",
+              "0.08",
+              "0.18",
+              "78.1",
+              "yes",
+              "yes"
+            ],
+            [
+              "FT-Net",
+              "0.05",
+              "0.14",
+              "100.0",
+              "yes",
+              "yes"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The learned baselines share FT-Net's training setup, including the reward function. ==result:FT-Net recovers in 100.0% of trials, against 78.1% for EncNetParam== and 45.3% to 62.5% for the others. ==caveat:EncNetParam also achieves dynamic recovery and three-legged walking==, so the gain there is in reliability, not in a new ability.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "table": "II",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 compares the reward designs. ==result:FT-Net ends at a reward of ~19, against ~16 for GCPO, the next best== (Fig. 9). The other three designs learn to drag the rear leg and push forward on the elbow, which could damage the robot further. ==caveat:The paper does not say whether the curves use the same reward terms==.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "One controller covers failure, recovery and three-legged walking",
+      "kind": "conclusion",
+      "lead": "The authors conclude that fault location does not have to be diagnosed separately when an adaptor infers it from motion history. Other robots, better footholds and more natural gaits are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Three extensions are proposed:\n\n- transfer to other quadrupeds and to bipeds\n- optimized footholds, foot trajectories and contact forces, by adding model-based motion planning\n- rewards learned from motion clips of injured dogs",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A latent vector learned from 30 past observations is enough to separate the failed leg and the severity without an explicit fault detector.",
+    "Training policy and adaptor together removes the second stage of teacher-student methods and gave better results than offline encoding in Gazebo.",
+    "The authors oversample severe failures in training to make fault tolerance easier to learn; they are drawn three times as often as under uniform sampling.",
+    "Balance rewards matter for how the robot recovers. The compared designs learned to walk on the elbow of the faulty leg.",
+    "Check joint limits for failed joints in simulation, because the policy will exploit motions that are unsafe on hardware."
+  ],
+  "limitations": [
+    {
+      "text": "The gait after failure is not optimized. The authors expect foothold, trajectory and contact force planning to make it more natural.",
+      "by": "author"
+    },
+    {
+      "text": "Only one robot, the Unitree Go1, is used. Transfer to other shapes is named as future work.",
+      "by": "author"
+    },
+    {
+      "text": "The baseline comparison is in Gazebo only. No baseline is measured on hardware.",
+      "by": "reading"
+    },
+    {
+      "text": "The number of hardware trials is not reported, so the 100% success rate on rough terrain cannot be judged.",
+      "by": "reading"
+    },
+    {
+      "text": "All failure results labeled by joint in the paper are at calf joints. Hip and thigh failures are trained but not reported separately.",
+      "by": "reading"
+    },
+    {
+      "text": "Failures are modeled only as reduced torque on one joint at a time. Locked joints and several failed motors are not tested.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Equation 6 divides the triangle area by the edge length, which gives half the distance to the edge, not the distance the text describes. The reward weight can absorb the factor.",
+    "Equation 4 has a minus sign, which describes a restoring motion, while an inverted pendulum with θ measured from the upward vertical accelerates away from it. The reward squares the value, so training is not affected.",
+    "Table I labels a term \"pitch, yaw velocity\" but its expression uses the x and y angular velocities, which are roll and pitch.",
+    "Table I prints the vertical velocity penalty without a square or absolute value, so as written it would reward downward motion.",
+    "Training is given as about 2000 episodes, while the learning curves in Fig. 9 stop at 800 iterations. The relation is not explained.",
+    "The note to Table II says FT-Net outperforms the other methods in all tasks, but EncNetParam has the same marks for dynamic recovery and fault-tolerant locomotion."
+  ]
+}

@@ -1,0 +1,867 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "DreamFLEX is a reinforcement-learned quadruped controller that ==new:estimates which joint has failed and uses that estimate to modulate the policy's latent input==, from proprioception only. On rough simulated terrain with one faulty joint, ==result:mean velocity tracking error is 0.1786 m/s, against 0.2848 for FT-Net and 0.3710 for Kim et al.==",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Motors overheat and joints lock during long or rough walks, and most learned locomotion controllers assume healthy hardware. Earlier fault-tolerant controllers were shown in simulation, or on real robots with little rough terrain.",
+    "proposal": "The authors extend their DreamWaQ controller with FEMNet, a network that estimates body velocity, a latent vector and ==new:an explicit binary fault flag for each joint==. The flags scale and shift the latent vector, so the gait depends on where the fault is.",
+    "validation": "Two published methods and two ablations are compared in Isaac Gym over 12 fault cases. ==result:DreamFLEX has the lowest error in 11 of 12 cases against all four compared policies==. A Unitree Go1 also walks outdoors and on an indoor course with faults, but ==caveat:the hardware tests report no metrics and no baseline==."
+  },
+  "contributions": [
+    "A fault-tolerant locomotion framework that ==new:handles various joint faults while traversing unstructured rough terrain==, trained on locked joints and weakened motors using proprioception only.",
+    "FEMNet, which ==new:estimates an explicit joint fault vector and uses it to modulate the policy's latent embedding==.",
+    "Demonstrations on a real Unitree Go1 over gravel, roots, steps, stairs, slopes and soft ground, including one unplanned motor overheating."
+  ],
+  "terms": [
+    {
+      "term": "Joint fault vector",
+      "definition": "Binary vector with one entry per joint (n = 12), ordered FL, FR, RL, RR with hip, thigh, calf in each leg. 1 means faulty, 0 means normal. It does not say which type of fault occurred."
+    },
+    {
+      "term": "FEMNet",
+      "definition": "Failure estimation and modulation network. It estimates velocity, fault vector and latent vector from recent observations, then modulates the latent vector with the fault vector."
+    },
+    {
+      "term": "Locked joint",
+      "definition": "A joint that can hardly move. Simulated by clipping its desired angle to a narrow band around a central angle."
+    },
+    {
+      "term": "Weakened motor",
+      "definition": "A motor that delivers only a fraction of the commanded torque, for example after overheating. A factor of 0 means no torque at all."
+    },
+    {
+      "term": "DreamWaQ / CENet",
+      "definition": "The authors' earlier controller and its estimator, which infers body velocity and a latent vector with a β-VAE. DreamFLEX builds on both."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "Training scheme in which the critic sees privileged simulator state while the actor sees only what the real robot can measure or estimate."
+    },
+    {
+      "term": "Failure curriculum",
+      "definition": "The range of fault parameters widens step by step once the task reward passes a threshold."
+    },
+    {
+      "term": "Fractal noise terrain",
+      "definition": "Uneven ground added in training so that the robot lifts its feet instead of sliding them."
+    },
+    {
+      "term": "ATE",
+      "definition": "Absolute tracking error of the commanded linear velocity, in m/s. Lower is better."
+    },
+    {
+      "term": "Oracle",
+      "definition": "A policy with direct access to privileged information, used as an upper bound in the learning curves."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.182
+      },
+      "what": "The DreamFLEX training framework and the path to deployment.",
+      "howToRead": "Read left to right. Observations enter FEMNet (yellow), whose estimates go to the policy (blue, top); the value network (blue, bottom) sees privileged state and is used only in training. Joint targets go to a PD controller, then to simulated faulty robots (grey) or the real robot (green).",
+      "finding": "The policy gets the observation plus estimated velocity, ==new:an estimated fault vector and a modulated latent vector==. FEMNet and the policy run at 50 Hz, the PD controller at 200 Hz.",
+      "originalCaption": "Fig. 2. Overview of our proposed training framework, DreamFLEX. The framework consists of three main components: (a) learning a quadrupedal locomotion controller based on asymmetric actor-critic architecture, (b) randomly assigned joint failure scenarios, and (c) a failure estimation and modulation network (FEMNet) for estimating the failure vector, f_t, and modulating the latent embedding, z̃_t, for the policy network.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 3,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.912,
+        "y1": 0.183
+      },
+      "what": "The two simulated fault types on the front left calf joint.",
+      "howToRead": "Row (a) is a locked joint, row (b) a weakened motor. The right image in each row enlarges the leg: yellow lines are thigh and calf, the red dot is the faulty joint, and the legend explains the remaining markers.",
+      "finding": "A locked joint keeps a small allowed range around a central angle. A weakened motor applies less torque than the ideal command.",
+      "originalCaption": "Fig. 3. Examples of the fault scenarios in the front left calf joint of the quadrupedal robot: (a) locked joint and (b) weakened motor.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.512,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.159
+      },
+      "what": "The inside of FEMNet: failure estimation and modulation.",
+      "howToRead": "Yellow is the estimation model and green the modulation model. The encoder turns the observation history into velocity, fault vector and latent vector. The fault vector produces γ1 (multiply) and γ2 (add), which act on the latent vector.",
+      "finding": "==new:The fault vector sets the scale and shift of the latent vector==, while the decoder predicts the next observation from the unmodulated latent vector.",
+      "originalCaption": "Fig. 4. The architecture of FEMNet. (a) FEMNet jointly estimates the body linear velocity v_t, joint fault vector f_t, and latent vector z_t, and (b) modulates the latent vector based on the joint fault vector.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.062,
+        "x1": 0.914,
+        "y1": 0.254
+      },
+      "what": "Learning curves of all methods in simulation.",
+      "howToRead": "Panels show (a) linear velocity tracking, (b) terrain level and (c) total reward over training iterations; higher is better. The boxes on the right enlarge the end of training. Solid blue is DreamFLEX and dashed grey is the oracle.",
+      "finding": "==result:DreamFLEX ends above every compared method in velocity tracking and terrain level==, and below only the oracle. Kim et al. and FT-Net are left out of (c) because their rewards differ.",
+      "originalCaption": "Fig. 5. Learning curves of the (a) linear velocity tracking, (b) terrain level, and (c) total rewards. The higher the value, the better the performance. As an upper bound performance, the oracle policy was trained by directly accessing the privileged information. Except for the oracle policy, DreamFLEX the blue solid line, outperforms all the compared algorithms.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.514,
+        "y0": 0.335,
+        "x1": 0.913,
+        "y1": 0.646
+      },
+      "what": "A walk in Gazebo during which the front right calf joint locks.",
+      "howToRead": "Time runs left to right over 8 s; grey is before the fault and red after it. Panel (a) shows contact per foot, (b) the estimated and true fault value of the FR calf, (c) commanded, true and estimated forward velocity.",
+      "finding": "The estimated fault value jumps when the joint locks, the FR foot stops touching the ground, and velocity stays near the command.",
+      "originalCaption": "Fig. 6. Quantitative results of the transition from normal to fault conditions (locked FR calf joint) in the Gazebo simulator. Each graph shows the results of (a) foot contact, (b) joint fault vector estimation, and (c) velocity command tracking and estimation performance over 8 seconds.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.234,
+        "x1": 0.49,
+        "y1": 0.449
+      },
+      "what": "The real Go1 on five outdoor terrains with faults.",
+      "howToRead": "One row per terrain: (a) rough gravel, (b) slippery tree root, (c) discretized step, (d) upstairs, (e) slope. Time runs left to right. Red marks the faulty joint, or the overheated leg in (e); pink marks a collision and the adapted foot swing.",
+      "finding": "The robot crosses all five terrains. Row (e) shows a real overheating failure, not an imposed one.",
+      "originalCaption": "Fig. 7. Our controller successfully overcame numerous unstructured terrains with various fault situations in real-world: (a) rough gravel, (b) slippery tree root, (c) discretized step, (d) upstairs, and (e) slope terrains. The red dotted circle and shape indicate the fault joint and the overheated FR leg, respectively. The pink circle and arrow in (c), (d) indicate the collision with the obstacles and its foot swing adaptation to overcome, respectively.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.513,
+        "y0": 0.239,
+        "x1": 0.911,
+        "y1": 0.345
+      },
+      "what": "The indoor obstacle course walked with a weakened rear right calf motor.",
+      "howToRead": "The left column shows the course in 3D and as a terrain map with numbered positions. The numbered snapshots on the right show the robot at those positions.",
+      "finding": "The robot completes a course of steps, bumps and soft ground, although soft ground was not in training.",
+      "originalCaption": "Fig. 8. Our controller successfully overcame the indoor complex environment with the RR calf joint failure, i.e., weakened motor. (left column) 3D view and terrain map constructed using [43] and (right column) the snapshots of the robot.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Can a quadruped keep crossing rough ground after a joint fails?",
+      "kind": "intro",
+      "lead": "Learned controllers handle hard terrain but mostly assume healthy motors, while fault-tolerant controllers were barely tested on hard terrain. DreamFLEX aims to cover both by estimating the fault explicitly and changing the gait to match.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Motor overheating and joint locking after an impact can make a robot fall, damage itself or its surroundings, and need human help. Rough terrain and long walks make such failures more likely.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors sort earlier fault-tolerant work into two groups:\n\n- Meta-learning and reinforcement learning methods with promising results in simulation only.\n- Deep reinforcement learning methods tested on real robots, but with limited evidence on varied rough terrain.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "DreamFLEX starts from DreamWaQ, the authors' earlier blind locomotion controller. It adds ==new:an estimate of whether and where a joint has failed, which the policy uses to adapt its gait==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology of DreamFLEX",
+      "heading": "Estimate the faulty joint, then let it reshape the policy's input",
+      "kind": "method",
+      "lead": "A policy is trained with PPO on robots that are randomly healthy or faulty, with extra rewards for walking on the remaining legs. FEMNet supplies the velocity, fault vector and fault-modulated latent vector that the policy cannot measure.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the three parts: actor-critic training, random joint faults and FEMNet.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Policy inputs, outputs and rewards"
+        },
+        {
+          "type": "text",
+          "md": "**Input.** The observation holds body angular velocity, projected gravity, velocity command, joint angles, joint velocities and the previous action. The policy also receives body velocity, the fault vector and the latent vector, which FEMNet estimates at run time. In training, the value network additionally sees true velocity, true fault vector, external disturbance and a local height map.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The action is an offset to the default standing joint angles. A PD controller turns the resulting target into joint torque.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Rewards.** The basic task and style rewards come from DreamWaQ and gave unnatural gaits under faults. The authors add ==new:rewards that treat healthy and faulty legs differently==: healthy legs should step well, and the faulty leg should stay still and off the ground.",
+          "sources": [
+            {
+              "section": "II-A",
+              "table": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Added fault-tolerant rewards",
+          "columns": [
+            "Reward",
+            "Applies to",
+            "What it scores",
+            "Weight"
+          ],
+          "rows": [
+            [
+              "Feet air time",
+              "Normal legs",
+              "Air time relative to the desired air time",
+              "1.5"
+            ],
+            [
+              "Foot clearance",
+              "Normal legs",
+              "Squared foot height error, scaled by horizontal foot velocity",
+              "-0.5"
+            ],
+            [
+              "Raibert",
+              "Normal legs",
+              "Squared horizontal foot position error",
+              "-1 × 10^-5"
+            ],
+            [
+              "Faulty leg joint motion",
+              "Faulty leg",
+              "Squared deviation from the desired joint angle",
+              "-0.2"
+            ],
+            [
+              "Faulty leg contact",
+              "Faulty leg",
+              "1 when foot contact force exceeds a threshold",
+              "-0.1"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "**Terrain.** A curriculum moves from easy to hard smooth, rough, discretized and stair terrain. Three-legged walking tends to converge to sliding feet, which would widen the sim-to-real gap. Fractal noise terrain with ten height levels within [0.04, 0.12] m is added to make the robot lift its legs.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Simulated joint faults"
+        },
+        {
+          "type": "text",
+          "md": "Each training robot is either normal or has a faulty joint drawn uniformly from all joints. Fig. 3 shows the two fault types.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{locked: } q_{des,i}\\leftarrow \\mathrm{Clip}(q_{des,i},\\,q_{cen,i}\\pm q_{thr}),\\qquad \\text{weakened: } \\tau_i = k_\\tau\\cdot\\tau_i",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "q_{des,i}",
+              "meaning": "desired angle of the faulty joint i"
+            },
+            {
+              "symbol": "q_{cen,i}",
+              "meaning": "central angle of the allowed range"
+            },
+            {
+              "symbol": "q_{thr}",
+              "meaning": "half-width of the allowed range, for example 0.05 rad"
+            },
+            {
+              "symbol": "\\tau_i",
+              "meaning": "torque command of the faulty joint i"
+            },
+            {
+              "symbol": "k_\\tau",
+              "meaning": "torque efficiency factor, from 0 to 0.25"
+            }
+          ],
+          "purpose": "Creates the two faults in simulation. Normal joints keep their desired angle and torque unchanged."
+        },
+        {
+          "type": "text",
+          "md": "The joint fault vector stores 1 for a faulty joint and 0 for a normal one. It marks the location of the fault but not its type or severity.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Sampling the full range of faults from the start can make training unstable. A failure curriculum therefore widens the range whenever the episodic task reward passes a threshold. Each step extends the locked-angle bounds by 0.05 rad up to the joint limits, and lowers the minimum torque factor by 0.0125 down to 0. The threshold value and the starting ranges are not reported.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "6",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "FEMNet: failure estimation and modulation"
+        },
+        {
+          "type": "text",
+          "md": "**Estimation.** As shown in Fig. 4(a), an encoder (512 × 256 × 128) reads a short observation history with N = 5. It outputs body velocity, the joint fault vector and a latent vector. A decoder (64 × 128) predicts the next observation from the latent vector. ==new:Earlier fault-tolerant estimators inferred the fault state only implicitly==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}_{FEM}=\\mathcal{L}_{est,f}+\\mathcal{L}_{est,v}+\\mathcal{L}_{VAE},\\qquad \\mathcal{L}_{est,f}=\\mathrm{BCE}(\\mathbf{f}_t,\\bar{\\mathbf{f}}_t)",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}_{FEM}",
+              "meaning": "total FEMNet loss"
+            },
+            {
+              "symbol": "\\mathcal{L}_{est,f}",
+              "meaning": "fault vector loss, binary cross entropy"
+            },
+            {
+              "symbol": "\\mathcal{L}_{est,v}",
+              "meaning": "mean squared error between estimated and true body velocity"
+            },
+            {
+              "symbol": "\\mathcal{L}_{VAE}",
+              "meaning": "reconstruction loss (MSE) plus latent loss (KL divergence)"
+            },
+            {
+              "symbol": "\\mathbf{f}_t",
+              "meaning": "estimated joint fault vector"
+            },
+            {
+              "symbol": "\\bar{\\mathbf{f}}_t",
+              "meaning": "true joint fault vector from the simulator"
+            }
+          ],
+          "purpose": "Trains FEMNet to estimate faults, velocity and a predictive latent vector together."
+        },
+        {
+          "type": "text",
+          "md": "**Modulation.** A small network (64 × 64) takes the fault vector and outputs a scale and a shift, as shown in Fig. 4(b). ==new:These transform the latent vector according to where the fault is== before it reaches the policy.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\mathbf{z}}_t=\\gamma_1\\cdot\\mathbf{z}_t+\\gamma_2",
+          "number": "9",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{z}_t",
+              "meaning": "latent vector from the encoder"
+            },
+            {
+              "symbol": "\\tilde{\\mathbf{z}}_t",
+              "meaning": "modulated latent vector given to the policy"
+            },
+            {
+              "symbol": "\\gamma_1,\\gamma_2",
+              "meaning": "scale and shift computed from the fault vector"
+            }
+          ],
+          "purpose": "Lets the fault location change the policy's behavior, and so its gait."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experiments",
+      "heading": "Does explicit fault estimation help, and does it work on the robot?",
+      "kind": "experiment",
+      "lead": "DreamFLEX tracks velocity better than two published methods and two ablations in simulation, with one exception out of 12 fault cases. It also walks on real rough terrain with faults, but that evidence is qualitative.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Kim et al. [26]",
+              "definition": "Published rewards and implicit joint state estimator, trained with a teacher-student scheme."
+            },
+            {
+              "name": "FT-Net [27]",
+              "definition": "Published 1D CNN adaptor and rewards."
+            },
+            {
+              "name": "DreamFLEX w/o joint fault vector",
+              "definition": "No fault estimation and no modulation; the estimator is the same as in DreamWaQ."
+            },
+            {
+              "name": "DreamFLEX w/o modulation",
+              "definition": "The fault vector is estimated but only passed directly to the policy."
+            },
+            {
+              "name": "DreamFLEX",
+              "definition": "Full method. An oracle with privileged information is added in the learning curves only."
+            },
+            {
+              "name": "Training",
+              "definition": "PPO in Isaac Gym with 4,096 parallel Unitree Go1 robots; about two hours on an NVIDIA A5000. All methods share the environment, curriculum, faults and hyperparameters, and use proprioception only."
+            },
+            {
+              "name": "Tracking test",
+              "definition": "Isaac Gym, 100 robots, 1.0 m/s forward for 10 seconds on fractal noise terrain with a maximum height amplitude of 0.12 m."
+            },
+            {
+              "name": "Fault cases",
+              "definition": "Locked joint at the default angle, or weakened motor with torque factor 0.0; each on front or rear, hip, thigh or calf. This gives 12 cases."
+            },
+            {
+              "name": "Metric",
+              "definition": "Absolute tracking error (ATE) of linear velocity in m/s; lower is better."
+            },
+            {
+              "name": "Transition test",
+              "definition": "Gazebo, 0.7 m/s forward, with the FR calf joint locked during the walk. Compared with simulator ground truth."
+            },
+            {
+              "name": "Real robot",
+              "definition": "Unitree Go1 with a Jetson Xavier NX and no fine-tuning; same fixed fault parameters. Success rates and tracking errors are not reported."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Training in simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the learning curves. ==result:DreamFLEX ends above all compared methods in velocity tracking and terrain level==, and only the oracle is better. It also reaches a higher total reward than both ablations.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Command tracking with a faulty joint"
+        },
+        {
+          "type": "results",
+          "title": "Absolute velocity tracking error (m/s, lower is better)",
+          "columns": [
+            "Fault",
+            "Kim et al.",
+            "FT-Net",
+            "w/o fault vector",
+            "w/o modulation",
+            "DreamFLEX"
+          ],
+          "rows": [
+            [
+              "Locked, front hip",
+              "0.3143",
+              "0.2634",
+              "0.2745",
+              "0.2082",
+              "0.1581"
+            ],
+            [
+              "Locked, front thigh",
+              "0.3965",
+              "0.3300",
+              "0.2981",
+              "0.2620",
+              "0.1761"
+            ],
+            [
+              "Locked, front calf",
+              "0.4062",
+              "0.2701",
+              "0.2068",
+              "0.2397",
+              "0.1587"
+            ],
+            [
+              "Locked, rear hip",
+              "0.3341",
+              "0.2694",
+              "0.2488",
+              "0.2533",
+              "0.1300"
+            ],
+            [
+              "Locked, rear thigh",
+              "0.3169",
+              "0.2988",
+              "0.2516",
+              "0.2698",
+              "0.1539"
+            ],
+            [
+              "Locked, rear calf",
+              "0.3921",
+              "0.3184",
+              "0.4070",
+              "0.2755",
+              "0.1407"
+            ],
+            [
+              "Weakened, front hip",
+              "0.3952",
+              "0.2884",
+              "0.2750",
+              "0.2493",
+              "0.2032"
+            ],
+            [
+              "Weakened, front thigh",
+              "0.4052",
+              "0.2593",
+              "0.2992",
+              "0.2511",
+              "0.1783"
+            ],
+            [
+              "Weakened, front calf",
+              "0.3165",
+              "0.2738",
+              "0.2078",
+              "0.2304",
+              "0.2021"
+            ],
+            [
+              "Weakened, rear hip",
+              "0.4599",
+              "0.2915",
+              "0.2480",
+              "0.2074",
+              "0.1832"
+            ],
+            [
+              "Weakened, rear thigh",
+              "0.3789",
+              "0.2625",
+              "0.2510",
+              "0.2737",
+              "0.2419"
+            ],
+            [
+              "Weakened, rear calf",
+              "0.3356",
+              "0.2916",
+              "0.4065",
+              "0.1904",
+              "0.2172"
+            ],
+            [
+              "Mean",
+              "0.3710",
+              "0.2848",
+              "0.2812",
+              "0.2426",
+              "0.1786"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 12,
+              "col": 5,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Mean error is 0.1786 m/s, which is 36.49% below the version without the fault vector (0.2812)==. Estimating the fault without modulation gives 0.2426, so both parts contribute. ==caveat:With a weakened rear calf motor the version without modulation is better, 0.1904 against 0.2172==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "III",
+              "page": 5
+            },
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The advantage is clearest for locked joints. For weakened motors it is small in some cases, such as the front calf (0.2021 against 0.2078 without the fault vector) and the rear thigh (0.2419 against 0.2510).",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "A fault during walking"
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 6 the robot trots normally until the FR calf joint locks at about 4 s. Before that, the estimated fault value stays low, with short spikes up to ~0.15 (Fig. 6). ==result:After the lock the estimate rises to near the true value of 1 and the robot walks on the other three legs==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Velocity tracking error grows slightly right after the fault, then stays small. The estimated velocity follows the true one. ==caveat:This is one run with one fault type; detection delay and accuracy are not reported==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "FEMNet and the policy run on board at 50 Hz, and the PD controller at 200 Hz with Kp = 28.5 and Kd = 0.72. Fig. 7 shows gravel, a slippery root, a step, stairs and a slope. ==result:With a faulty joint the robot climbs steps of 10 cm and stairs of 15 cm==, which the authors call hard for a small quadruped even when healthy.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "During the summer tests the front right motors overheated and shut down without being triggered. ==result:The controller detected this real fault and kept walking, not only the imposed ones==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The indoor course in Fig. 8 has steps, bumps and soft ground, inspired by the Quadruped Robot Challenge arena. The robot completes it with a weakened RR calf motor, ==result:although deformable ground was never part of training==. ==caveat:The real tests give no trial counts and no comparison with other controllers==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "Fault-aware walking works; extra hardware support comes next",
+      "kind": "conclusion",
+      "lead": "The authors conclude that DreamFLEX beats existing methods in simulation and is practical on a real robot over varied terrain. They plan to add hardware such as a manipulator for more robustness.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Future work is to extend the controller to additional hardware, for example a manipulator, so that the robot copes better with faults in dynamic environments. The paper does not discuss failure cases or limits of the method.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "An explicit per-joint fault flag is easy to supervise in simulation and gives the policy, and the operator, a readable signal.",
+    "Using the fault flag to scale and shift the latent vector lowers mean error from 0.2426 to 0.1786 m/s compared with only passing the flag to the policy.",
+    "Faulty legs need their own rewards: keep them still and off the ground while the healthy legs step properly.",
+    "Three-legged policies tend to slide their feet. Fractal noise terrain is used to force foot clearance before transfer to the robot.",
+    "Widening fault severity gradually avoids the unstable training seen with the full range from the start."
+  ],
+  "limitations": [
+    {
+      "text": "The authors plan to add hardware, such as a manipulator, to make the controller more robust in dynamic environments.",
+      "by": "author"
+    },
+    {
+      "text": "Real-robot results are qualitative. There are no success rates, trial counts, tracking errors or baselines on hardware.",
+      "by": "reading"
+    },
+    {
+      "text": "Fault estimation is not evaluated by itself. Accuracy, false alarms and detection delay are missing; one Gazebo run on one joint is shown.",
+      "by": "reading"
+    },
+    {
+      "text": "Tracking error is the only metric in the comparison. Falls are not reported, and there is no spread across the 100 robots or across training seeds.",
+      "by": "reading"
+    },
+    {
+      "text": "Training is described with a single faulty joint. Several simultaneous faults are not tested systematically; the overheated leg is one anecdote.",
+      "by": "reading"
+    },
+    {
+      "text": "The simulation test uses one fixed setting per fault type (default angle, zero torque), so other lock angles and partial torque loss are untested. Performance of the healthy robot is not compared either.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract says DreamFLEX outperforms existing methods in simulation and in the real world, but no other method is tested on the real robot.",
+    "Section III-B says DreamFLEX outperforms the others regardless of the failure scenario, but in Table III the version without modulation is better for the weakened rear calf motor (0.1904 against 0.2172).",
+    "The improvement is described as \"up to 36.49% on average\". The number matches the difference of the means (0.2812 to 0.1786), so it is an average and not a maximum.",
+    "In Fig. 5 the version without modulation ends below the version without the fault vector, while Table III ranks them the other way round on mean tracking error (0.2426 against 0.2812). The paper does not comment on this.",
+    "All three panels of Fig. 5 have the axis label \"Episodic reward\", although panel (b) shows terrain level.",
+    "The central joint angle is q_cen in the text and Eq. 3 but q_des,i in the legend of Fig. 3.",
+    "The observation history is written as o_t to o_(t-N) with N = 5, which is six frames; the text does not say whether five or six are used."
+  ]
+}

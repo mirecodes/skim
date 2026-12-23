@@ -23,10 +23,11 @@
     "fault-tolerance"
   ],
   "tldr": {
-    "en": "==new:Uses a behavior-performance map built in simulation to search for a new gait after damage==. A hexapod finds one ==result:3 to 7 times faster than the reference gait in a median of 66 s and 8 trials==.",
-    "ko": "==new:시뮬레이션으로 만든 행동-성능 지도를 이용해 손상된 뒤의 걸음을 찾는다==. 육각 로봇이 ==result:중앙값 66초, 8번 시도 만에 기준보다 3~7배 빠른 보행==을 찾았다."
+    "en": "Before deployment, a robot builds a map of thousands of good behaviors in simulation; after damage, ==new:the map serves as the prior for a trial-and-error search on the real robot==. A hexapod with a shortened or unpowered leg, or with one or two legs missing, ==result:walks at 0.17 to 0.24 m/s after about one minute (pooled median), against 0.03 to 0.05 m/s for a fixed tripod gait==.",
+    "ko": "배치 전에 로봇은 시뮬레이션에서 수천 가지 좋은 행동의 맵을 만들고 손상이 생기면 ==new:이 맵을 사전 지식으로 삼아 실제 로봇에서 시행착오 탐색을 수행한다==. 다리가 짧아졌거나 구동되지 않거나 한두 개가 없는 헥사포드는 ==result:약 1분 뒤 0.17~0.24 m/s로 걷는다(통합 median). 고정된 tripod gait는 0.03~0.05 m/s에 그친다==."
   },
-  "hero": "hero.webp",
+  "koSource": "387fff142aeb5a6b3d58f54f675d0d8aef3b754ba866ab51fa57610dd13dc3a3",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -37,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:47:53.997Z",
       "message": null
     }
   }

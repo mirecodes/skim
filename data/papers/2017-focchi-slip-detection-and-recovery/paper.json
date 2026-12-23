@@ -9,25 +9,27 @@
     "Darwin G. Caldwell",
     "Claudio Semini"
   ],
-  "venue": "Robotics Research (Springer)",
+  "venue": "Springer Proceedings in Advanced Robotics",
   "date": "2017-07",
   "links": {
     "doi": "10.1007/978-3-319-60916-4_11",
-    "video": "https://www.youtube.com/watch?v=cNZPRsrwumQ"
+    "video": "https://youtu.be/Hrwi9-411AM"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
     "slip",
-    "failure-detection"
+    "failure-detection",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "Finds the slipping foot by comparison with the median stance-foot velocity, then ==new:estimates surface normal and friction and feeds them back to the controller==. ==result:Slip ends within 40 ms of detection==. ==caveat:Simulation only==.",
-    "ko": "지지발 속도의 중앙값과 비교해 슬립을 찾고 ==new:법선과 마찰계수를 추정해 제어에 바로 반영==한다. ==result:감지 후 40ms 안에 슬립을 끝냈다==. ==caveat:시뮬레이션 결과==다."
+    "en": "A slipping foot is found by comparing foot speeds in the base frame, and ==new:the slip itself is used to estimate the surface normal and friction coefficient==, which are then corrected smoothly in the whole-body controller. In simulation, ==result:the HyQ quadruped crosses ice patches with friction 0.15 to 0.3, where it falls after a few steps without recovery==.",
+    "ko": "미끄러지는 발은 base frame에서 발 속도를 비교해 찾아내고, ==new:미끄러짐 자체로 표면 법선과 마찰 계수를 추정한다==. 추정값은 whole-body controller 안에서 부드럽게 보정된다. 시뮬레이션에서 ==result:HyQ 사족보행 로봇은 마찰 계수 0.15~0.3의 얼음 구간을 건너며, 복구 기능이 없으면 몇 걸음 만에 넘어진다==."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "a6d84afb2844b40f041e6fd0c78c96a7bbbca35f87cc2d5d411b0fc063e69dab",
+  "hero": "F1.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -35,12 +37,12 @@
     "pdfFile": "2017 Focchi - Slip Detection and Recovery.pdf",
     "pdfSha256": "eae0056ea376cee775651075d340e11cdc8237ed32b5e5b76c61c3f6a752acda",
     "readingStatus": "unset",
-    "license": null,
+    "license": "http://www.springer.com/tdm",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:57:47.968Z",
       "message": null
     }
   }

@@ -22,10 +22,11 @@
     "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Per-leg contact sensing corrects the gait schedule online while a 2-DoF tail stabilizes the body==. ==result:Over 95% success on drops up to 1.5 leg lengths==. ==caveat:Simulation only==.",
-    "ko": "==new:다리별 접촉 감지로 보행 스케줄을 고치고 2자유도 꼬리로 자세를 잡는다==. ==result:다리 길이 1.5배 낙차까지 성공률 95%를 넘겼다==. ==caveat:시뮬레이션 결과==다."
+    "en": "A blind quadruped ==new:replans its contact schedule and footholds when a foot misses the ground==, and a 2DOF tail with its own NMPC corrects body tilt in the air. In simulation with a 17.5 degree initial roll, ==result:the tail raises success on the highest cliff from 17% to 85%==.",
+    "ko": "시각 정보가 없는 사족보행 로봇이 ==new:발이 땅에 닿지 못하면 접촉 스케줄과 발 디딤 위치를 다시 계획한다==. 자체 NMPC를 가진 2DOF 꼬리는 공중에서 몸체 기울기를 보정한다. 초기 roll이 17.5도인 시뮬레이션에서 ==result:꼬리는 가장 높은 절벽의 성공률을 17%에서 85%로 높인다==."
   },
-  "hero": "hero.webp",
+  "koSource": "b8dc5c3f9d71efb19dc89131da18f87259194a0a268e9b5b1156ca75f782fe67",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:12:46.443Z",
       "message": null
     }
   }

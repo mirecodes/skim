@@ -1,0 +1,870 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "One Transformer-XL policy, trained with RL on procedurally generated robots, ==new:adapts to an unseen body using seconds of history that carries over from failed trials==. On ten unseen simulated robots it ==result:scores 0.96 zero-shot and 0.98 after 5 s, against 0.99 for per-robot experts==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Learned locomotion controllers are tuned for one robot and adapt over only a few hundred milliseconds of history. They do not transfer to new bodies and fail when a motor burns out, a leg breaks or the model is wrong.",
+    "proposal": "The authors train a single policy with large-scale RL on randomly generated bipeds, quadrupeds and wheeled versions of both. ==new:Its memory spans several trials, so it can identify the body from experience, including falls==, without being given a robot description.",
+    "validation": "In simulation it is compared with a GRU, a kinematics-conditioned Transformer and per-robot experts. ==result:It averages 0.96 zero-shot, against 0.37 for the GRU and 0.78 for conditioning==. The same model also runs on Unitree G1, H1, Go2 and Go2-W, with locked joints, stilts and cut legs. ==caveat:The hardware tests are demonstrations without success rates or baselines==."
+  },
+  "contributions": [
+    "One policy for legged and wheeled bipeds and quadrupeds, ==new:trained only on procedurally generated robots and given no kinematic description==.",
+    "A training objective over ==new:several trials per episode with memory kept between them==, so that early failures can improve later trials.",
+    "A Transformer-XL policy with segment caching and a KV-cache, which makes a context of many seconds affordable at 50 Hz.",
+    "Hardware demonstrations of adaptation to locked joints, locked wheels, added mass, stilts and cut lower legs."
+  ],
+  "terms": [
+    {
+      "term": "Trial",
+      "definition": "One trajectory from an initial state until it ends, for example by a fall."
+    },
+    {
+      "term": "Episode",
+      "definition": "Several trials in a row on the same robot and dynamics (the same MDP). Memory persists across its trials but not into the next episode."
+    },
+    {
+      "term": "Zero-shot",
+      "definition": "The policy is evaluated immediately on an unseen robot, with an adaptation budget of 0 s. It can still adapt during the rollout."
+    },
+    {
+      "term": "Few-shot",
+      "definition": "The policy first gets an adaptation window, 5 s in the baseline comparison, and is then evaluated with that history in memory."
+    },
+    {
+      "term": "Transformer-XL (TXL)",
+      "definition": "A Transformer that processes a sequence in fixed segments and lets each segment attend to cached hidden states of the previous one, without backpropagating into them."
+    },
+    {
+      "term": "KV-cache",
+      "definition": "Stored attention keys and values of past steps, so that each new step does not recompute the whole history."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "Drawing robot and environment parameters at random in simulation so that the policy tolerates differences at test time."
+    },
+    {
+      "term": "OOD",
+      "definition": "Out of distribution: robots or dynamics outside the training ranges, for example randomization ranges doubled at test time."
+    },
+    {
+      "term": "Unified joint space",
+      "definition": "A superset of joints that covers most current legged robots. Each robot uses only the entries that match its own motors."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.228,
+        "x1": 0.826,
+        "y1": 0.565
+      },
+      "what": "Real robots that one policy controls, above samples of the generated robots it was trained on.",
+      "howToRead": "The top two rows are deployments on robots not seen in training, including upright Go2 variants and a robot on stilts. The bottom row shows simplified training bodies.",
+      "finding": "==new:The training set contains only box-and-link robots, yet the policy is deployed on real commercial ones==.",
+      "originalCaption": "Figure 1: We propose LocoFormer: a generalist omni-bodied locomotion model that transfers zero-shot to any kind of robot body, whether completely different form-factor or bodily changes due to damaged limbs, without even training on them (top two rows). The key innovation is long-term multi-episodic adaptation trained with massively large-scale reinforcement learning – this allows generalization to a variety of real robots by just training on randomly generated procedural robots (bottom row). We see emergent adaptation behavior across very long contexts and even few-shot multi-episodic adaptation across a handful of trials where LocoFormer uses suboptimal initial rollouts to improve in subsequent ones. Videos are at generalist-locomotion.github.io.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.095,
+        "x1": 0.826,
+        "y1": 0.342
+      },
+      "what": "How the policy attends to earlier segments and earlier trials.",
+      "howToRead": "Time runs left to right. States enter at the bottom, actions leave at the top, and braces mark segments, trials and episodes. Blue lines are attention from the current segment into the cached one; green lines show older information arriving through deeper layers.",
+      "finding": "Segments are cut independently of trials, so one segment can contain the end of one trial and the start of the next. The cached segment receives no gradients.",
+      "originalCaption": "Figure 3: To enable long-context adaptation, we allow LocoFormer to attend to states from prior trials. We use a long-context Transformer backbone, that divides context into fixed-length segments. When processing the current segment, keys and values are also computed from states in the previous (cached) segment as well, but gradients are not propagated (blue lines). As the number of layers increases, this allows LocoFormer to use information even segments prior to the cached one (green lines).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.208,
+        "y0": 0.092,
+        "x1": 0.797,
+        "y1": 0.28
+      },
+      "what": "Survival time against adaptation time, and how the internal representation evolves for four humanoids.",
+      "howToRead": "In (a), the x axis is the adaptation budget and the y axis is mean survival in a 6 s rollout, one line per morphology. In (b), each colour is a humanoid and stars mark 0 to 5 s; compare how far the colours separate.",
+      "finding": "Most of the gain in (a) comes from the first second of adaptation. In (b), the four robots start at one point and end in separate clusters.",
+      "originalCaption": "Figure 4: (a) Performance of LocoFormer with different adaptation time. We deploy the policy on procedurally generated robots across four morphology types under intensified domain randomization, and report average survival over 6-second rollouts across varying adaptation time budgets. Our policy consistently benefits from longer adaptation. (b) Temporal evolution of policy representations. We visualize the mean output of the second Transformer layer over time across 4,096 zero-shot rollouts of four humanoid variants. Representations begin similarly but diverge progressively, forming distinct clusters by 5 seconds. This indicates that LocoFormer dynamically builds stable, embodiment-specific representations online, without explicit morphology specification.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.089,
+        "x1": 0.826,
+        "y1": 0.396
+      },
+      "what": "Six hardware tests in which the body or the load changes.",
+      "howToRead": "Each lettered strip is one test, read left to right in time. A: locked knee. B: three biped trials. C: locked wheels, then added mass. D: stilts. E: one and two locked legs. F: cut lower legs.",
+      "finding": "The same model recovers a usable gait in every strip shown. ==caveat:These are single sequences, not success rates==.",
+      "originalCaption": "Figure 5: We showcase emergent adaptation behaviors, all from the same LocoFormer model. A: A knee is locked, and LocoFormer adapts to walk with three remaining legs. This is not a part of training. B: If LocoFormer is unable to adapt within a trial, it retains memory of previous trials and improves performance. C: The wheels are locked and LocoFormer detects the sudden change, and shifting to a walking gait. LocoFormer also adapts when additional mass is attached. D: Stilts are attached, and LocoFormer adapts to the extended leg length to continue walking. E: With one or two legs locked, LocoFormer adapts its motion to maintain balance. F: After lower legs are cut, the robot adapts after tens of seconds to walk on its knees despite not seeing it at training time.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 14,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.089,
+        "x1": 0.832,
+        "y1": 0.827
+      },
+      "what": "Samples of the procedurally generated training robots.",
+      "howToRead": "Panels show quadrupeds (a), wheeled quadrupeds (b), bipeds (c) and wheeled bipeds (d). Compare body proportions and leg layout within a panel.",
+      "finding": "Size, proportions and joint layout vary widely inside each of the four categories.",
+      "originalCaption": "Figure 6: Visualization of sample procedurally generated robots. (a) Quadrupeds. (b) Quadrupeds with wheels. (c) Bipeds. (d) Bipeds with wheels.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.174,
+        "y0": 0.347,
+        "x1": 0.826,
+        "y1": 0.463
+      },
+      "what": "Successive trials of the ankle-less biped TRON1 in simulation.",
+      "howToRead": "Frames run from the initial state to trial 4. Trials 1 to 3 have red borders and trial 4 has a green one.",
+      "finding": "The robot fails in the early trials and walks by trial 4, using the memory of its failures.",
+      "originalCaption": "Figure 8: Cross-trial adaptation of TRON1 in simulation. The robot fails in early trials but progressively learns to stabilize and locomote effectively by Trial 4.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.243,
+        "y0": 0.61,
+        "x1": 0.753,
+        "y1": 0.788
+      },
+      "what": "Training reward and unseen-robot performance for different GPU counts and network depths.",
+      "howToRead": "Left: mean reward on training robots over iterations. Right: average displacement on the 10 evaluation robots at four checkpoints. Colours are GPU and layer combinations; the dashed line is 128 GPUs with 6 layers.",
+      "finding": "More GPUs help on both plots. Depth matters more on unseen robots than on training robots when only 32 GPUs are used.",
+      "originalCaption": "Figure 9: We train with different numbers of GPUs and TXL layers for 4K iterations (28 hours for 6-layer TXL), and evaluate on 10 robots. The left plot shows reward on robots in the train set, while the right reports avg. displacement of selected checkpoints on 10 eval robots (including OOD cases as described in Tab. 1). While more GPUs yields the best model, there is a favorable tradeoff between performance and compute.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Why do learned controllers fail on a new or damaged body?",
+      "kind": "intro",
+      "lead": "Policies trained on one robot with a short history have neither the experience nor the information needed to identify a different body. The paper widens the training distribution and lengthens the memory at the same time.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Animals learn to walk soon after birth and adapt to losing a limb. Robot policies are usually trained from scratch for one body and adapt over a few hundred milliseconds. That works well inside the training range, but it requires careful system identification and breaks after large changes such as a burnt-out motor.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The hypothesis is that a very diverse set of tasks forces a policy to learn how to identify its body and then adjust. Short-history methods cannot learn this, because the history holds too little information. ==new:LocoFormer extends the context to many seconds and lets it cross trial boundaries==. Fig. 1 shows target robots and training samples.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "An early test doubles the randomization ranges used in training. With adaptation, ==result:15.4% more robots exceed a reward of 6, and the 25th percentile reward rises by 3.6==. The authors report that performance keeps improving over seconds of history, at least two orders of magnitude longer than in prior work.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Method",
+      "heading": "Train on many bodies, remember across trials",
+      "kind": "method",
+      "lead": "The policy is trained with PPO to maximize reward over a whole episode of several trials on one randomly generated robot. A Transformer-XL backbone keeps a history of many seconds affordable in training and on the robot.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "Input: generated robots in one shared interface"
+        },
+        {
+          "type": "text",
+          "md": "Training robots are bipeds, quadrupeds and wheeled versions of both, as shown in Fig. 6. Joints, joint order, mass, center of mass and other parameters are randomized. ==new:No exact parameters of a commercial robot are included==. The ranges are not reported.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            },
+            {
+              "section": "A.1",
+              "figure": "6",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "All robots share one joint space, a superset of the joints found on most current legged robots. The policy outputs target joint positions in this space, and each robot picks the entries it has. The reward combines tracking of velocity commands with penalties on torque, rough actions and motions that could damage hardware.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1",
+          "text": "Objective: reward over several trials"
+        },
+        {
+          "type": "text",
+          "md": "An episode is a sequence of trials on the same robot. ==new:The policy sees all states and actions of the episode and is rewarded for the whole sequence==, so exploring early can pay off later. The multi-trial idea follows RL² (Duan et al., 2016).",
+          "sources": [
+            {
+              "section": "2.1",
+              "equation": "1",
+              "page": 3
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "J(\\pi_\\theta)=\\mathbb{E}_{\\substack{M\\sim\\rho_{\\mathcal{M}},\\;k\\sim\\rho_K\\\\ \\mathcal{E}^{M,k}\\sim\\pi_\\theta}}\\left[\\sum_{i=1}^{k}\\sum_{t=0}^{T}\\gamma^{\\,t+H_{i-1}}\\,\\mathcal{R}^{M}(s_t,a_t)\\right]",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "J(\\pi_\\theta)",
+              "meaning": "objective of the policy with parameters θ"
+            },
+            {
+              "symbol": "M,\\ \\rho_{\\mathcal{M}}",
+              "meaning": "one MDP, meaning one robot with its dynamics, and the distribution it is drawn from"
+            },
+            {
+              "symbol": "k,\\ \\rho_K",
+              "meaning": "number of trials in the episode, drawn uniformly from 1 to K"
+            },
+            {
+              "symbol": "\\mathcal{E}^{M,k}",
+              "meaning": "episode of k trials on M"
+            },
+            {
+              "symbol": "i,\\ t",
+              "meaning": "trial index and time step within the trial"
+            },
+            {
+              "symbol": "T",
+              "meaning": "horizon of a trial"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor, in [0, 1)"
+            },
+            {
+              "symbol": "H_{i-1}",
+              "meaning": "total length of all trials before trial i, with H_0 = 0"
+            },
+            {
+              "symbol": "\\mathcal{R}^{M}(s_t,a_t)",
+              "meaning": "reward for state s_t and action a_t on M"
+            }
+          ],
+          "purpose": "Defines what is trained: total discounted reward over all trials of an episode, averaged over random robots. The discount continues across trials."
+        },
+        {
+          "type": "text",
+          "md": "In practice the number of trials is not fixed. An adaptation budget u is drawn from Uniform(0, U) seconds; the policy may use any number of trials within it, and a final trial follows. Training has two phases:\n\n- Phase 1 uses short trials and a small U, so that adaptation is learned first.\n- Phase 2 lengthens both, to prepare for real deployment.\n\nThe values of U and the trial lengths are not reported.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "Processing: Transformer-XL memory"
+        },
+        {
+          "type": "text",
+          "md": "An MLP encodes each observation into a token. The Transformer-XL processes the tokens, and separate actor and critic MLPs output the action and the value. Fig. 3 shows how the current segment also attends to the cached previous one.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\tilde{\\mathbf h}^{n-1}_{z+1}&=\\left[\\mathrm{SG}(\\mathbf h^{n-1}_{z})\\circ \\mathbf h^{n-1}_{z+1}\\right]\\\\ \\mathbf q^{n}_{z+1},\\,\\mathbf k^{n}_{z+1},\\,\\mathbf v^{n}_{z+1}&=\\mathbf h^{n-1}_{z+1}\\mathbf W_q,\\;\\tilde{\\mathbf h}^{n-1}_{z+1}\\mathbf W_k,\\;\\tilde{\\mathbf h}^{n-1}_{z+1}\\mathbf W_v\\\\ \\mathbf h^{n}_{z+1}&=\\text{Transformer-Layer}(\\mathbf q^{n}_{z+1},\\mathbf k^{n}_{z+1},\\mathbf v^{n}_{z+1})\\end{aligned}",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "\\mathbf h^{n}_{z}",
+              "meaning": "hidden states of layer n for segment z, of size L × d (segment length by feature size)"
+            },
+            {
+              "symbol": "\\tilde{\\mathbf h}^{n-1}_{z+1}",
+              "meaning": "cached states of the previous segment joined with those of the current one"
+            },
+            {
+              "symbol": "\\mathrm{SG}",
+              "meaning": "stop-gradient"
+            },
+            {
+              "symbol": "\\circ",
+              "meaning": "concatenation along the sequence"
+            },
+            {
+              "symbol": "\\mathbf q,\\mathbf k,\\mathbf v",
+              "meaning": "attention queries, keys and values"
+            },
+            {
+              "symbol": "\\mathbf W_q,\\mathbf W_k,\\mathbf W_v",
+              "meaning": "learned projection matrices"
+            }
+          ],
+          "purpose": "Lets the current segment read the previous one without training through it. Queries come only from the current segment; keys and values come from both."
+        },
+        {
+          "type": "text",
+          "md": "Each layer reaches one segment further back, so the memory grows with the number of layers times the segment length. The paper's example of 6 layers and segments of 128 steps gives at most 896 steps, about 18 s at 50 Hz. Attention is masked at episode boundaries, but not between trials.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "Output: real-time inference"
+        },
+        {
+          "type": "text",
+          "md": "A KV-cache reduces the inference cost from quadratic to linear in the time step. On the robot it keeps the latest 2 × L − 1 steps, which equals the longest directly attended history in training. Inference time and onboard hardware are not reported.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Experimental Results",
+      "heading": "Does one policy match experts, and does more history help?",
+      "kind": "experiment",
+      "lead": "On ten unseen simulated robots the single policy comes close to experts trained on each robot and clearly beats the GRU and the conditioned Transformer on average. Hardware tests show recovery from severe body changes, but only as demonstrations.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours, zero-shot",
+              "definition": "LocoFormer evaluated directly on an unseen robot."
+            },
+            {
+              "name": "Ours, few-shot",
+              "definition": "The same policy with a 5-second adaptation window before evaluation."
+            },
+            {
+              "name": "GRU",
+              "definition": "A GRU policy trained in the same setting. Tests the effect of the architecture."
+            },
+            {
+              "name": "Conditioning",
+              "definition": "A Transformer that receives privileged kinematics but has a context of only 64 steps."
+            },
+            {
+              "name": "Expert Policy",
+              "definition": "A Transformer trained directly on the target robot. Intended as an upper bound."
+            },
+            {
+              "name": "Robots",
+              "definition": "Bipeds G1, H1, GR1, TRON1 and Berkeley Humanoid (BK-H); quadrupeds A1, Spot and AnyMal C; wheeled TRON1-W and Go2-W."
+            },
+            {
+              "name": "Scenario",
+              "definition": "1,000 simulated environments per robot with rough terrain and intensified domain randomization."
+            },
+            {
+              "name": "Displacement metric",
+              "definition": "Average displacement toward a randomly sampled goal, normalized to [0, 1]. Higher is better."
+            },
+            {
+              "name": "Survival metric",
+              "definition": "Average time to fall in 6-second rollouts on generated robots, rough terrain and doubled randomization, with 50K episodes per setting."
+            },
+            {
+              "name": "Hardware tests",
+              "definition": "Unitree G1, H1, Go2 and Go2-W, with Go2 and Go2-W also run upright on their rear legs. No quantitative metric is reported."
+            }
+          ],
+          "source": {
+            "section": "3.1",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Unseen robots in simulation"
+        },
+        {
+          "type": "results",
+          "title": "Normalized displacement toward the goal (mean ± spread)",
+          "columns": [
+            "Robot",
+            "Ours zero-shot",
+            "Ours few-shot",
+            "GRU",
+            "Conditioning",
+            "Expert"
+          ],
+          "rows": [
+            [
+              "G1",
+              "0.96±0.16",
+              "0.98±0.11",
+              "0.09±0.06",
+              "0.94±0.17",
+              "1.00±0.00"
+            ],
+            [
+              "H1",
+              "0.98±0.12",
+              "0.99±0.08",
+              "0.08±0.11",
+              "0.94±0.16",
+              "1.00±0.00"
+            ],
+            [
+              "GR1",
+              "0.95±0.21",
+              "0.99±0.09",
+              "0.09±0.11",
+              "0.81±0.33",
+              "1.00±0.00"
+            ],
+            [
+              "TRON1",
+              "0.87±0.31",
+              "0.96±0.18",
+              "0.03±0.03",
+              "0.07±0.15",
+              "1.00±0.00"
+            ],
+            [
+              "BK-H",
+              "0.98±0.11",
+              "0.99±0.09",
+              "0.47±0.40",
+              "0.62±0.38",
+              "1.00±0.00"
+            ],
+            [
+              "A1",
+              "0.92±0.26",
+              "0.94±0.23",
+              "0.46±0.44",
+              "0.93±0.24",
+              "0.97±0.18"
+            ],
+            [
+              "Spot",
+              "1.00±0.06",
+              "1.00±0.05",
+              "0.68±0.37",
+              "0.99±0.09",
+              "0.99±0.08"
+            ],
+            [
+              "AnyMal C",
+              "0.95±0.22",
+              "0.96±0.19",
+              "0.42±0.45",
+              "0.89±0.28",
+              "1.00±0.04"
+            ],
+            [
+              "TRON1-W",
+              "0.99±0.07",
+              "1.00±0.04",
+              "0.66±0.34",
+              "0.72±0.40",
+              "1.00±0.00"
+            ],
+            [
+              "Go2-W",
+              "0.97±0.16",
+              "0.98±0.10",
+              "0.74±0.36",
+              "0.92±0.22",
+              "0.98±0.12"
+            ],
+            [
+              "Average",
+              "0.96±0.19",
+              "0.98±0.13",
+              "0.37±0.41",
+              "0.78±0.37",
+              "0.99±0.07"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 10,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The few-shot average of 0.98 is close to the expert's 0.99 and above conditioning at 0.78==. The largest gain from the 5 s window is on TRON1, a biped without ankles, which goes from 0.87 to 0.96. ==caveat:On common robots the gap to conditioning is small, for example 0.92 against 0.93 zero-shot on A1==. The average gap comes mostly from TRON1, BK-H and TRON1-W.",
+          "sources": [
+            {
+              "section": "3.1",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "More adaptation time"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 (a) varies the adaptation budget under doubled randomization. ==result:Biped survival rises from ~4.8 s with no budget to ~5.3 s with 6 s (Fig. 4)==. Quadrupeds go from ~4.7 s to ~5.15 s, wheeled bipeds from ~4.7 s to ~5.1 s, and wheeled quadrupeds from ~5.15 s to ~5.4 s (Fig. 4). ==caveat:Most of the gain arrives within the first second, and the curves are not strictly rising==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 (b) tracks the mean output of the second Transformer layer over 4,096 zero-shot rollouts of GR1, GR2, H1 and H1-2. The four robots look alike in the first second and form separate clusters by 5 s. The authors read this as the policy building a model of its body online.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Hardware: damage and body changes"
+        },
+        {
+          "type": "text",
+          "md": "The policy runs on the real robots without tuning or retraining. Fig. 5 shows six tests:\n\n- **A, locked knee (Go2):** it first tips forward, then shifts its weight back and walks on three legs after 2-3 s.\n- **B, biped without ankle motors:** it falls in the first trial and walks stably in the third, also under pushes and added weight.\n- **C, locked wheels (Go2-W):** it switches from rolling to walking, and back when the wheels are released. It also adjusts to added mass.\n- **D, stilts:** a few unsteady steps, then a stable gait with legs much longer than in training.\n- **E, one or two locked legs (wheeled quadruped):** it redistributes the load and stays mobile.\n- **F, cut lower legs:** it steps in place at first, then finds large thigh swings after 7-8 s and moves forward.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "5",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Three-legged robots and cut legs are outside the training design space, so ==new:these recoveries come from adapting online, not from rehearsed fault cases==. ==caveat:The number of attempts, the success rate and the speed after recovery are not reported==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Related Work",
+      "heading": "What separates this from earlier adaptive and multi-robot policies?",
+      "kind": "related",
+      "lead": "Earlier locomotion policies adapt over a short history to one robot, and earlier cross-embodiment work uses structural priors, kinematic descriptions or a narrower set of bodies. This work combines a broad set of generated bodies with a long context.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The paper places itself against three groups:\n\n- **Legged locomotion:** sim-to-real policies with domain randomization, blind or with vision, are tuned per robot and use about a hundred milliseconds of context.\n- **Cross-embodiment learning:** some methods build the morphology into the network through graphs or attention masks. Bohlinger et al. feed in the precise kinematic structure. GenLoco (Feng et al.) is the closest and trains on generated quadrupeds only.\n- **Adaptation:** RL² and the Adaptive Agent work show learning across episodes in game-like settings.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The claimed difference is ==new:long-context adaptation in high-frequency closed-loop control, across wheeled and legged quadrupeds and humanoids==.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 8
+            },
+            {
+              "section": "4.3",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Conclusion",
+      "heading": "A general recipe, shown so far for locomotion",
+      "kind": "conclusion",
+      "lead": "The authors conclude that long context lets one policy control many legged and wheeled robots in the real world. They expect the recipe to carry over to other skills that can be simulated at scale.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The transfer to other skills is stated as a belief. ==caveat:Only locomotion is tested==.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Limitations",
+      "heading": "Costly training and a hand-made task space",
+      "kind": "conclusion",
+      "lead": "The authors name two limits: training needs far more resources than a specialist policy, and the robot generator is designed by hand. They suggest better RL algorithms and automatic task generation as ways forward.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The training cost follows from the wide task distribution and the long context. The generator may be hard to design for other problems, so the authors propose producing tasks with LLMs or from other web-scale sources.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Implementation Details",
+      "heading": "What do the generated robots leave out, and what is rewarded?",
+      "kind": "appendix",
+      "lead": "The generator covers four categories but misses features that some test robots have, so those tests go beyond the training design. One reward structure with shared and morphology-specific terms serves all robots.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Two test robots break the generator's assumptions. Berkeley Humanoid has anhedral angles in both hip roll and hip yaw, while generated bipeds have at most one. G1 has joint axes offset along x, which the generator cannot express. Dynamics use standard parameters over much wider ranges.",
+          "sources": [
+            {
+              "section": "A.1",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The shared reward terms are:\n\n- tracking of the linear and angular velocity commands\n- penalties on vertical velocity, roll and pitch rates, and deviation from a nominal base height\n- penalties on joint acceleration and torque\n- an alive reward of 1\n\nThe weights and the morphology-specific terms are not reported.",
+          "sources": [
+            {
+              "section": "A.2",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "B",
+      "originalHeading": "Experiment Details",
+      "heading": "What does learning from failed trials look like?",
+      "kind": "appendix",
+      "lead": "On TRON1 the gain from the adaptation window comes from learning across trials. The robot falls at first and stabilizes in a later trial.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 8 shows one simulated sequence on TRON1. ==result:It fails in the early trials and walks by trial 4==, which matches the 10% gain from the 5-second window.",
+          "sources": [
+            {
+              "section": "B",
+              "figure": "8",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "C",
+      "originalHeading": "Computation Cost",
+      "heading": "How much compute does the generalist need?",
+      "kind": "appendix",
+      "lead": "The model takes 500 times the compute of a specialist but is spread over about 100,000 robots. Smaller training runs still generalize, with lower scores.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Per robot, ==result:the authors put the cost at 0.005 day, against 1 day for a specialist policy==. ==caveat:This amortized figure counts generated training robots, not robots anyone deploys==.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 compares GPU counts and depths over 4K iterations, which take 28 hours for the 6-layer model. On the ten evaluation robots, 64 GPUs with 6 layers reach ~0.96 and 32 GPUs with 3 layers ~0.80, while the 128-GPU model is at ~0.98 (Fig. 9). The authors also suggest mixed precision and ZeRO to cut the cost.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "9",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Diversity of bodies and length of memory are proposed as a pair: wide randomization creates the need to adapt, and long context supplies the information.",
+    "Keeping memory after a fall turns failures into data. This matters most for unstable bodies such as an ankle-less biped.",
+    "Long history can replace an explicit robot description: the policy without kinematic input beats the conditioned one with 64 steps of context on average.",
+    "Severe faults such as a locked knee or cut legs can be handled without fault-specific training, at least in demonstrations.",
+    "The first second of adaptation gives most of the survival gain, so later seconds matter mainly for hard cases."
+  ],
+  "limitations": [
+    {
+      "text": "Training is far more resource-intensive than for a specialist policy.",
+      "by": "author"
+    },
+    {
+      "text": "The robot generator is hand-crafted, which may be hard to repeat for other problems.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware results are qualitative. There are no attempt counts, success rates, tracking errors or hardware baselines, so reliability is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "No ablation varies context length alone. The conditioning baseline differs in both input and context, and the GRU differs in architecture, so the effect of long memory is not isolated.",
+      "by": "reading"
+    },
+    {
+      "text": "Randomization ranges, U, trial lengths, reward weights and PPO settings are not reported, and no code is mentioned. Reproduction would be difficult.",
+      "by": "reading"
+    },
+    {
+      "text": "The main metric is displacement toward a goal. It does not show gait quality, energy use, tracking accuracy or how often robots fall.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 3.1 refers to Fig. 6c and Fig. 6d for adaptation time and representations; the matching plots are Fig. 4a and Fig. 4b.",
+    "For the cut-leg test, the Fig. 5 caption says adaptation takes tens of seconds, while Section 3.2 says 7-8 s.",
+    "The Fig. 4 caption says the policy consistently benefits from longer adaptation, but some curves dip, for example wheeled quadrupeds between 5 s and 6 s.",
+    "Appendix A.2 prints the tracking rewards as exp of a positive squared error, which would reward larger errors; a minus sign seems to be missing. Only the torque penalty is printed with a minus sign.",
+    "Section 3.2 says the wheels are locked by setting the gains to zero, which would normally leave a wheel free rather than locked.",
+    "The abstract speaks of context and learning across episodes, while Section 2 defines memory as crossing trials and masks attention at episode boundaries."
+  ]
+}

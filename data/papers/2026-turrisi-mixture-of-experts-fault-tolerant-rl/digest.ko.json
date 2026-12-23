@@ -1,0 +1,702 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "사족보행 로봇 정책이 다리 고장 유형마다 expert를 하나씩 두고 ==new:학습된 gating network 대신 학습된 고장 감지기가 expert를 직접 고른다==. 시뮬레이션에서 ==result:네 가지 고장 조건 모두에서 monolithic PPO 정책보다 더 높은 보상을 얻으며==, 두 뒷다리가 모두 고장 나고 네트워크 크기가 Large일 때 격차가 가장 크다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "도움을 받기 어려운 곳의 다리 달린 로봇은 액추에이터가 고장 나도 계속 걸어야 한다. 고장마다 알맞은 이동 방식이 다르다. 트로팅, 세 다리 보행, 몸통 끌기가 그 예다. 이 모든 행동을 하나의 네트워크에 담아야 하면 표현이 부실해질 수 있다.",
+    "proposal": "정책은 공유 encoder 뒤에 고장 조건별 expert를 하나씩 둔 구조다. ==new:고장 감지 네트워크가 expert를 하나만 선택하므로 라우팅 함수를 학습할 필요가 없고==, 한 번에 expert 하나만 실행된다. 별도의 네트워크가 접촉 모델 없이 base 속도를 추정한다.",
+    "validation": "IsaacLab에서 네 가지 고장 조건과 세 가지 네트워크 크기에 대해 monolithic PPO baseline과 비교한다. ==result:모든 조건과 모든 크기에서 보상이 더 높다==. ==caveat:Unitree Go2 하드웨어 실험은 수치가 없는 시연이다==."
+  },
+  "contributions": [
+    "==new:진단된 액추에이터 고장이 학습된 gate 대신 어느 expert가 동작할지 결정하는== Mixture-of-Experts 보행 정책.",
+    "세 가지 actor 크기에 대한 연구로 ==result:네트워크가 작아질 때 expert 정책이 monolithic 정책보다 대체로 보상을 덜 잃음==을 보였다.",
+    "재현 가능한 baseline을 목표로 공개한 학습 코드."
+  ],
+  "terms": [
+    {
+      "term": "Mixture-of-Experts (MoE)",
+      "definition": "전문화된 하위 네트워크(expert) 여러 개로 이루어진 네트워크다. 보통 학습된 gating network가 expert에 가중치를 주거나 expert를 선택한다. 여기서는 고장 진단이 expert를 하나 선택한다."
+    },
+    {
+      "term": "Monolithic policy",
+      "definition": "정상 보행과 모든 고장 조건을 같은 파라미터로 처리해야 하는 단일 네트워크다. PPO로 학습한 baseline이다."
+    },
+    {
+      "term": "Failed leg",
+      "definition": "작동하는 관절 중 하나 이상에 고장이 있는 다리다. 고장 난 다리의 수는 n_f로 쓴다."
+    },
+    {
+      "term": "One-hot selection",
+      "definition": "expert 하나만 가중치 1을 받고 나머지는 모두 0을 받는 방식이다."
+    },
+    {
+      "term": "Active computational cost",
+      "definition": "추론 시 실제로 실행되는 부분의 비용이다. 공유 encoder와 선택된 expert를 합한 값이다."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "시뮬레이션에서만 얻을 수 있는 데이터다. 여기서는 critic이 PD gain, 접촉 상태, swing/stance 타이밍도 본다."
+    },
+    {
+      "term": "Heightmap",
+      "definition": "로봇 주변에서 샘플링한 지형 높이다. 정책의 시각적 지형 입력으로 쓰인다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.17,
+        "x1": 0.907,
+        "y1": 0.312
+      },
+      "what": "하드웨어에서 시험한 세 가지 조건의 실제 Unitree Go2.",
+      "howToRead": "왼쪽은 고장 없음, 가운데는 두 뒷다리 비활성화, 오른쪽은 뒷다리 하나 비활성화다. 나중에 덧입힌 빨간 오버레이가 고장 난 다리를 표시한다.",
+      "finding": "로봇은 네 다리와 세 다리가 작동하는 상태에서 벽돌과 바위 위를 걷는다. 두 뒷다리가 모두 비활성화되면 앞다리로 몸을 끌며 나아간다.",
+      "originalCaption": "Fig. 1. Experimental validation of the proposed fault-aware locomotion framework on a Unitree Go2 traversing highly cluttered terrain. From left to right: locomotion with no leg faults, locomotion with hind-legs actuators failures, and three-legged locomotion. A visual overlay is applied to the faulty legs to highlight the failure condition.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.066,
+        "x1": 0.915,
+        "y1": 0.361
+      },
+      "what": "센서 데이터에서 관절 action까지 이어지는 제어 파이프라인.",
+      "howToRead": "회색 상자가 정책이며 공유 backbone, 선택 지점, expert로 이루어진다. 파란 상자에는 보조 네트워크 두 개가 있다. 세로 화살표를 따라가면 각 네트워크가 정책의 어디로 들어가는지 알 수 있다.",
+      "finding": "속도 추정값은 backbone으로 들어가고 ==new:고장 감지기는 expert 선택기 역할을 한다==.",
+      "originalCaption": "Fig. 2. Block scheme of the proposed approach. State Estimation and Fault Detection Nets are queried with stacked proprioceptive information, and provide linear velocity and fault diagnosis of the motor's legs. These informations enters to the policy network, which select the appropriate expert to compute the robot's actions.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.173
+      },
+      "what": "시뮬레이션의 네 가지 고장 조건.",
+      "howToRead": "조건마다 패널이 하나씩 있으며 왼쪽의 고장 없음부터 오른쪽의 두 뒷다리 고장까지 이어진다. 빨간 점은 정책이 받는 heightmap 샘플이다.",
+      "finding": "고장에 따라 자세가 달라진다. 두 뒷다리가 모두 고장 나면 로봇의 뒷부분이 바닥에 닿는다.",
+      "originalCaption": "Fig. 3. The four different fault modalities. From left to right: No Fail, LF Fail, RH Fail, and LH+RH Fail. Red dots represent the heightmap that enters as an observation in the policy network.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.094,
+        "y0": 0.065,
+        "x1": 0.485,
+        "y1": 0.272
+      },
+      "what": "시뮬레이션된 로봇 8,192대의 에피소드 총보상 분포.",
+      "howToRead": "고장 조건마다 violin이 하나씩 있다. 왼쪽 초록색 절반은 제안한 정책이고 오른쪽 파란색 절반은 baseline이다. 조건끼리가 아니라 한 violin의 두 절반을 비교해야 한다.",
+      "finding": "==result:제안한 정책이 모든 조건에서 baseline보다 위에 있지만== 분포는 크게 겹친다.",
+      "originalCaption": "Fig. 4. Violin plots showing the distribution of rewards obtained across 8,192 robots, comparing our method (MoE) with the monolithic baseline under four different fault conditions.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.522,
+        "y0": 0.064,
+        "x1": 0.902,
+        "y1": 0.625
+      },
+      "what": "actor 네트워크를 Large에서 Small로 줄일 때의 총보상.",
+      "howToRead": "고장 조건마다 패널이 하나씩 있으며 초록색은 제안한 정책이고 파란색은 baseline이다. 세로축은 패널마다 다르고 0에서 시작하지 않으므로 작은 격차도 크게 보인다.",
+      "finding": "==result:초록색 선이 모든 크기와 모든 조건에서 파란색 선보다 위에 있고==, Small 크기에서는 baseline이 더 빠르게 떨어진다.",
+      "originalCaption": "Fig. 5. Comparison between the proposed Mixture-of-Experts policy (MoE) and a monolithic PPO baseline across the considered fault scenarios. The actor network capacity is progressively reduced from Large to Small, while the critic architecture remains unchanged.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "다리가 고장 난 로봇은 왜 다른 expert로 바꿔야 하는가?",
+      "kind": "intro",
+      "lead": "액추에이터 고장마다 필요한 이동 방식이 크게 달라서 하나의 네트워크에 담기 어렵다. 저자들은 고장을 진단할 수 있다면 그 진단이 제어기를 골라야 한다고 주장한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다리 달린 로봇은 행성 탐사 같은 원격 작업에 쓸 후보다. 그런 곳에서는 고장 난 액추에이터를 아무도 고칠 수 없다. 로봇이 스스로 보행 방식을 조정해 계속 움직여야 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구에는 두 가지 빈틈이 있다.\n\n- 대부분의 강화학습 정책은 monolithic이다. 네트워크 하나가 지형, 제어, 고장 적응을 모두 맡으며 이 목표들이 서로 충돌할 수 있다.\n- Mixture-of-Experts 정책은 여러 보행 방식과 지형에 쓰여 왔지만 계산량이 늘고 동작 모드를 추론하는 라우팅 네트워크가 필요한 경우가 많다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "고장은 상태 모니터링, 진단 모듈, 과거 상태 신호로 식별할 수 있는 경우가 많다. 그래서 이 논문은 ==new:각 expert를 알려진 고장 조건에 연결하고 추정된 고장으로 활성화한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology",
+      "heading": "encoder 하나, 고장별 expert 하나, 그리고 expert를 고르는 감지기",
+      "kind": "method",
+      "lead": "공유 encoder가 관측을 압축하고 진단된 고장에 해당하는 expert가 이를 관절 명령으로 바꾼다. 지도학습 네트워크 두 개가 최근 센서 이력에서 base 속도와 고장 조건을 제공한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2의 파이프라인은 expert 정책, 상태 추정기, 고장 감지기의 세 부분으로 이루어진다. 두 추정기의 출력이 정책으로 들어간다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "입력: 몸체 신호, 지형, 명령"
+        },
+        {
+          "type": "text",
+          "md": "actor는 horizon H 동안의 고유수용성(proprioceptive) 신호 이력, 로컬 heightmap, 명령된 선속도와 각속도를 입력받는다. H의 값은 보고되지 않았다. critic은 같은 데이터에 privileged information인 PD gain, 접촉 상태, swing/stance 타이밍을 더해 본다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{o}_p=(\\mathbf{v},\\boldsymbol{\\omega},\\bar{\\mathbf{g}},\\mathbf{q},\\dot{\\mathbf{q}}),\\qquad \\mathbf{o}=(\\mathbf{o}^{prop},\\mathbf{o}^{terrain},\\mathbf{v}^{des},\\omega^{des})",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{o}_p",
+              "meaning": "한 스텝의 고유수용성 관측이며 H 스텝만큼 쌓으면 o^prop이 된다"
+            },
+            {
+              "symbol": "\\mathbf{v},\\boldsymbol{\\omega}",
+              "meaning": "base 좌표계에서 본 base의 선속도와 각속도"
+            },
+            {
+              "symbol": "\\bar{\\mathbf{g}}",
+              "meaning": "base 좌표계로 투영한 중력 벡터"
+            },
+            {
+              "symbol": "\\mathbf{q},\\dot{\\mathbf{q}}",
+              "meaning": "관절 위치와 관절 속도"
+            },
+            {
+              "symbol": "\\mathbf{o}^{terrain}",
+              "meaning": "로컬 지형의 heightmap이며 h로도 쓴다"
+            },
+            {
+              "symbol": "\\mathbf{v}^{des},\\omega^{des}",
+              "meaning": "명령된 선속도와 각속도"
+            }
+          ],
+          "purpose": "actor가 보는 모든 입력을 정의한다. 선속도는 센서가 아니라 상태 추정기에서 얻는다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "처리: 전부 섞지 않고 expert 하나를 선택"
+        },
+        {
+          "type": "text",
+          "md": "actor와 critic은 같은 구조를 공유한다. encoder z가 관측을 latent 벡터로 바꾸고 이 벡터가 K개의 expert로 들어간다. 일반적인 Mixture-of-Experts는 아래 식처럼 학습된 gate로 expert에 가중치를 준다. 여기서는 ==new:가중치가 진단된 고장으로 정해지는 one-hot 벡터가 되어== 해당하는 expert만 출력에 기여한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "3-5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{a}=\\sum_{i=1}^{N}\\hat{g}_i\\,\\mathbf{e}_i(\\mathbf{o}^{lat}),\\qquad \\mathbf{o}^{lat}=\\mathbf{z}(\\mathbf{o})",
+          "number": "3, 5",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{a}",
+              "meaning": "관절 공간 action"
+            },
+            {
+              "symbol": "\\hat{g}_i",
+              "meaning": "expert i의 가중치이며 일반 MoE에서는 softmax gate이고 여기서는 고장 진단에서 나온 one-hot 값이다"
+            },
+            {
+              "symbol": "\\mathbf{e}_i",
+              "meaning": "expert i 전용 레이어"
+            },
+            {
+              "symbol": "\\mathbf{o}^{lat}",
+              "meaning": "공유 encoder z가 만든 latent 벡터"
+            },
+            {
+              "symbol": "N",
+              "meaning": "expert의 수이며 논문의 다른 곳에서는 K라고 부른다"
+            }
+          ],
+          "purpose": "이 방법이 단순화하는 일반 mixture를 보여준다. 가중치가 one-hot이면 합은 선택된 expert 하나로 줄어든다."
+        },
+        {
+          "type": "text",
+          "md": "파라미터 수는 여전히 K에 비례해 늘지만 실행 비용은 그렇지 않다. sparse-routing 구조도 비슷한 비용에 이르지만 라우팅을 학습해야 한다. ==caveat:이 절감은 수식으로 논증한 것이며 추론 시간이나 연산 횟수는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "6-7",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "C_{active}=C_{enc}+C_k\\qquad\\text{versus}\\qquad C_{dense}=C_{enc}+\\sum_{k=1}^{K}C_k",
+          "number": "6-7",
+          "symbols": [
+            {
+              "symbol": "C_{enc}",
+              "meaning": "공유 encoder의 계산 비용"
+            },
+            {
+              "symbol": "C_k",
+              "meaning": "expert k의 계산 비용"
+            },
+            {
+              "symbol": "K",
+              "meaning": "expert의 수"
+            }
+          ],
+          "purpose": "expert 하나만 실행할 때의 추론 비용을 모든 expert를 평가하는 mixture의 비용과 비교한다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "접촉 모델 없는 상태 추정"
+        },
+        {
+          "type": "text",
+          "md": "모델 기반 추정기는 접촉에 대한 가정에 의존하는데 로봇이 몸통을 끌면 이 가정이 깨진다. 그래서 네트워크가 base 선속도를 직접 예측한다. 입력은 정책 관측과 비슷하지만 속도 대신 IMU 선가속도를 쓴다. 시뮬레이션에서 실제 속도와의 제곱 오차로 학습한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "8-9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "고장 감지가 expert를 선택"
+        },
+        {
+          "type": "text",
+          "md": "두 번째 네트워크는 같은 관측 이력을 읽고 고장 조건에 대한 분포를 출력한다. 측정값 하나로는 고장을 항상 드러낼 수 없으므로 이력이 필요하다. 라벨은 시뮬레이터에서 얻으며 이 네트워크는 정책과 동시에 학습한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "10-11",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}_{fault}=-\\frac{1}{N_f}\\sum_{i=1}^{N_f}\\left[f_i\\log\\hat f_i+(1-f_i)\\log(1-\\hat f_i)\\right],\\qquad \\hat{\\mathbf f}=f_{fault}(\\bar{\\mathbf o})",
+          "number": "10-11",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\mathbf f}",
+              "meaning": "예측된 고장 조건이며 클래스마다 항목이 하나씩 있다"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "클래스 i의 정답 고장 라벨"
+            },
+            {
+              "symbol": "N_f",
+              "meaning": "고장 클래스의 수"
+            },
+            {
+              "symbol": "\\bar{\\mathbf o}",
+              "meaning": "선속도 대신 IMU 가속도를 쓴 관측 이력"
+            },
+            {
+              "symbol": "f_{fault}",
+              "meaning": "고장 감지 네트워크"
+            }
+          ],
+          "purpose": "출력이 expert를 선택하게 되는 감지기를 학습시킨다."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results",
+      "heading": "전용 expert가 단일 네트워크를 이기는가, 그리고 네트워크를 줄여도 유지되는가?",
+      "kind": "experiment",
+      "lead": "expert 정책은 네 가지 조건과 세 가지 네트워크 크기 모두에서 monolithic baseline보다 더 많은 보상을 얻는다. 격차는 크지 않으며 실제 로봇 실험은 측정된 우위가 아니라 실현 가능성을 보여준다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MoE (proposed)",
+              "definition": "고장 조건마다 expert를 하나씩 둔 공유 encoder 구조이며 진단된 고장으로 expert를 선택한다."
+            },
+            {
+              "name": "Baseline",
+              "definition": "monolithic PPO 정책이다. 고장 추정값도 함께 받는지는 보고되지 않았다."
+            },
+            {
+              "name": "No Fail",
+              "definition": "모든 액추에이터가 작동한다."
+            },
+            {
+              "name": "LF Fail / LH Fail",
+              "definition": "왼쪽 앞다리 또는 왼쪽 뒷다리가 고장 난다. 오른쪽 고장은 로봇의 좌우 대칭성 때문에 제외했다."
+            },
+            {
+              "name": "LH+RH Fail",
+              "definition": "두 뒷다리가 모두 고장 나서 로봇이 몸통을 끌어야 한다."
+            },
+            {
+              "name": "Large / Medium / Small",
+              "definition": "은닉층이 3개이고 층마다 유닛이 128개, 64개, 32개인 actor 네트워크다. critic은 항상 [128, 128, 128]을 쓴다."
+            },
+            {
+              "name": "Metric",
+              "definition": "에피소드 누적 보상이다. Fig. 4는 로봇 8,192대에 대한 분포를 보여준다."
+            },
+            {
+              "name": "Platform",
+              "definition": "Unitree Go2를 IsaacLab에서 학습하고 평가한 뒤 실제 로봇으로 시연했다."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "figure": "4",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 시뮬레이션의 네 가지 조건을 보여준다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "text": "보상은 고장 난 다리의 수에 따라 바뀐다"
+        },
+        {
+          "type": "text",
+          "md": "Table I에는 보상 항이 21개 있으며 일부는 고장 난 다리의 수 n_f에 따라 켜지거나 꺼진다.\n\n- **항상 활성:** 속도와 yaw rate 추종, roll 자세, 지지(stance) 접촉, 발 clearance, 발-hip 위치.\n- **고장 난 다리가 최대 하나일 때:** base 높이, pitch 자세, 몸통 접촉 페널티.\n- **고장 난 다리가 정확히 하나일 때:** 무게중심을 정상 다리의 support polygon 안에 유지하면 주는 보너스.\n- **고장 난 다리가 정확히 두 개일 때:** 앞쪽 hip 높이 항이 켜지고 수직 속도 페널티는 꺼진다.\n- **정상 다리 또는 활성 관절에만 적용:** 공중 시간, 발 미끄러짐, 토크, 가속도, 파워, action 부드러움.",
+          "sources": [
+            {
+              "section": "III",
+              "table": "I",
+              "page": 4
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "활성 항이 서로 다르기 때문에 ==caveat:총보상은 조건 사이가 아니라 한 조건 안에서 방법끼리 비교해야 한다==. No Fail은 가장 쉬운 경우인데도 총보상이 가장 낮다.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 4
+            },
+            {
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "시뮬레이션: 고장 조건별 보상"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 보상 분포를 비교한다. 저자들은 정상 상태 성능이 비슷하다고 말하며 따라서 전문화가 일반 보행을 해치지 않는다. 다리 하나가 고장 난 경우에는 expert 정책의 점수가 더 높고 보상이 더 집중되어 있다. ==result:baseline 대비 가장 큰 이득은 두 뒷다리가 모두 고장 날 때 나타난다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "시뮬레이션: 더 작은 네트워크"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 더 작은 actor로 같은 비교를 반복한다. 논문에는 값이 인쇄되어 있지 않아서 표의 값은 추정치다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "actor 크기별 총보상 (Fig. 5에서 추정)",
+          "columns": [
+            "조건",
+            "MoE Large",
+            "Baseline Large",
+            "MoE Medium",
+            "Baseline Medium",
+            "MoE Small",
+            "Baseline Small"
+          ],
+          "rows": [
+            [
+              "No Fail",
+              "~158.3 (Fig. 5)",
+              "~155.7 (Fig. 5)",
+              "~155.1 (Fig. 5)",
+              "~151.6 (Fig. 5)",
+              "~153.7 (Fig. 5)",
+              "~148.8 (Fig. 5)"
+            ],
+            [
+              "LF Fail",
+              "~250.0 (Fig. 5)",
+              "~245.8 (Fig. 5)",
+              "~247.1 (Fig. 5)",
+              "~240.9 (Fig. 5)",
+              "~243.2 (Fig. 5)",
+              "~233.2 (Fig. 5)"
+            ],
+            [
+              "LH Fail",
+              "~251.4 (Fig. 5)",
+              "~246.8 (Fig. 5)",
+              "~249.4 (Fig. 5)",
+              "~243.0 (Fig. 5)",
+              "~245.6 (Fig. 5)",
+              "~236.0 (Fig. 5)"
+            ],
+            [
+              "LH+RH Fail",
+              "~214.5 (Fig. 5)",
+              "~207.9 (Fig. 5)",
+              "~213.4 (Fig. 5)",
+              "~208.3 (Fig. 5)",
+              "~209.8 (Fig. 5)",
+              "~201.5 (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "저자들은 Small expert 정책이 Large baseline과 거의 비슷하게 동작한다고 보고한다. 그래프에서는 ==result:두 뒷다리가 모두 고장 날 때 Small MoE가 Large baseline을 넘어선다==. ==caveat:나머지 세 조건에서는 Large baseline보다 약간 낮다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 결과를 용량으로 설명한다. baseline은 모든 행동을 하나의 파라미터 집합에 저장해야 하는 반면 expert들은 합쳐서 더 많은 파라미터를 가진다. ==caveat:따라서 레이어 크기가 같다고 해서 전체 파라미터 수가 같은 것은 아니며==, 총 파라미터 수를 맞춘 baseline은 제시되지 않았다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 6
+            },
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "실제 로봇 실험"
+        },
+        {
+          "type": "text",
+          "md": "Go2를 조이스틱으로 조종해 세 가지 조건을 차례로 통과시켰으며 이는 Fig. 1에 나와 있다. 먼저 모든 다리로 바위 지형을 건넜고 두 뒷다리를 비활성화한 채 앞다리로 평지를 되돌아왔으며 왼쪽 뒷다리가 고장 난 상태로 바위를 다시 건넜다. ==caveat:하드웨어에 대해서는 성공률, 시행 횟수, baseline이 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusions and Limitations",
+      "heading": "행동이 다를수록 expert가 가장 유용하지만 각 expert가 보는 데이터는 줄어든다",
+      "kind": "conclusion",
+      "lead": "저자들은 고장 때문에 매우 다른 행동이 필요할 때 전문화의 효과가 가장 크다고 결론짓는다. 대가는 학습이 더 불안정해지는 것이며 각 expert가 자기 고장을 가진 로봇에서만 학습하기 때문이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "각 expert는 자기 고장 조건의 궤적으로만 업데이트된다. 그래서 policy gradient가 단일 네트워크보다 더 noisy하다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이를 보완하기 위해 모든 실험에서 병렬 환경을 16,384개 넘게 썼으며 고장 조건당 약 4,096개 agent에 해당한다. ==caveat:expert가 늘어날수록 샘플 효율이 떨어질 것으로 예상된다==. 저자들은 환경 수를 늘리거나 expert 사이의 파라미터 공유를 개선하자고 제안한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "동작 모드를 진단할 수 있다면 그 진단으로 expert를 선택하라. 그러면 학습할 gate가 없다.",
+    "expert 하나만 실행하면 고장 모드를 추가해도 추론 비용은 일정하지만 메모리와 학습 데이터 요구량은 여전히 늘어난다.",
+    "보상 항은 고장에 맞게 바뀌어야 한다. 로봇이 몸통을 끌어야 하면 높이와 pitch 목표는 더 이상 의미가 없다.",
+    "학습된 속도 추정기는 몸통이 바닥에 닿을 때 깨지는 접촉 가정을 피한다.",
+    "단일 네트워크 대비 이점은 일관되지만 보상 기준으로는 크지 않으므로 이 설계를 채택하기 전에 과제 지표를 확인해야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "expert들이 모든 파라미터를 공유하지는 않으므로 policy gradient가 더 noisy하고 학습에 병렬 환경이 16,384개 넘게 필요했다. 고장 조건을 더 늘리려면 환경을 더 늘리거나 파라미터 공유를 개선해야 할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "고장 감지기의 정확도와 지연은 보고되지 않았다. 잘못 진단하면 엉뚱한 expert가 활성화되며 이 경우는 시험되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "누적 보상이 유일한 지표다. 넘어짐, 추종 오차, 이동 거리, 에너지는 제시되지 않아 이득의 실질적인 크기가 불분명하다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 baseline은 monolithic PPO 정책이다. 학습된 gate를 쓰는 MoE, 발표된 고장 허용 제어기, 총 파라미터 수가 같은 monolithic 네트워크와의 비교가 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "하드웨어 실험은 정성적이고 baseline이 없으며 앞다리 고장은 포함하지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "학습 seed의 수가 보고되지 않았고 보상 분포가 크게 겹치므로 격차가 얼마나 견고한지 알 수 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 3의 캡션은 세 번째 조건을 RH Fail이라 부르지만 본문과 Fig. 4, 5는 LH Fail을 쓴다.",
+    "Section III-A는 Small MoE가 모든 고장 조건에서 Large baseline과 일관되게 대등하다고 말하지만 Fig. 5에서는 No Fail, LF Fail, LH Fail에서 약간 낮다.",
+    "초록은 비슷한 크기의 monolithic 정책보다 우세하다고 주장하지만 Section III-A는 MoE가 더 큰 전체 파라미터화의 이점을 본다고 말한다.",
+    "본문은 다리 두 개가 고장 나면 높이와 자세 목표가 꺼진다고 말하지만 Table I은 모든 n_f에서 roll 자세를 활성으로 둔다.",
+    "감지기 출력은 표준 cross-entropy로 학습한 범주형 분포라고 설명되지만 Eq. 11은 클래스별 binary cross-entropy다.",
+    "Fig. 2는 상태 추정기의 출력을 고장 감지기에 넣지만 Section II-C는 감지기가 추정기와 같은 관측 이력을 받는다고만 하고 속도 추정값은 언급하지 않는다.",
+    "Fig. 1의 캡션은 세 경우 모두 매우 어수선한 지형을 통과한다고 설명하지만 Section III-B는 두 뒷다리 고장을 평지에서 시험했다고 말한다."
+  ]
+}

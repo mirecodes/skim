@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "2024-duan-aha-failure-vlm",
-  "title": "AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation",
+  "title": "AHA: A Vision-Language-Model for Detecting and Reasoning over Failures in Robotic Manipulation",
   "authors": [
     "Jiafei Duan",
     "Wilbert Pumacay",
@@ -14,8 +14,8 @@
     "Ajay Mandlekar",
     "Yijie Guo"
   ],
-  "venue": "ICLR",
-  "date": "2024-10",
+  "venue": "not reported",
+  "date": null,
   "links": {
     "arxiv": "2410.00371",
     "project": "https://aha-vlm.github.io/"
@@ -27,10 +27,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "Trains a VLM on ==new:failure data made by deliberately perturbing successful simulated trajectories==. Across three applications, ==result:task success is 21.4% higher than with GPT-4 models==.",
-    "ko": "==new:성공한 시뮬레이션 궤적을 일부러 망가뜨려 만든 실패 데이터==로 VLM을 학습시켰다. 세 응용에서 ==result:평균 과제 성공률이 GPT-4 모델보다 21.4% 높았다==."
+    "en": "AHA is a vision-language model fine-tuned on 49k simulated failures to ==new:say whether a manipulation sub-task failed and explain why in free text==. ==result:It beats the second-best model, GPT-4o with five in-context examples, by 10.3%== averaged over four metrics and three datasets.",
+    "ko": "AHA는 시뮬레이션 실패 사례 49k개로 파인튜닝한 vision-language model로, ==new:조작 하위 작업의 실패 여부를 판단하고 그 이유를 자유 형식 텍스트로 설명한다==. ==result:네 가지 지표와 세 데이터셋의 평균 기준으로 차순위 모델인 GPT-4o(in-context 예시 5개)보다 10.3% 높다==."
   },
-  "hero": "hero.webp",
+  "koSource": "a066295fcf28939b2e2acc8f7bebff6200f3029b8c63ef61742386c42b036afe",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -41,10 +42,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:15:07.066Z",
       "message": null
     }
   }

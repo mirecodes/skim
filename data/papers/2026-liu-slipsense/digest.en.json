@@ -1,0 +1,802 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A 65 g sensorized foot measures pressure and inertia, and ==new:an autoencoder trained only on stable steps flags slip as an anomaly==. On a Unitree Go1, ==result:accuracy is 85.9%, against 69.3% for a foot-velocity threshold==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Detectors that infer slip from estimated foot velocity need a high threshold to avoid false alarms, so they miss small, early slips. Force sensors in the foot are more sensitive, but earlier designs were fragile, bulky or tested only quasi-statically.",
+    "proposal": "SlipSense combines a custom foot sensor, an LSTM that infers 3D ground reaction forces, and an LSTM autoencoder. ==new:Foot inertial data and shear force derivatives are fused, and no labeled slips are needed for training==.",
+    "validation": "A Go1 trots at up to 0.3 m/s over a high-friction floor and a lubricated patch, with motion capture as reference. ==result:The 30 smallest detected slips average 24.1 ± 6.4 mm, against 80.8 ± 35.6 mm for the baseline==. ==caveat:Only the front-left foot is evaluated, and no controller uses the slip flag==."
+  },
+  "contributions": [
+    "A complete slip detection system that joins ==new:a foot sensor with pressure cells and an IMU in one rigid body== to LSTM-based force inference.",
+    "Slip detection posed as ==new:one-class anomaly detection, trained only on stable contacts==, which avoids collecting labeled slips.",
+    "A test on a real trotting quadruped with motion capture labels, where ==result:the average of the smallest detected slips is 3.3 times finer than the kinematic baseline=="
+  ],
+  "terms": [
+    {
+      "term": "GRF",
+      "definition": "Ground reaction force: the force the ground applies to the foot, here with two tangential components and one normal component."
+    },
+    {
+      "term": "Stress field sensing",
+      "definition": "Pressure sensors embedded in a rubber dome. The pattern of pressures is used to reconstruct the 3D force on the dome."
+    },
+    {
+      "term": "Incipient slip",
+      "definition": "The moment when the tangential force reaches the static friction limit and the foot starts to lose its grip."
+    },
+    {
+      "term": "LSTM autoencoder",
+      "definition": "A recurrent network that compresses a time window into a small vector and rebuilds the window from it. Windows unlike the training data are rebuilt poorly."
+    },
+    {
+      "term": "Reconstruction error",
+      "definition": "L1 difference between the measured and the rebuilt feature window, averaged over time steps. It serves as the slip score."
+    },
+    {
+      "term": "Foot position deviation",
+      "definition": "Horizontal distance of the foot from its touchdown point during a stance, measured with motion capture."
+    },
+    {
+      "term": "Smallest slips",
+      "definition": "Mean and standard deviation of the displacement over the 30 smallest slips that a model classifies correctly. The paper calls this detection resolution."
+    },
+    {
+      "term": "Baseline",
+      "definition": "A threshold on world-frame tangential foot velocity obtained from state estimation."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.068,
+        "x1": 0.924,
+        "y1": 0.306
+      },
+      "what": "The full SlipSense pipeline from foot sensor to slip flag.",
+      "howToRead": "Read left to right. The left block is the sensor, the middle block is force inference, and the right block is slip detection with its offline part in blue and its online part in green. The dashed arrow to the robot controller is future work.",
+      "finding": "Pressure passes through the force model first, while inertial data go straight to the slip detector.",
+      "originalCaption": "Fig. 2. Overview of the proposed SlipSense framework for online slip detection in quadruped robots. The system consists of three modules: (1) a lightweight multimodal footpad sensor combining pressure and inertial measurements, (2) a temporal LSTM-based model that reconstructs 3D GRFs in real-time, and (3) a self-supervised anomaly detection module that fuses kinetic and kinematic features to identify slip events. Integration with the robot's controller is for future work.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.068,
+        "x1": 0.494,
+        "y1": 0.232
+      },
+      "what": "The foot sensor on the Go1 and an exploded view of its parts.",
+      "howToRead": "The left side shows where the foot and the microcontroller (MCU) sit on the robot. The right side separates the sensor dome from its mounting parts and labels the IMU and the pressure array.",
+      "finding": "The IMU sits in the middle of the pressure array, so motion and force are measured on the same rigid body.",
+      "originalCaption": "Fig. 3. Our custom multimodal footpad sensor mounted onto a Unitree Go1 quadruped. The exploded diagram reveals the modularity of the footpad mounting design and the internal PCB components.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.068,
+        "x1": 0.472,
+        "y1": 0.261
+      },
+      "what": "Inferred force compared with a force plate during trotting.",
+      "howToRead": "The top panel is tangential force and the bottom panel is normal force, both in newtons over time in seconds. Solid lines are the LSTM prediction and dashed lines are the force plate.",
+      "finding": "Normal force follows the plate closely. ==caveat:Tangential force deviates more, with visible errors in several peaks==.",
+      "originalCaption": "Fig. 4. Comparison of simultaneous tangential and normal force predictions from LSTM model with ground truth force plate data.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.067,
+        "x1": 0.924,
+        "y1": 0.3
+      },
+      "what": "Offline training and online use of the slip detector.",
+      "howToRead": "The blue area is offline: stable contact data, windowed features, autoencoder training and the error histogram with the threshold in red. The green area is online: the trained model scores each window and outputs a slip flag.",
+      "finding": "The slip threshold comes from the error distribution of stable steps alone, and its value is 0.2442.",
+      "originalCaption": "Fig. 5. The proposed slip detection framework, illustrating the offline training pipeline and online deployment. This framework consists of three key modules: (1) Data collection of stable contacts and extraction of windowed features. (2) Offline self-supervised training of an LSTM AE to learn a stable contact model. The 99.5th percentile of the reconstruction error distribution on a validation set is used to determine the threshold for slip classification, τslip. (3) Online anomaly detection using the trained AE model where the real-time reconstruction error, ϵr, is computed and compared against τslip to generate a binary slip flag, sAE.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.507,
+        "y0": 0.396,
+        "x1": 0.922,
+        "y1": 0.55
+      },
+      "what": "The motion capture lab with two force plates and two surfaces.",
+      "howToRead": "Orange marks the high-friction surface and blue marks the slippery one. The right photos show the robot next to the patches and at the edge of the slippery one.",
+      "finding": "The robot crosses from one surface to the other within a small test area.",
+      "originalCaption": "Fig. 6. Experimental setup in motion capture lab with force plates. The setup involves a setup with two force plates with a non-slippery terrain (orange) and a slippery terrain (blue).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 6,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.068,
+        "x1": 0.922,
+        "y1": 0.314
+      },
+      "what": "How the ground truth slip threshold was chosen, with three example stances.",
+      "howToRead": "Panel (a) is a histogram of foot displacement per stance, orange for the non-slippery floor and blue for the slippery patch, with a zoom on the left. The dotted line is the threshold. Panels (b) to (d) show the foot path in one stance, coloured by time.",
+      "finding": "The two fitted curves cross at 15.0 mm. ==caveat:Many stances on the slippery patch fall below that line==, so the surface alone would be a poor label.",
+      "originalCaption": "Fig. 7. Data-driven ground truth labeling and visualization of different slips. (a) distributions of foot position deviations, Δp^w_f,tan, using motion capture for non-slippery (orange) and slippery (blue) terrains and the determined threshold, τ^w_p,tan. Single stance foot positions over time are shown in (b) stable foothold (Δp^w_f,tan < τ^w_p,tan), (c) borderline slip stance (Δp^w_f,tan = τ^w_p,tan), and (d) extreme slip case (Δp^w_f,tan > τ^w_p,tan).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.068,
+        "x1": 0.922,
+        "y1": 0.328
+      },
+      "what": "Predictions of the baseline and SlipSense for 100 stances, and their signals over four stances.",
+      "howToRead": "In (a) and (b) each marker is a stance: circles are real slips, triangles are non-slips, green is correct and red is wrong. In (c) and (d) the black line is each detector's signal and the dotted line its threshold.",
+      "finding": "==result:SlipSense shows far fewer red markers than the baseline, above all on the non-slippery floor==.",
+      "originalCaption": "Fig. 8. Experimental results comparison between baseline and the proposed multimodal SlipSense slip detection models. Shown are 100 stances and the corresponding correct/incorrect predictions for (a) baseline model and (b) SlipSense. The time series plot over four stances are shown and the corresponding thresholds plotted for the (c) baseline and (d) SlipSense models.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.509,
+        "y0": 0.404,
+        "x1": 0.922,
+        "y1": 0.596
+      },
+      "what": "Displacement of the 30 smallest slips each model classified correctly.",
+      "howToRead": "The vertical axis is foot displacement in millimetres; lower means finer detection. Each dot is one stance.",
+      "finding": "==result:SlipSense averages 24.1 mm with little spread, against 80.8 mm for the baseline==.",
+      "originalCaption": "Fig. 9. Box plot showing the smallest 30 slip stances accurately classified for the baseline and SlipSense models.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do current detectors notice slip too late?",
+      "kind": "intro",
+      "lead": "Methods based on foot velocity must wait until a slip is large enough to stand out from normal gait noise. The authors argue for measuring force and motion directly at the foot instead.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Ground reaction forces tell a controller how the foot interacts with the ground. They are usually estimated from joint signals, which depends on accurate leg models and suffers from joint friction and unmodeled inertia. Slip detectors built on such estimates use a high threshold to avoid false alarms, so early slips go unnoticed.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Vision can map terrain ahead of the robot, but it fails when the view is blocked or poor. Sensors in the foot avoid both problems, yet durability, bulk and fast motion have limited their use.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors state that, to their knowledge, this is ==new:the first deployed slip detector using multimodal force sensing under a dynamic quadruped gait==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Sensitive but fragile, or robust but insensitive",
+      "kind": "related",
+      "lead": "Force-based detectors sense slip early but have been too fragile or heavy for dynamic walking. Kinematic detectors are easy to add but depend on drifting estimates and miss small slips.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The paper sorts earlier slip detectors into two groups:\n\n- **Force-based:** a MEMS slip sensor limited to 20 N of vertical force, a foot that releases spines under excessive tangential force, and a piezoresistive sensor tested on a detached Mini Cheetah leg in quasi-static conditions.\n- **Kinematic:** thresholds on foot velocity in the body or world frame, fusion of foot displacement and velocity, a foot-mounted IMU with a probabilistic contact estimate, and a learned detector tested in simulation.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The gap is ==new:a light, multi-axis foot sensor with a high force range that supports slip detection on a moving quadruped==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            },
+            {
+              "section": "II",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Integrated Force Inference and Slip Detection Framework",
+      "heading": "From foot sensor to slip flag in three modules",
+      "kind": "method",
+      "lead": "The sensor supplies pressure and inertial data, one network turns pressure into forces, and a second network scores how unusual the contact is. The output is a binary slip flag.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the flow:\n\n1. **Input:** eight piezoresistive pressures plus acceleration and angular velocity from the foot.\n2. **Force inference:** an LSTM reconstructs the three force components from recent pressures.\n3. **Slip detection:** ==new:a one-class model combines force and inertial features== and separates stable contact from slip.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Sensorized Foot and Force Inference Model",
+      "heading": "How does a rubber foot measure 3D force while trotting?",
+      "kind": "method",
+      "lead": "Eight pressure sensors and an IMU are cast into a 65 g foot, and an LSTM maps 50 ms of pressure history to three forces. The match with a force plate looks good in a plot, but no error value is given.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Sensor"
+        },
+        {
+          "type": "text",
+          "md": "The design in Fig. 3 builds on earlier stress field sensors, with pressure cells embedded in a rubber dome. There are two changes:\n\n- ==new:An IMU sits at the center of the board==, surrounded by eight pressure sensors in two concentric diamonds.\n- The sensor caps are milled off with a 5-axis CNC machine to expose the diaphragm and raise sensitivity. The cavities are filled with Shore 40A silicone, then covered with softer Shore 30A elastomer for protection.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The foot is 45 mm in diameter and weighs 65 g. The original Go1 foot weighs 51 g.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Force inference"
+        },
+        {
+          "type": "text",
+          "md": "Rubber shows hysteresis and stress relaxation, so the current pressure alone does not fix the force. The model therefore reads the last 50 samples at 1000 Hz, which is 50 ms of contact history.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "[\\mathbf{x}^{(t-S+1)},\\dots,\\mathbf{x}^{(t)}]\\xrightarrow{F}\\hat{\\mathbf{y}}^{(t)}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{x}^{(i)}",
+              "meaning": "readings of the eight pressure sensors at time step i"
+            },
+            {
+              "symbol": "S",
+              "meaning": "input length, 50 samples"
+            },
+            {
+              "symbol": "F",
+              "meaning": "the LSTM mapping from sequence to vector"
+            },
+            {
+              "symbol": "\\hat{\\mathbf{y}}^{(t)}",
+              "meaning": "predicted forces Fx, Fy, Fz at time t"
+            }
+          ],
+          "purpose": "Turns a short pressure history into the current 3D ground reaction force."
+        },
+        {
+          "type": "text",
+          "md": "Training data come from a CNC machine that pressed, sheared and rolled the foot against a commercial 6-axis force torque sensor. This gave 2.3 × 10⁶ data points. Layer sizes and training settings are not reported.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On the robot, one inference takes 0.24 ms and the module runs at 500 Hz. Fig. 4 compares the prediction with a Kistler force plate during trotting. The authors judge the agreement sufficient for slip detection. ==caveat:No numerical force error is reported==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Anomaly Detection for Online Slip Detection",
+      "heading": "Learn the stable step, then flag what does not fit",
+      "kind": "method",
+      "lead": "An LSTM autoencoder learns to rebuild 50 ms windows of stable contact. A window that it rebuilds badly is labeled as slip.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Why these signals"
+        },
+        {
+          "type": "text",
+          "md": "Under Coulomb friction the foot holds while the tangential force stays below the friction coefficient times the normal force. When grip is lost, the shear force changes abruptly and its time derivative spikes. The foot also accelerates along the ground, although a stable foot should stay nearly still. ==new:The method looks for a combined anomaly in both signals==.",
+          "sources": [
+            {
+              "section": "V",
+              "equation": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Input: features and windows"
+        },
+        {
+          "type": "text",
+          "md": "Only stance data are used, selected by a normal force above 5 N. IMU data are rotated to the world frame with a Madgwick filter. Each time step gives eight features:",
+          "sources": [
+            {
+              "section": "V",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "x_t=\\left[a_x,a_y,a_z,g_x,g_y,g_z,\\frac{dF_x}{dt},\\frac{dF_y}{dt}\\right]\\in\\mathbb{R}^{d}",
+          "symbols": [
+            {
+              "symbol": "a_x,a_y,a_z",
+              "meaning": "acceleration of the foot"
+            },
+            {
+              "symbol": "g_x,g_y,g_z",
+              "meaning": "angular velocity of the foot"
+            },
+            {
+              "symbol": "dF_x/dt,\\,dF_y/dt",
+              "meaning": "time derivatives of the inferred shear forces"
+            },
+            {
+              "symbol": "d",
+              "meaning": "number of features, 8"
+            }
+          ],
+          "purpose": "Defines the fused motion and force features given to the detector. The paper does not number this equation."
+        },
+        {
+          "type": "text",
+          "md": "The features are cut into moving windows of 25 samples at 500 Hz, which is 50 ms.",
+          "sources": [
+            {
+              "section": "V",
+              "equation": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Processing: training on stable steps only"
+        },
+        {
+          "type": "text",
+          "md": "Labeled slips are dangerous to collect and inconsistent. ==new:The model therefore trains only on steps over high-traction ground==, with several speeds, direction changes and turns in place. The encoder's final hidden state is the compressed code, and the decoder rebuilds the window from it. Fig. 5 shows both stages. The size of the code and of the dataset are not reported.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}_{rec}=\\frac{1}{T}\\sum_{t=1}^{T}\\lVert x_t-\\hat{x}_t\\rVert_1",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}_{rec}",
+              "meaning": "reconstruction loss"
+            },
+            {
+              "symbol": "T",
+              "meaning": "window length, 25 samples"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "measured feature vector at step t"
+            },
+            {
+              "symbol": "\\hat{x}_t",
+              "meaning": "feature vector rebuilt by the decoder"
+            }
+          ],
+          "purpose": "Training loss. The same quantity over the latest window is the online slip score (Eq. 7)."
+        },
+        {
+          "type": "subheading",
+          "text": "Output: a binary slip flag"
+        },
+        {
+          "type": "equation",
+          "tex": "s_{AE}=\\begin{cases}1, & \\varepsilon_r(t)>\\tau_{slip}\\\\ 0, & \\text{otherwise}\\end{cases}",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "s_{AE}",
+              "meaning": "slip flag, 1 means slip"
+            },
+            {
+              "symbol": "\\varepsilon_r(t)",
+              "meaning": "reconstruction error of the window ending at time t"
+            },
+            {
+              "symbol": "\\tau_{slip}",
+              "meaning": "99.5th percentile of the reconstruction error on a validation set of stable contacts"
+            }
+          ],
+          "purpose": "Decides online whether the current contact is a slip."
+        },
+        {
+          "type": "text",
+          "md": "The threshold is 0.2442 in Fig. 5. It is set without any slip data.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Experimental Validation of SlipSense on a Quadruped Robot",
+      "heading": "Does sensing at the foot catch smaller slips?",
+      "kind": "experiment",
+      "lead": "SlipSense classifies more stances correctly than the velocity baseline and finds smaller slips more consistently. Most of the accuracy gain comes from the foot IMU, while force alone gives the finest average resolution.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "SlipSense (Multimodal)",
+              "definition": "The autoencoder with all eight features: foot acceleration, angular velocity and shear force derivatives."
+            },
+            {
+              "name": "SlipSense (Force-only), (IMU-only)",
+              "definition": "Ablations of the same autoencoder trained on one group of features."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Flags slip when the world-frame tangential foot velocity from state estimation exceeds a threshold. The threshold is the 99.5th percentile on the same stable contact dataset; Fig. 8 shows 0.38 m/s."
+            },
+            {
+              "name": "Scenario",
+              "definition": "A Unitree Go1 trots at up to 0.3 m/s from a laboratory floor (friction about 0.8) to a vinyl sheet with WD40 (about 0.1). Only the front-left foot is evaluated."
+            },
+            {
+              "name": "Reference sensors",
+              "definition": "Qualisys motion capture with 15 cameras at 200 Hz, and two Kistler 9260AA6 force plates at 2 kHz."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "A stance is a slip when the foot moves more than 15.0 mm horizontally from its touchdown point."
+            },
+            {
+              "name": "Accuracy",
+              "definition": "Share of stances classified correctly, over more than 200 stances."
+            },
+            {
+              "name": "Smallest slips",
+              "definition": "Mean ± standard deviation of the displacement over the 30 smallest correctly classified slips."
+            },
+            {
+              "name": "Min. detected slip",
+              "definition": "The single smallest slip that was classified correctly."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The setup is shown in Fig. 6. All four feet carry the sensor, but ==caveat:only the front-left foot is used for force inference and slip detection==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Ground truth from foot displacement"
+        },
+        {
+          "type": "text",
+          "md": "Labeling by surface is unreliable, because feet slip on lubricant residue and sometimes hold on the slippery patch. The authors measured displacement in 211 stances and fitted a Gaussian to each surface. The curves cross at 15.0 mm, which becomes the slip threshold (Fig. 7).",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-D",
+          "text": "Results"
+        },
+        {
+          "type": "results",
+          "title": "Accuracy and detection resolution",
+          "columns": [
+            "Model",
+            "Accuracy (%)",
+            "Smallest slips (mm)",
+            "Min. detected slip (mm)"
+          ],
+          "rows": [
+            [
+              "Baseline",
+              "69.3",
+              "80.8 ± 35.6",
+              "16.5"
+            ],
+            [
+              "SlipSense (Force-only)",
+              "73.7",
+              "20.7 ± 4.2",
+              "15.4"
+            ],
+            [
+              "SlipSense (IMU-only)",
+              "83.9",
+              "37.3 ± 15.5",
+              "15.6"
+            ],
+            [
+              "SlipSense (Multimodal)",
+              "85.9",
+              "24.1 ± 6.4",
+              "15.4"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The multimodal model reaches 85.9% accuracy, against 69.3% for the baseline==. The ablation shows what each signal adds. Force alone confuses slip with the normal touchdown impact and stays at 73.7%. The IMU alone reaches 83.9%, but its smallest slips are larger. ==caveat:Fusion adds only 2.0 points of accuracy over the IMU alone==.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows 100 stances. The baseline raises many false alarms on the non-slippery floor, which the authors trace to noisy velocity estimates and touchdown impacts. It also misses slips close to the 15 mm limit. In the four-stance example SlipSense gets every stance right, while the baseline makes one false alarm and misses one slip. ==caveat:Precision, recall and error counts are not reported==.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "==result:The 30 smallest detected slips average 24.1 ± 6.4 mm, against 80.8 ± 35.6 mm for the baseline==, a 3.3-fold improvement (Fig. 9). ==caveat:The single smallest detected slip differs little: 15.4 mm against 16.5 mm==. The gain is therefore in how consistently small slips are found.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "figure": "9",
+              "table": "I",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "The authors say that detection at this displacement leaves ample time for recovery. The time from slip onset to flag is not reported.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "A working detector, with control still to come",
+      "kind": "conclusion",
+      "lead": "The authors conclude that fusing force and motion at the foot improves both resolution and accuracy over a velocity check. Validation covers one gait on flat, rigid ground, and closed-loop use is future work.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors name two limits. The test used rigid, uniform surfaces and one trotting gait. In addition, ==caveat:errors of the autoencoder cluster near the labeling threshold==, where a binary label is ambiguous. They plan a third class for incipient slip.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 7
+            },
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Further plans are better tangential force estimates, online friction estimation, slip recovery and gait adaptation in a controller, and use of all four sensorized feet.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Training only on stable steps gives a usable slip detector without any labeled slips.",
+    "An IMU in the foot brings most of the accuracy; shear force derivatives mainly help with small slips.",
+    "Label slip by measured foot displacement, not by surface: many stances on the slippery patch did not slip.",
+    "Detection resolution here is an average over the 30 smallest detected slips. Read it together with accuracy, because force-only scores best on it with many wrong labels.",
+    "Rubber-based force sensors need a time history; 50 ms was used here to handle viscoelastic effects."
+  ],
+  "limitations": [
+    {
+      "text": "Tests cover only rigid, homogeneous surfaces and one trotting gait. Slopes and unstructured ground would need better generalization of the one-class model.",
+      "by": "author"
+    },
+    {
+      "text": "The binary, data-driven label is ambiguous near its threshold, and the model makes significantly more errors there.",
+      "by": "author"
+    },
+    {
+      "text": "Only the front-left foot is evaluated, and integration with the robot's controller is left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "Only accuracy is reported. Without precision, recall or class balance, the rates of false alarms and missed slips cannot be judged.",
+      "by": "reading"
+    },
+    {
+      "text": "The only external baseline is a simple velocity threshold. Fused kinematic detectors and other foot-IMU methods cited in the paper are not compared.",
+      "by": "reading"
+    },
+    {
+      "text": "Detection delay, force error and sensor durability are not quantified, although early warning, accurate force and robustness are central claims.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 5 lists the forces [FX, FY, FZ] in the windowed feature set, while Section V defines eight features that contain only the shear force derivatives.",
+    "The text and the caption of Fig. 5 take the threshold from a validation set, but the histogram inside the figure is titled as the error distribution on training data.",
+    "The introduction says that conventional kinematic methods cannot detect the early slips found here, yet Table I lists a smallest detected slip of 16.5 mm for the baseline, close to the 15.4 mm of SlipSense.",
+    "The multimodal model is presented as the finest detector, but the force-only variant has a lower smallest-slip average in Table I (20.7 mm against 24.1 mm), which the text does not discuss.",
+    "Section IV-A calls the weight increase insignificant, although 65 g against 51 g is about 27% more."
+  ]
+}

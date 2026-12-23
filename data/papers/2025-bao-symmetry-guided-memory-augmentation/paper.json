@@ -15,7 +15,9 @@
     "arxiv": "2502.01521",
     "project": "https://sites.google.com/view/eth-sgma"
   },
-  "projects": [],
+  "projects": [
+    "rsl"
+  ],
   "tags": [
     "fault-tolerance",
     "robust-locomotion",
@@ -27,7 +29,7 @@
   },
   "koSource": "6c199be6e6cd61f48ac8af6f17ef7537d0f6fd436140641ae2c4847aa197bd7a",
   "hero": "F3.webp",
-  "starred": false,
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-23T01:44:51.901Z",

@@ -1,0 +1,965 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "SpaceHopper is a 5.2 kg robot for asteroids and moons that ==new:jumps on three legs and uses only those legs to turn its body in flight==, controlled by reinforcement learning. In simulated Ceres gravity ==result:it lands on average 0.316 m from targets 6 m away==; on hardware, only reorientation in a gimbal and vertical jumps on a counterweight were tested.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Wheels lose traction in low gravity, and hoppers without articulated legs bounce unpredictably. Jumping on legs is efficient there, but small torques at jump-off grow into large rotations during the long flight, so the robot must correct its attitude before it lands.",
+    "proposal": "The authors build a robot that fits a 27U CubeSat, with ==new:three legs of three active joints each and no reaction wheels==. A differential drive lets both hip motors of a leg add up for jumping. Neural network policies trained with PPO output the joint positions.",
+    "validation": "In simulation, one policy reorients the robot in zero gravity and another jumps, reorients and lands in Ceres gravity. ==result:The real robot turns upright from all twenty random starts in a gimbal, with a mean error of 9.7 deg==. ==caveat:The learned jumping policy was never run on hardware==."
+  },
+  "contributions": [
+    "A ==new:three-legged, CubeSat-sized robot of 5.2 kg designed for controlled locomotion in low gravity==.",
+    "Simulation results for attitude control in zero gravity and for jumping to commanded positions in Ceres gravity, with ==new:one policy covering jump, flight and landing==.",
+    "Hardware tests of 2D attitude control in a gimbal and of vertical jumping with a counterweight."
+  ],
+  "terms": [
+    {
+      "term": "HFE, HAA, KFE",
+      "definition": "The three active joints of each leg: hip flexion/extension (pitch), hip abduction/adduction (yaw) and knee flexion/extension."
+    },
+    {
+      "term": "Differential drive",
+      "definition": "A hip transmission in which two motors act on two axes together. Both motors contribute to pitch torque, and both can stay fixed inside the body."
+    },
+    {
+      "term": "27U CubeSat",
+      "definition": "A standard small satellite format. SpaceHopper fits inside with its legs tucked in; the mass limit is 54 kg."
+    },
+    {
+      "term": "Ceres gravity",
+      "definition": "0.029 g, used for the jumping simulation."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal policy optimization, the reinforcement learning algorithm used here in a modified version."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "Varying simulation parameters during training so that the policy tolerates a mismatch with the real robot."
+    },
+    {
+      "term": "Gimbal test stand",
+      "definition": "Two nested rings that carry the robot body and let it rotate freely about two axes, inner angle φ and outer angle θ."
+    },
+    {
+      "term": "Counterweight setup",
+      "definition": "A 3.9 kg mass on a pulley attached to the top of the body, meant to simulate a gravity of 2.5 m/s² on the vertical axis."
+    },
+    {
+      "term": "LRF",
+      "definition": "Laser range finder. Three time-of-flight sensors with a range of 4 m measure height."
+    },
+    {
+      "term": "TRL",
+      "definition": "Technology readiness level. The authors estimate level four, based on lab tests."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.248,
+        "x1": 0.9,
+        "y1": 0.463
+      },
+      "what": "The assembled robot with labeled parts and dimensions.",
+      "howToRead": "Follow the right leg from hip to thigh, knee, shin and foot. Arrows give the lengths of the body and the leg segments.",
+      "finding": "A compact body, 245 mm wide and 185 mm high, carries one long leg at each of its three corners.",
+      "originalCaption": "Fig. 1: The small-scale low-gravity robot SpaceHopper fully assembled with labeled parts and dimensions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.523,
+        "x1": 0.475,
+        "y1": 0.674
+      },
+      "what": "Cut section of the hip drive (left) and the knee drive (right).",
+      "howToRead": "On the left, the two hip motors sit at the top and bottom and meet at the differential in the middle. Blue arrows mark pitch, orange arrows mark yaw. The right image shows the knee motor lying in the thigh.",
+      "finding": "Both hip motors act on the same output, so ==new:they add up for the pitch motion that powers a jump==.",
+      "originalCaption": "Fig. 2: Cut section of the hip and knee with annotated transmissions, movements, and components.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.53,
+        "y0": 0.235,
+        "x1": 0.895,
+        "y1": 0.398
+      },
+      "what": "Data flow between software modules during the reorientation test.",
+      "howToRead": "Green boxes run on the onboard computer, yellow boxes are peripherals. Numbers on the arrows are update rates.",
+      "finding": "The policy sends joint commands at 50 Hz, while the state runs at 400 Hz and the motor loop at 800 Hz. ==caveat:Body orientation comes from external motion capture at 100 Hz==.",
+      "originalCaption": "Fig. 3: Dataflow visualization inside SpaceHopper during reorientation test. Green boxes show software modules running on the onboard computer, and yellow boxes show peripheral modules.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.283,
+        "x1": 0.402,
+        "y1": 0.391
+      },
+      "what": "The robot mounted in the gimbal test stand.",
+      "howToRead": "The robot is in the center. Orange marks the inner ring angle φ and blue marks the outer ring angle θ.",
+      "finding": "The rings carry the body and leave two rotations free. The legs still feel Earth's gravity.",
+      "originalCaption": "Fig. 6: SpaceHopper mounted in the gimbal test stand. The inner ring angle is φ in orange, and the outer ring angle θ in blue.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.083,
+        "y0": 0.446,
+        "x1": 0.492,
+        "y1": 0.573
+      },
+      "what": "Reorientation of the real robot in the gimbal.",
+      "howToRead": "Left: body Euler angles over time for one run; the dashed line at zero is upright. Right: box plot of the final error over twenty random starts.",
+      "finding": "The angles come close to zero after about 5 s. ==caveat:No run ends near zero: the final errors span ~8.5 to ~11.5 deg (Fig. 7)==.",
+      "originalCaption": "Fig. 7: SpaceHopper's body orientation (Euler angles x, y, z) in the gimbal during reorientation from random initial attitude to upright (left panel), and a box plot of final orientation errors for twenty random initial orientations (right panel).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.523,
+        "y0": 0.667,
+        "x1": 0.9,
+        "y1": 0.807
+      },
+      "what": "One simulated jump in Ceres gravity, shown as a sequence of poses.",
+      "howToRead": "Read left to right. The bar at the top separates jump-off, flight with reorientation, and landing. The white line marks the commanded position.",
+      "finding": "A single policy takes the robot from the ground to an upright landing near a target 6 m away.",
+      "originalCaption": "Fig. 9: SpaceHopper in Ceres gravity, jumping to a 6 m far commanded position (white line).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.429,
+        "x1": 0.472,
+        "y1": 0.58
+      },
+      "what": "Snapshots of the real robot jumping with the counterweight.",
+      "howToRead": "Read left to right, top row first. The time is printed on each frame.",
+      "finding": "The robot rises, comes back down and pushes off again within 3.73 s of footage. The motion is vertical only.",
+      "originalCaption": "Fig. 10: SpaceHopper jumping continuously with a counterweight of 3.9 kg being attached to the top of the body over a pulley system.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why explore asteroids with a jumping legged robot?",
+      "kind": "intro",
+      "lead": "Low gravity defeats wheels and makes gaits with long flight phases efficient. The open problem is keeping the body upright during flight, which this paper solves with the legs instead of reaction wheels.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Asteroids and moons are attractive for science and for resources, and small CubeSat launches have become affordable. The authors want a robot small enough to use that route.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing options each have a gap:\n\n- Wheeled rovers lose traction in low gravity and struggle on rough ground.\n- Hoppers such as MASCOT and Minerva have no articulated legs.\n- Climbing robots such as LEMUR and ReachBot depend on special grippers or docking adapters.\n- Walking robots such as ANYmal, Spot and SpaceBok handle rough terrain but are not yet engineered for space.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Jumping clears obstacles quickly, but the attitude has to be stabilized in flight. Reaction wheels add weight and complexity. SpaceBok already used its legs for this, with two joints per leg and in a planar setting. ==new:SpaceHopper extends the idea to a robot with three joints per leg that reorients in 3D==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "System Design",
+      "heading": "A small body, three legs and a hip built for jumping",
+      "kind": "method",
+      "lead": "Every main design choice trades general walking ability for low weight and strong pitch torque at the hip. Materials and motors were chosen so that space-grade versions are possible, but the present robot is a lab prototype.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "System overview"
+        },
+        {
+          "type": "text",
+          "md": "The robot in Fig. 1 has a triangular, symmetric body with a leg at each corner. It weighs 5.2 kg, against a limit of 54 kg for the 27U CubeSat it fits into with its legs tucked in. The authors estimate its technology readiness level at four.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Leg design"
+        },
+        {
+          "type": "text",
+          "md": "==new:Three legs are the compromise between weight and stability==. Each leg weighs 1.17 kg with motors, so a fourth would be costly. Three legs still allow static standing, which two would not. Static walking needs four legs, but it is less efficient in low gravity.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Each leg has three active joints, because earlier work found this far better for attitude control than two. Two are in the hip (HFE and HAA) and one is in the knee (KFE). The hip uses Maxon EC 45 flat motors and the knee an ECX Torque 22 M, both available in space-graded versions. All right-angled stages use pinion-crown gears, which tolerate axial misplacement under large temperature changes better than bevel gears.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Maximum achievable torque in N m",
+          "columns": [
+            "Location",
+            "Motor",
+            "Joint"
+          ],
+          "rows": [
+            [
+              "Knee",
+              "0.078",
+              "0.740"
+            ],
+            [
+              "Hip, pitch and yaw",
+              "0.152",
+              "1"
+            ],
+            [
+              "Hip, pitch",
+              "0.152",
+              "2.8"
+            ],
+            [
+              "Hip, yaw",
+              "0.152",
+              "1.5"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Hip design"
+        },
+        {
+          "type": "text",
+          "md": "Most quadrupeds place the hip motors in series. SpaceHopper uses a differential drive instead, shown in Fig. 2. ==new:Both hip motors work together on pitch, which gives twice the torque of a single motor for jumping==. When pitch and yaw are combined, the torque is shared, but that happens only during reorientation, when loads are small.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{pmatrix}\\gamma_{h1}\\\\ \\gamma_{h2}\\end{pmatrix}=\\begin{pmatrix}1/(2i_{hd}i_{hr}i_{hd}) & 1/(2i_{hp})\\\\ -1/(2i_{hd}i_{hr}i_{hp}) & 1/(2i_{hp})\\end{pmatrix}\\cdot\\begin{pmatrix}\\tau_p\\\\ \\tau_y\\end{pmatrix}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\gamma_{h1},\\gamma_{h2}",
+              "meaning": "torques of the two hip motors"
+            },
+            {
+              "symbol": "\\tau_p,\\tau_y",
+              "meaning": "pitch and yaw joint torques at the hip"
+            },
+            {
+              "symbol": "i_{hd}",
+              "meaning": "gear ratio of the differential"
+            },
+            {
+              "symbol": "i_{hr}",
+              "meaning": "gear ratio of the right-angled transmission, equal to 2"
+            },
+            {
+              "symbol": "i_{hp}",
+              "meaning": "gear ratio of the planetary gearbox"
+            }
+          ],
+          "purpose": "Shows how a desired pitch and yaw torque is split between the two hip motors. It is printed here as in the paper; the last factor in the top left entry is probably a typo for the planetary ratio."
+        },
+        {
+          "type": "text",
+          "md": "The differential also lets both motors stay fixed inside the body, which helps with heat, dust and cables. A right-angled second stage recovers the range of motion and sets the pitch torque to twice the yaw torque. The ranges are ±85° for hip pitch, ±70° for hip yaw and ±170° for the knee.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            },
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D to II-F",
+          "text": "Body, materials and electronics"
+        },
+        {
+          "type": "text",
+          "md": "- **Structure:** aluminum 7075 for most leg parts and the body triangles, 3D printed carbon-reinforced composite for the shins and inner body, 2 mm carbon fiber for the sides, hardened steel for gears and shafts.\n- **Computing:** an Nvidia Jetson Nano runs the policy on its GPU. An STM32 microcontroller shuts the system down on overheating or other failures.\n- **Power and motors:** a 7S1P lithium-ion pack and three Maxon EPOS4 three-axis EtherCAT controllers with regenerative braking.\n- **Sensing:** three laser range sensors with 4 m range give height.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 3
+            },
+            {
+              "section": "II-E",
+              "page": 3
+            },
+            {
+              "section": "II-F",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Control System Overview",
+      "heading": "From body state to joint positions through a learned policy",
+      "kind": "method",
+      "lead": "A state estimator feeds a neural network policy, whose joint position targets are tracked by a low-level controller. The policies are trained in simulation with PPO because model-based planning is slow and scales poorly to several legs.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Control architecture"
+        },
+        {
+          "type": "text",
+          "md": "**Input.** The state estimator combines joint states, motion capture and laser ranging into the height and attitude of the body. **Processing.** The high-level controller turns this into desired joint positions. **Output.** The low-level controller maps them to motor positions and sends them over EtherCAT. Fig. 3 gives the rates during the reorientation test: 50 Hz for joint commands and 400 Hz for the state. ==caveat:Orientation and angular velocity come from motion capture, not from onboard sensors==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Locomotion controller"
+        },
+        {
+          "type": "text",
+          "md": "Turning a floating body with its limbs is a nonholonomic problem, and dynamic singularities limit what can be reached. Trajectory optimization is slow and does not scale well to many legs. Small circular leg motions avoid the singularities but take a long time. Reinforcement learning had already worked on SpaceBok, so the authors build on it.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The policy is a multi-layer perceptron with hidden layers of 512, 256 and 128 units. It is trained in IsaacGym with a modified PPO. Link masses, center of mass, joint friction and P and D gains are randomized to help the transfer to hardware. The randomization ranges and training time are not reported.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "What each policy observes",
+          "columns": [
+            "Policy",
+            "Joint state",
+            "Body state",
+            "Other"
+          ],
+          "rows": [
+            [
+              "Attitude, simulation",
+              "positions, velocities",
+              "orientation, angular velocity",
+              "previous action"
+            ],
+            [
+              "Attitude, gimbal",
+              "positions",
+              "orientation, angular velocity",
+              "previous action"
+            ],
+            [
+              "Jumping, simulation",
+              "positions, velocities",
+              "position, velocity, orientation, angular velocity",
+              "commanded position, previous action"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Attitude Control",
+      "heading": "Can the legs alone turn the robot upright?",
+      "kind": "experiment",
+      "lead": "Yes in zero-gravity simulation, where the robot is upright within 1 s with sub-degree mean error. In the gimbal it also succeeds from every start, but it needs 5 s and stays 9.7 deg off on average.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Simulation",
+              "definition": "The robot floats in zero gravity and starts at a random 3D orientation. Twenty random starts."
+            },
+            {
+              "name": "Gimbal",
+              "definition": "The real robot in a two-axis gimbal under Earth's gravity, released at random φ and θ. Twenty random starts."
+            },
+            {
+              "name": "Controllers",
+              "definition": "Two separate policies, one trained for zero gravity and one for the gimbal. No other controller is compared."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Time to reach upright and final orientation error, given in simulation as the smallest angle to upright."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The simulator state, or Vicon motion capture on hardware. The same Vicon data also feed the policy."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Simulation study"
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_1 r_{\\text{orientation\\_3d}}+c_2 r_{\\text{action\\_rate}}+c_3 r_{\\text{torques}}+c_4 r_{\\text{dof\\_limits}}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "total reward"
+            },
+            {
+              "symbol": "c_1,\\dots,c_4",
+              "meaning": "weights: −1, −0.04, −0.15, −3"
+            },
+            {
+              "symbol": "r_{\\text{orientation\\_3d}}",
+              "meaning": "norm of the rotation vector of the body orientation, zero when upright"
+            },
+            {
+              "symbol": "r_{\\text{action\\_rate}}",
+              "meaning": "norm of the change between consecutive actions"
+            },
+            {
+              "symbol": "r_{\\text{torques}}",
+              "meaning": "squared norm of the joint torques"
+            },
+            {
+              "symbol": "r_{\\text{dof\\_limits}}",
+              "meaning": "amount by which joint positions exceed their limits"
+            }
+          ],
+          "purpose": "Trains the zero-gravity policy to become upright with smooth, low-torque motion inside the joint limits."
+        },
+        {
+          "type": "text",
+          "md": "The robot is upright within 1 s. ==result:The mean error over twenty random starts is 0.501 deg==. A 6 m jump in Ceres gravity takes about 8 s, so there is ample time to turn before landing.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Testing on hardware"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows the test stand. The gimbal policy rewards uprightness in two axes, computed as 7 − (|θ| + |φ|), and adds penalties on joint velocity and acceleration to ease transfer. The weights are 0.15 for orientation, −0.06 for action rate, −0.01 for torque, −1 for joint limits, −4·10⁻⁶ for acceleration and −0.01 for velocity. Training episodes end when the robot hits itself or the gimbal. ==caveat:This is a different policy from the zero-gravity one, trained for the gimbal's dynamics==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "equation": "3",
+              "page": 4
+            },
+            {
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==result:The real robot becomes upright from all twenty starts, with a mean final error of 9.7 deg==. The run in Fig. 7 takes 5 s. The authors attribute the larger error and longer time partly to an imperfectly balanced gimbal, which applies constant torques, and to the inertia the gimbal adds.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "section": "VI-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "Attitude control in simulation and on hardware",
+          "columns": [
+            "Setting",
+            "Free rotations",
+            "Time to upright",
+            "Mean final error"
+          ],
+          "rows": [
+            [
+              "Zero-gravity simulation",
+              "3",
+              "1 s",
+              "0.501 deg"
+            ],
+            [
+              "Gimbal, real robot",
+              "2",
+              "5 s",
+              "9.7 deg"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Jumping Locomotion",
+      "heading": "Can it jump to a target and land on its feet?",
+      "kind": "experiment",
+      "lead": "In simulated Ceres gravity a single policy jumps 6 m, turns upright and lands without touching the ground with its body. On hardware, only repeated vertical jumps with a hand-made trajectory were shown.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Simulation",
+              "definition": "Flat ground in Ceres gravity (0.029 g). The robot is commanded to a body position 6 m from its start; 100 random commands."
+            },
+            {
+              "name": "Hardware",
+              "definition": "The real robot hangs from a pulley with a 3.9 kg counterweight, described as a gravity of 2.5 m/s² on the vertical axis. The value keeps jumps below the height of the test stand."
+            },
+            {
+              "name": "Controllers",
+              "definition": "Simulation uses one learned policy for jump, flight and landing. Hardware uses a scripted joint trajectory triggered by height. No baseline is compared."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Position error to the commanded point in simulation; jump height and number of consecutive jumps on hardware."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Simulator state in simulation. How jump height was measured on hardware is not reported."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Simulation study"
+        },
+        {
+          "type": "text",
+          "md": "==new:Jumping, reorientation and landing are trained together==, so no hand-tuned switching between controllers is needed.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_1 r_{\\text{pos\\_cmd}}+c_2 r_{\\text{orientation\\_3d}}+c_3 r_{\\text{action\\_rate}}+c_4 r_{\\text{torques}}+c_5 r_{\\text{collision}}+c_6 r_{\\text{height}}",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "c_1,\\dots,c_6",
+              "meaning": "weights: 1.5, −0.4, −0.05, −0.4, −15, 0.19"
+            },
+            {
+              "symbol": "r_{\\text{pos\\_cmd}}",
+              "meaning": "one minus the distance to the goal, divided by the norm of the commanded position"
+            },
+            {
+              "symbol": "r_{\\text{orientation\\_3d}}",
+              "meaning": "deviation from upright, as in Equation 2"
+            },
+            {
+              "symbol": "r_{\\text{action\\_rate}},r_{\\text{torques}}",
+              "meaning": "penalties on action changes and torque, as in Equation 2"
+            },
+            {
+              "symbol": "r_{\\text{collision}}",
+              "meaning": "number of bodies with a contact force above 0.2"
+            },
+            {
+              "symbol": "r_{\\text{height}}",
+              "meaning": "absolute height of the body, which encourages the policy to explore jumping"
+            }
+          ],
+          "purpose": "Trains one policy to reach the target, stay upright and land without collisions."
+        },
+        {
+          "type": "text",
+          "md": "In the jump of Fig. 9 the robot rises to 2.55 m and lands on its feet within 9 s. ==result:Over 100 commands at 6 m, the average position error is 0.316 m and the worst is 0.843 m==. Body, thighs and shins never touch the ground. Joint torques confirm that jump-off needs much more pitch than yaw, which supports the hip design.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "9",
+              "page": 5
+            },
+            {
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Testing on hardware"
+        },
+        {
+          "type": "text",
+          "md": "The motors are too weak to jump in full Earth gravity, hence the counterweight. ==caveat:The learned policy is replaced by a hand-crafted trajectory==: all legs extend to jump and contract in flight, triggered when the laser sensors report a low height. The test therefore checks the mechanics and electronics, not the controller.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 5
+            },
+            {
+              "section": "V-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 10 shows jumps to 1.2 m with immediate take-off after landing. The robot manages at least four and up to 15 jumps in a row. Then the open-loop controller lets the robot and rope swing, and ==caveat:a person has to steady it before it can go on==. With such help it kept jumping for up to 80 min.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "10",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        },
+        {
+          "type": "results",
+          "title": "Jumping in simulation and on hardware",
+          "columns": [
+            "Quantity",
+            "Ceres simulation",
+            "Counterweight, real robot"
+          ],
+          "rows": [
+            [
+              "Gravity",
+              "0.029 g",
+              "2.5 m/s² on the vertical axis"
+            ],
+            [
+              "Controller",
+              "learned, end to end",
+              "scripted trajectory"
+            ],
+            [
+              "Direction",
+              "6 m to a target",
+              "vertical only"
+            ],
+            [
+              "Height",
+              "2.55 m",
+              "1.2 m"
+            ],
+            [
+              "Average position error",
+              "0.316 m",
+              "not reported"
+            ],
+            [
+              "Worst position error",
+              "0.843 m",
+              "not reported"
+            ],
+            [
+              "Consecutive jumps",
+              "not reported",
+              "4 to 15"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Discussion",
+      "heading": "What separates this prototype from a space mission?",
+      "kind": "conclusion",
+      "lead": "The robot lacks space-grade electronics and its own state estimation, and Earth-based rigs distort its dynamics. The authors see a parabolic flight campaign as the next real test.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "**Space qualification.** Materials, motors and gears suit space, but the electronics have no radiation shielding and the robot still needs thermal insulation. It also depends on external motion capture. Three laser sensors cannot replace that, so the authors suggest fusing an IMU, a camera and a range sensor in range-visual-inertial odometry.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Safety.** Model-free reinforcement learning gives no theoretical guarantees. The authors argue that it is robust in practice and that methods from safe reinforcement learning could be added later.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Test rigs.** ==caveat:Both rigs offload the body only, so gravity still acts on the legs==. The gimbal adds inertia and constant torques. The counterweight rope goes slack in fast jumps, which makes transfer of a learned policy hard.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Terrain.** The authors expect legs to soften landings and reduce bouncing, but call this a hypothesis. Soft and granular ground may need other feet.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "A capable platform, with free flight still to be tested",
+      "kind": "conclusion",
+      "lead": "The design supports leg-only attitude control and accurate jumping in simulation, and the hardware can reorient and jump in simplified rigs. Real low-gravity jumping remains to be shown.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors plan three steps: microgravity tests in a parabolic flight, jumping on granular media, and state estimation that works in the target environment.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 6
+            },
+            {
+              "section": "VII",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "In low gravity the flight phase is long enough to correct attitude with the legs: about 1 s of turning against about 8 s of flight for a 6 m jump in simulation.",
+    "A differential hip suits a jumping robot because both motors add up on pitch and stay fixed in the body.",
+    "One policy for jump, flight and landing avoids hand-tuned transitions.",
+    "Gravity offload rigs change the dynamics so much that a separate policy was trained for the gimbal and the learned controller was dropped for the counterweight.",
+    "Onboard state estimation is an open requirement, since the attitude tests rely on motion capture."
+  ],
+  "limitations": [
+    {
+      "text": "The rigs do not reproduce low-gravity dynamics: gravity acts on the legs, the gimbal adds inertia and torques, and the counterweight rope goes slack.",
+      "by": "author"
+    },
+    {
+      "text": "The robot depends on external motion capture and is not space-graded, with no radiation shielding or adequate thermal insulation.",
+      "by": "author"
+    },
+    {
+      "text": "Irregular, soft and granular ground is untested. The jumping simulation uses a flat plane.",
+      "by": "author"
+    },
+    {
+      "text": "No other controller or leg design is compared, so the benefit of three legs, the differential hip or the end-to-end policy is argued rather than measured.",
+      "by": "reading"
+    },
+    {
+      "text": "Simulation and gimbal results differ in policy, free axes and dynamics, and no simulated gimbal error is given. The sim-to-real gap therefore cannot be read from 0.501 deg against 9.7 deg.",
+      "by": "reading"
+    },
+    {
+      "text": "All jump targets are 6 m away. Shorter jumps, chained jumps and the landing attitude error are not reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "In Equation 1 the top left entry contains the differential ratio twice, while the entry below it uses the planetary ratio. This looks like a typo.",
+    "The abstract says the robot reorients within 9.7 deg, but Section IV-B gives 9.7 deg as the mean. The box plot in Fig. 7 reaches ~11.5 deg (Fig. 7).",
+    "The text gives Ceres gravity as 0.029 g, which is about 0.28 m/s², while Fig. 9 is labeled 0.27 m/s².",
+    "The abstract claims jumps to positions up to 6 m away, but Section V reports only targets at a distance of 6 m.",
+    "Section II-C says hip pitch torque is twice the yaw torque, while Table I lists 2.8 and 1.5 N m, a ratio of about 1.9."
+  ]
+}

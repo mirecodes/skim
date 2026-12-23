@@ -21,13 +21,15 @@
   ],
   "tags": [
     "safety-viability",
-    "biped-humanoid"
+    "biped-humanoid",
+    "failure-detection"
   ],
   "tldr": {
     "en": "==new:Two separate estimators judge whether stopping is safe, and both must agree==. ==result:3.89% false-positive rate and 99.78% precision==. ==caveat:Measured in-distribution only==.",
-    "ko": "멈춰도 안전한지를 ==new:두 추정기로 따로 판단하고 둘 다 통과할 때만 정지==한다. ==result:오탐률 3.89%, 정밀도 99.78%==를 얻었다. ==caveat:학습 분포 안에서 잰 값==이다."
+    "ko": "Safe-Stop은 휴머노이드의 비상 정지 정책 하나를 ==new:그 정지가 아직 성공할 수 있는지 판단하는 두 추정기==와 함께 학습하고 둘 중 하나라도 동의하지 않으면 damping으로 전환한다. 시뮬레이션에서 이 게이트는 ==result:실제 실패의 3.89%만 잘못 승인하며 시간 창이 없는 같은 게이트는 14.30%를 잘못 승인한다==."
   },
-  "hero": "hero.webp",
+  "koSource": "d47fef2903b4393ca84ea50bac696ec95a78fdc2eeacd09722ffffb8aa56688e",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -38,10 +40,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:57:07.348Z",
       "message": null
     }
   }

@@ -9,19 +9,22 @@
   "venue": "arXiv",
   "date": "2025-01",
   "links": {
-    "arxiv": "2501.16590"
+    "arxiv": "2501.16590",
+    "code": "https://github.com/RoLACLab/mpc-and-rl-benchmark"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
-    "robust-locomotion"
+    "robust-locomotion",
+    "fall-recovery"
   ],
   "tldr": {
-    "en": "==new:Compares MPC and RL directly== on a Go1 under the same conditions. ==result:RL settles 0.25 to 0.33 s faster, while MPC recovers better from large disturbances==. ==caveat:MuJoCo, walking straight at 0.5 m/s==.",
-    "ko": "Go1을 같은 조건에서 걷게 하며 ==new:MPC와 RL을 직접 비교==했다. ==result:RL은 안정화가 0.25~0.33초 빠르고 MPC는 큰 외란 뒤의 복구에서 앞선다==. ==caveat:MuJoCo에서 0.5m/s로 직진한 결과==다."
+    "en": "The paper runs ==new:a PPO policy and a sampling-based MPC on the same walking task== with a simulated Unitree Go1 at 0.5 m/s in MuJoCo. ==result:RL has the lower cost of transport, 1.768 against 2.993, and resists larger pushes along x==, while MPC resists larger sideways pushes and can resume walking after a fall.",
+    "ko": "이 논문은 MuJoCo의 시뮬레이션 Unitree Go1이 0.5 m/s로 걷는 동일한 과제에서 ==new:PPO 정책과 샘플링 기반 MPC를 함께 실험한다==. ==result:RL은 cost of transport가 1.768로 MPC의 2.993보다 낮고 x 방향으로 더 큰 외란을 견딘다==. 반면 MPC는 옆 방향의 더 큰 외란을 견디고 넘어진 뒤에도 보행을 재개할 수 있다."
   },
-  "hero": "hero.webp",
+  "koSource": "b620c006d7f7e991890b0fac0b06336e895fe3f31bfd880139acc929777fb51d",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -32,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:20:09.502Z",
       "message": null
     }
   }

@@ -1,0 +1,892 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "학습 중인 사족 로봇이 넘어지기 직전에 이르면 recovery 정책이 제어를 넘겨받고 ==new:모델 rollout이 learner에게 제어를 돌려줄 시점을 정한다==. 저자들은 ==result:시뮬레이션에서 baseline보다 평균 48.6% 적은 넘어짐==을 보고하며 실제 로봇에서 학습하는 동안에는 넘어진 횟수가 5회 미만이었다고 한다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "하드웨어에서 직접 보행을 학습하면 sim-to-real gap을 피할 수 있지만 탐험 과정에서 로봇이 넘어진다. 기존 safe RL은 학습 초기에 제약을 위반하거나 지나치게 보수적이거나 지나치게 관대할 수 있는 학습된 safety critic에 의존한다.",
+    "proposal": "두 정책이 제어를 나눠 맡는다. 하나는 과제 보상을 최대화하는 learner이고 다른 하나는 로봇을 안정화하는 recovery 정책이다. 사람이 설계한 near-unsafe 상태 집합이 recovery를 시작시키며 제어를 돌려주기 전에 ==new:근사 centroidal 모델이 learner가 그 집합 밖에 머무를지를 예측한다==.",
+    "validation": "시뮬레이션된 Laikago에서 네 가지 RL baseline과 비교하고 이어서 실제 Unitree A1에서 학습시킨다. ==result:실제 로봇은 세 과제 중 두 과제를 넘어짐 없이 학습하고 나머지 한 과제는 5회 미만의 넘어짐으로 학습한다==. ==caveat:하드웨어에서는 planning horizon이 0이므로 모델 rollout은 사용되지 않는다==."
+  },
+  "contributions": [
+    "safe RL을 위한 전환 규칙으로 ==new:recovery를 끝낼 시점을 학습된 safety critic이 아니라 동역학 모델이 정한다==.",
+    "선형 동역학에서 과제 성능을 동역학 모델의 오차와 연결하는 regret 유형의 bound.",
+    "시뮬레이션에서 TRPO, TRPO-N, PCPO, Recovery RL과 비교하고 planning horizon과 trigger set에 대한 ablation을 수행했다.",
+    "실제 사족 로봇에서 효율적 보행, 캣워크, 두 다리 균형을 ==result:과제당 넘어짐 0회 또는 5회 미만으로== 학습했다."
+  ],
+  "terms": [
+    {
+      "term": "Learner policy",
+      "definition": "과제를 위해 학습 중인 정책이다. 보행 파라미터를 출력하며 일부 과제에서는 발 디딤 위치도 출력한다."
+    },
+    {
+      "term": "Safe recovery policy",
+      "definition": "로봇을 균형 잡힌 정지 상태로 되돌리는 정책이다. 시뮬레이션에서는 학습된 네트워크이고 실제 로봇에서는 튜닝된 MPC 제어기다. learner가 학습하는 동안 갱신되지 않는다."
+    },
+    {
+      "term": "Safety trigger set",
+      "definition": "제약 위반에 가깝지만 아직 구할 수 있는 상태들이다. 몸체 높이, roll, pitch, 횡방향 속도, roll rate의 범위로 정의한다. 이 집합에 들어가면 recovery가 시작된다."
+    },
+    {
+      "term": "Failure set",
+      "definition": "제약 비용이 양수인 상태들이다. 실험에서는 몸체 높이가 0.1 m 미만인 경우를 뜻한다. trigger set 안쪽에 놓인다."
+    },
+    {
+      "term": "Reachability criteria",
+      "definition": "제어를 돌려줄 조건을 가르는 검사다. 근사 모델로 learner를 w 스텝 동안 시뮬레이션하여 예측된 상태가 하나도 trigger set에 속하지 않는지 확인한다."
+    },
+    {
+      "term": "Planning horizon w",
+      "definition": "reachability 검사에서 예측하는 스텝 수다. 한 스텝은 0.016 s다. w = 0이면 검사가 제거된다."
+    },
+    {
+      "term": "Centroidal dynamics model (CDM)",
+      "definition": "발이 구동하는 로봇 몸체 운동을 단순화한 선형 모델이다. MPC 제어기가 사용하며 reachability 검사에도 쓰인다."
+    },
+    {
+      "term": "Constrained MDP",
+      "definition": "최대화할 보상과 임계값 아래로 유지해야 하는 별도의 비용을 가진 Markov decision process다."
+    },
+    {
+      "term": "Recovery RL",
+      "definition": "가장 가까운 기존 방법이다. 이 방법도 recovery 정책을 두지만 사전 학습된 safety critic이 매 상태에서 어느 정책이 행동할지 정한다."
+    },
+    {
+      "term": "Swing ratio and phase offsets",
+      "definition": "Swing ratio는 한 보행 주기 중 다리가 공중에 있는 비율이다. Phase offset은 나머지 세 다리가 오른쪽 앞다리에 대해 갖는 타이밍을 나타낸다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.18,
+        "x1": 0.907,
+        "y1": 0.377
+      },
+      "what": "실제 로봇이 학습된 두 기술인 캣워크와 두 다리 균형을 수행하는 장면들이다.",
+      "howToRead": "각 행이 하나의 과제이며 네 프레임이 나란히 놓여 있다. 윗줄에서는 왼발과 오른발 사이 거리를 보고 아랫줄에서는 어떤 발이 땅에 닿아 있는지를 본다.",
+      "finding": "캣워크에서는 발이 서로 가깝게 놓이고 두 번째 과제에서는 로봇이 한 쌍의 대각선 다리로 균형을 잡는다.",
+      "originalCaption": "Fig. 1: We evaluate our algorithm in legged locomotion tasks: catwalk and two-leg balance. The narrow feet placement and standing with two legs lead to falling easily during the learning process. Our algorithm overcomes these challenges–outperforming prior methods in terms of safety violations and learning efficiency both in simulation and the real world.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.06,
+        "x1": 0.916,
+        "y1": 0.134
+      },
+      "what": "safe set, trigger set, failure set와 두 가지 전환 규칙에 따른 궤적이다.",
+      "howToRead": "초록색은 safe set이고 주황색 고리는 trigger set이며 빨간색은 failure다. 초록 화살표는 learner 스텝이고 빨간 화살표는 recovery 스텝이다. reachability 검사가 없는 왼쪽 패널과 검사가 있는 오른쪽 패널을 비교한다.",
+      "finding": "검사가 없으면 두 정책이 trigger set 경계에서 번갈아 나타난다. 검사가 있으면 ==new:learner가 그 집합에 다시 들어가지 않고 나아갈 수 있을 때까지 recovery가 계속된다==.",
+      "originalCaption": "Fig. 2: An illustration of safety trigger set Ctri (orange), safe set Csafe (green), and failure set Cfailure (red) with two policies πlearner, and πsafe. On the left, without the reachability criteria, we encounter a frequent switch between the safe recovery policy πsafe and the learner policy πlearner. On the right, by applying the reachability criteria, we push the learning agent away from Ctri, which reduces the risk of violating the safety constraints.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.06,
+        "x1": 0.912,
+        "y1": 0.172
+      },
+      "what": "시뮬레이션된 세 과제에서 다섯 알고리즘의 총 넘어짐 횟수와 최종 보상을 비교한 그림이다.",
+      "howToRead": "각 패널이 하나의 과제다. 가로축은 넘어진 횟수이고 세로축은 최종 보상이므로 왼쪽 위가 가장 좋다. 빨간 별은 제안 방법이고 주황색은 Recovery RL이며 초록색은 PCPO, 파란색은 TRPO-N, 회색은 TRPO다. 막대는 다섯 번 실행의 편차를 나타낸다.",
+      "finding": "==result:제안 방법은 모든 패널에서 가장 왼쪽에 있거나 그와 같은 위치에 있다==. 캣워크에서는 보상이 PCPO, TRPO-N, TRPO보다 약간 낮다.",
+      "originalCaption": "Fig. 3: Simulation Results. We report the total number of falls versus final rewards for the tested algorithms and task pairs over five runs. We observe that the proposed approach achieves the fewest number of falls while having comparable reward performance (i.e., in the top-left corner) (best viewed in color).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.153,
+        "y0": 0.06,
+        "x1": 0.836,
+        "y1": 0.204
+      },
+      "what": "세 과제에 대한 실제 로봇의 학습 곡선이다.",
+      "howToRead": "가로축은 정책 갱신 횟수다. 파란색 곡선과 왼쪽 축은 보상이다. 빨간색 곡선과 오른쪽 축은 recovery 정책이 제어한 스텝의 비율이다. 오른쪽 축의 범위는 패널마다 다르다.",
+      "finding": "==result:세 과제 모두에서 보상은 오르고 recovery 사용은 줄어든다==. 다만 두 다리 균형은 여전히 대부분의 스텝에서 recovery에 의존한다.",
+      "originalCaption": "Fig. 5: Real-world Experiments. We report the real-world experiment results of reward learning curves and the percentage of uses of πsafe on the efficient gait, catwalk, and two-leg balance tasks. We observe that our algorithm is able to improve the reward while avoiding triggering πsafe over the learning process. The learned policies are shown in Fig. 1.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "다리 달린 로봇은 어떻게 넘어지지 않고 탐험할 수 있는가?",
+      "kind": "intro",
+      "lead": "실제 로봇에서 학습하면 sim-to-real gap은 피할 수 있지만 학습이 끝난 뒤뿐 아니라 학습 도중에도 안전이 필요하다. 이 논문은 learner에 recovery 정책을 짝지우고 동역학 모델로 전환 시점을 정한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "RL은 많은 상태와 행동을 방문해야 하며 불안정한 다리 달린 로봇에서는 그중 상당수가 넘어짐으로 이어진다. 시뮬레이션에서 학습하면 위험은 줄지만 sim-to-real gap이 남는다. 이 연구는 대신 하드웨어에서 직접 학습하거나 fine-tuning하며 이때 핵심 어려움은 안전을 유지하는 것이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존의 두 정책 방법은 위반 확률을 예측하는 critic을 학습한다. 이 연구는 대신 설계자의 지식을 사용한다. ==new:사람이 정의한 trigger set이 recovery를 시작시키고 근사 모델의 rollout이 recovery를 끝낸다==. learner는 안전하지 않은 영역 가까이에서도 탐험할 수 있고 recovery는 필요한 최소한으로만 개입한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 네 과제 중 두 과제를 보여 준다. 두 과제 모두 지지 면적을 줄이므로 학습 중 넘어질 가능성이 높다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 safe RL 방법에는 어떤 문제가 남아 있는가?",
+      "kind": "related",
+      "lead": "model-free safe RL은 학습 초기에 여전히 제약을 위반하고 학습된 동역학 모델은 차원이 커질수록 확장성이 떨어진다. 가장 가까운 방법인 Recovery RL은 보호 대상인 learner와 맞지 않을 수 있는 safety critic에 의존한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "기존 연구는 세 부류로 나뉜다.\n\n- **Model-free safe RL**은 정책 갱신 방식을 바꾸거나 비용을 보상에 더하거나 행동을 보정하거나 위험을 예측한다. 사전 지식이 거의 필요 없지만 네트워크가 아직 무작위로 행동하는 동안에는 안전하지 않다.\n- **Model-based safe RL**은 Gaussian process나 네트워크로 동역학을 학습하고 MPC, barrier 함수, Lyapunov 함수를 더한다. 더 일반적이지만 차원의 저주를 겪는다.\n- **다리 달린 로봇을 위한 RL**은 안전 장치 없이 하드웨어에서 학습하는 경우가 많아서 사람이 로봇을 들어 올려야 한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Recovery RL도 recovery 정책으로 전환하지만 전환 기준은 safety critic의 출력이다. 저자들은 두 가지 약점을 지적한다. critic은 위반을 최대화하는 정책으로 사전 학습되므로 실제 learner를 설명하지 못한다. 또한 신경망이므로 보지 못한 상태에서는 어떤 보장도 주지 못한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Background",
+      "heading": "학습 내내 지켜야 하는 비용 한도로서의 안전",
+      "kind": "background",
+      "lead": "과제는 보상과 별도의 실패 비용을 갖는 constrained Markov decision process다. 기존 RL과 달리 제약은 학습 과정 전체에서 지켜져야 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "정책은 할인된 비용이 임계값 아래로 유지되는 조건에서 할인된 보상을 최대화해야 한다. 비용은 넘어짐 같은 실패 상태를 표시한다. 임계값을 넘는 것을 cost violation 또는 실패라고 부른다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\max_{\\pi}\\; J_R(\\pi)=\\mathbb{E}_{\\tau\\sim\\pi}\\Big[\\sum_{t=0}^{\\infty}\\gamma^t R(s_t,a_t)\\Big]\\quad\\text{s.t.}\\quad J_C(\\pi)=\\mathbb{E}_{\\tau\\sim\\pi}\\Big[\\sum_{t=0}^{\\infty}\\gamma^t C(s_t)\\Big]\\le h",
+          "symbols": [
+            {
+              "symbol": "\\pi",
+              "meaning": "정책이며 상태를 행동 확률로 대응시키는 함수"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "정책이 만들어 내는 상태와 행동의 궤적"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "0과 1 사이의 할인율"
+            },
+            {
+              "symbol": "R(s_t,a_t)",
+              "meaning": "시간 t의 상태 s와 행동 a에 대한 과제 보상"
+            },
+            {
+              "symbol": "C(s_t)",
+              "meaning": "상태의 음이 아닌 제약 비용"
+            },
+            {
+              "symbol": "h",
+              "meaning": "허용되는 누적 비용"
+            }
+          ],
+          "purpose": "학습 문제를 정의한다. 실패 횟수에 한도를 두고 과제 보상을 최대화한다."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Algorithm",
+      "heading": "경계에서 회복하고 모델이 안전을 예측할 때만 제어를 돌려준다",
+      "kind": "method",
+      "lead": "상태가 trigger set에 들어가면 recovery가 시작되고 learner의 모델 rollout이 w 스텝 동안 그 집합 밖에 머무르면 끝난다. learner는 자신이 제안한 행동으로 학습하며 recovery가 개입해야 했던 스텝마다 페널티를 받는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "설정: 세 개의 집합과 근사 모델"
+        },
+        {
+          "type": "text",
+          "md": "입력은 현재 상태, learner 정책, recovery 정책, trigger set, 그리고 오차가 유계라고 가정한 근사 동역학 모델이다. 상태는 trigger set, 그 바깥의 safe set, 그리고 trigger set 안쪽에 놓인 failure set으로 나뉜다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "전환 규칙"
+        },
+        {
+          "type": "text",
+          "md": "단순한 규칙은 상태가 trigger set에 있을 때만 recovery를 사용한다(Eq. 1). 이 규칙은 Fig. 2의 왼쪽 패널처럼 경계에서 두 정책이 빠르게 번갈아 나타나게 할 수 있으며 이는 탐험을 늦춘다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "2",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "제안한 규칙은 제어를 돌려주는 조건을 추가한다. ==new:모델이 learner를 w 스텝 동안 시뮬레이션하고 예측된 상태가 하나도 trigger set에 속하지 않을 때만 제어가 돌아간다==. 이 검사는 직전 행동이 recovery 정책에서 나왔을 때만 실행되므로 이미 제어권을 가진 learner는 경계 근처에서 탐험할 수 있다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "a_t=\\begin{cases}\\pi_{safe}(\\cdot|s_t), & (s_t\\in C_{tri})\\;\\lor\\;\\Big(a_{t-1}\\in\\pi_{safe}\\;\\land\\;\\nexists\\{a_\\tau\\}_{\\tau=t}^{w+t-1}\\in\\pi_{learner}\\ \\text{s.t.}\\ \\{s_\\tau\\}_{\\tau=t+1}^{w+t}\\notin C_{tri}\\Big)\\\\ \\pi_{learner}(\\cdot|s_t), & \\text{otherwise}\\end{cases}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "a_t",
+              "meaning": "시간 t에 적용되는 행동"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "시간 t의 로봇 상태이며 미래 상태는 근사 모델에서 나온다"
+            },
+            {
+              "symbol": "\\pi_{safe}",
+              "meaning": "safe recovery 정책"
+            },
+            {
+              "symbol": "\\pi_{learner}",
+              "meaning": "learner 정책"
+            },
+            {
+              "symbol": "C_{tri}",
+              "meaning": "safety trigger set"
+            },
+            {
+              "symbol": "w",
+              "meaning": "스텝 수로 나타낸 planning horizon"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "예측 구간 안의 시간 인덱스"
+            }
+          ],
+          "purpose": "어느 정책이 행동할지 정한다. 첫 번째 항은 recovery를 시작시키고 두 번째 항은 예측된 learner 궤적이 안전해질 때까지 recovery를 유지한다."
+        },
+        {
+          "type": "text",
+          "md": "더 강한 버전은 그 뒤에 learner가 안전하게 머무르게 되는 가장 짧은 recovery 시퀀스를 탐색할 것이다(Definition 2). 저자들은 이 탐색이 non-convex이고 온보드에서 쓰기에는 너무 느려서 채택하지 않는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "learner 학습"
+        },
+        {
+          "type": "text",
+          "md": "Algorithm 1의 매 반복에서 로봇은 Eq. (2)에 따라 W개의 상호작용을 수집한 뒤 learner를 갱신한다. recovery가 행동한 경우에도 버퍼에는 항상 learner가 제안한 행동을 저장하며 recovery 아래의 스텝마다 보상에서 1을 뺀다. 이렇게 recovery를 환경의 일부로 취급하여 learner가 recovery를 덜 필요로 하도록 유도한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Theoretical Analysis for Dynamics Error",
+      "heading": "틀린 모델은 얼마의 비용을 치르게 하는가?",
+      "kind": "method",
+      "lead": "선형 동역학에서 모델 전체를 아는 최적 planner와의 격차는 모델 오차와 horizon으로 유계가 된다. 로봇의 실제 동역학은 비선형이므로 이 bound는 보장이 아니라 직관을 제공한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 분석은 RL 과제를 더 단순한 과제로 바꾼다. 전환 규칙 아래에서 W 스텝 동안 안전한 목표 궤적을 따라가는 것이다. 실제 동역학과 근사 동역학은 모두 선형 시불변이며 행동에 대해 매끄럽고 유계 집합의 행동으로 구동된다고 가정한다.",
+          "sources": [
+            {
+              "section": "V",
+              "equation": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\min_{a_1\\cdots a_W}\\sum_{t=1}^{W}\\big\\|\\hat{T}(x_t,a_t)-y_{t+1}\\big\\|_2\\quad\\text{s.t. the control rule in Eq. (2)}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\hat{T}",
+              "meaning": "근사 동역학 모델"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "스텝 t의 상태"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "스텝 t의 행동"
+            },
+            {
+              "symbol": "y_{t+1}",
+              "meaning": "다음 스텝의 목표 안전 상태"
+            },
+            {
+              "symbol": "W",
+              "meaning": "스텝 수"
+            }
+          ],
+          "purpose": "성능 bound를 유도하는 대상인 추종 비용을 정의한다."
+        },
+        {
+          "type": "text",
+          "md": "Theorem 5.1은 근사 모델을 쓰는 온라인 알고리즘의 기대 비용을 실제 동역학을 아는 오프라인 최적값과 비교한다.\n\n- 모델 오차가 없으면 온라인 비용은 오프라인 비용보다 나쁘지 않다.\n- 격차는 두 시스템 행렬 오차의 가장 큰 특이값에 따라 커진다.\n- 격차는 W와 smoothness 상수 G에 선형으로 커지며 smoothness 지수, 가장 큰 행동, 초기 상태에도 의존한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 짧은 시간 스텝에서는 로봇을 국소적으로 선형으로 볼 수 있다고 주장한다. ==caveat:이 bound는 선형 동역학에만 적용된다==. 비선형 버전은 이후 과제로 남겨 두었고 증명은 프로젝트 웹사이트에 있다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Experiments",
+      "heading": "시뮬레이션에서는 넘어짐이 줄고 실제 로봇에서는 거의 없다",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 제안 방법은 baseline에 가까운 보상을 유지하면서 가장 적게 넘어지며 horizon을 늘리면 보상을 내주고 안전을 얻는다. 실제 A1에서는 세 과제를 5회 미만의 넘어짐으로 학습하지만 전환 규칙을 단순화했고 전체 baseline 실행은 없다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "설정"
+        },
+        {
+          "type": "text",
+          "md": "두 정책 모두 계층적이다. 125 Hz로 동작하는 2층 네트워크가 이전 보행 파라미터, 몸체 높이, 자세, 선속도와 각속도를 읽는다. 출력은 stepping frequency, swing ratio, phase offset이며 캣워크에서는 횡방향 발 위치도 포함한다. 250 Hz의 MPC 제어기가 이를 모터 토크로 바꾼다. MPC의 centroidal 모델은 reachability 검사의 근사 동역학으로도 쓰인다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "제안 방법",
+              "definition": "제안한 전환 규칙이다. 기본 horizon은 시뮬레이션에서 w = 10이고 실제 로봇에서 w = 0이다."
+            },
+            {
+              "name": "TRPO",
+              "definition": "보상만 최적화하며 안전은 무시한다. 제약이 없을 때 어떤 일이 일어나는지 보여 주는 기준이다."
+            },
+            {
+              "name": "TRPO-N",
+              "definition": "보상에서 실패 비용을 뺀 TRPO다."
+            },
+            {
+              "name": "PCPO",
+              "definition": "비용 제약을 만족하도록 정책을 투영하는 model-free constrained RL이다."
+            },
+            {
+              "name": "Recovery RL",
+              "definition": "learner와 recovery 정책을 사전 학습된 safety critic으로 전환한다. 모든 baseline은 같은 계층적 정책 구조를 사용한다."
+            },
+            {
+              "name": "효율적 보행",
+              "definition": "에너지를 적게 쓰며 걷는다. 행동은 stepping frequency, swing ratio, phase offset을 바꾼다."
+            },
+            {
+              "name": "캣워크",
+              "definition": "왼발과 오른발을 가깝게 두고 걷는다. 앞쪽 발 쌍과 뒤쪽 발 쌍의 횡방향 거리가 작을수록 보상을 받는다."
+            },
+            {
+              "name": "두 다리 균형",
+              "definition": "오른쪽 앞발과 왼쪽 뒷발로 서고 나머지 두 발은 든다. 몸체 높이 0.45 m에 대해 보상을 받는다."
+            },
+            {
+              "name": "페이싱",
+              "definition": "같은 쪽의 다리가 함께 움직인다. 목표 속도에 맞출수록 보상을 받는다."
+            },
+            {
+              "name": "로봇",
+              "definition": "시뮬레이션은 PyBullet의 Unitree Laikago로 24 kg이고 구동 관절은 12개다. 실제 로봇은 Unitree A1로 12.7 kg이다."
+            },
+            {
+              "name": "넘어짐(실패)",
+              "definition": "몸체 높이가 0.1 m 미만이면 비용이 1이고 그렇지 않으면 0이다."
+            },
+            {
+              "name": "기본 trigger set",
+              "definition": "Laikago는 높이가 0.4 미만이거나 0.55 초과이거나 roll 또는 pitch의 절댓값이 0.26 rad 초과이거나 횡방향 속도의 절댓값이 0.5 초과이거나 roll rate의 절댓값이 0.5 초과인 경우다. A1은 같으며 높이 경계만 0.2와 0.3이다."
+            },
+            {
+              "name": "평가 지표",
+              "definition": "학습 중 총 넘어짐 횟수, recovery 아래의 스텝 수 또는 비율, 보상이다. 시뮬레이션 결과는 다섯 번 실행에 대한 것이다."
+            }
+          ],
+          "source": {
+            "section": "VI-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "시뮬레이션에서 recovery 정책은 무작위로 밀리는 조건에서 0.45 m 높이로 가만히 서도록 먼저 학습된 네트워크다. learner가 학습하는 동안에는 고정된다. 실제 로봇에서는 ==caveat:시뮬레이션에서 튜닝한 MPC 제어기가 학습된 recovery 정책을 대신한다==. 더 잘 작동했기 때문이며 sim-to-real gap이 더 작았기 때문일 수 있다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 5
+            },
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "trigger set은 capturability 이론에서 출발한다. capture point가 Laikago에서는 0.15 m 이내, A1에서는 0.1 m 이내에 있어야 한다. 이후 실제 A1에서 무작위 정책으로 넘어짐이 막힐 때까지 튜닝한다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "시뮬레이션 결과"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 세 과제에 대해 넘어짐 횟수와 보상을 그린 것이다. 저자들은 모든 과제에서 제안 방법의 넘어짐이 가장 적다고 보고하며 ==result:baseline보다 평균 48.6% 적게 넘어진다==고 한다. ==caveat:캣워크에서는 PCPO, TRPO-N, TRPO가 여전히 다소 높은 보상에 도달한다==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "격차는 과제에 따라 다르다. 두 다리 균형에서 제안 방법은 약 980(Fig. 3)번 넘어지고 PCPO는 약 1020(Fig. 3)번 넘어지지만 보상은 약 두 배다. 페이싱에서는 제안 방법이 약 1300(Fig. 3)번 넘어지고 PCPO는 약 2800(Fig. 3)번 넘어지며 Recovery RL은 제안 방법과 거의 같은 지점에 있다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "넘어짐이 완전히 없어지는 것은 아니다. 13,600개의 학습 궤적 중 캣워크는 2.46%, 두 다리 균형은 7.19%, 페이싱은 9.50%가 넘어짐으로 끝난다. 두 다리로 서는 자세는 매우 불안정하며 페이싱은 recovery 정책의 보행과 달라서 전환 시 갑작스러운 보행 변화가 생긴다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Ablation: planning horizon"
+        },
+        {
+          "type": "results",
+          "title": "planning horizon w의 효과(시뮬레이션 캣워크)",
+          "columns": [
+            "방법",
+            "넘어짐 횟수",
+            "recovery 사용 횟수",
+            "보상"
+          ],
+          "rows": [
+            [
+              "제안 방법, w = 0",
+              "551 ± 84",
+              "106,280 ± 4,921",
+              "1517 ± 282"
+            ],
+            [
+              "제안 방법, w = 5",
+              "548 ± 87",
+              "104,532 ± 15,496",
+              "1677 ± 32"
+            ],
+            [
+              "제안 방법, w = 10 (기본)",
+              "335 ± 34",
+              "116,155 ± 55,715",
+              "1575 ± 275"
+            ],
+            [
+              "제안 방법, w = 15",
+              "299 ± 86",
+              "157,285 ± 5,085",
+              "1506 ± 229"
+            ],
+            [
+              "제안 방법, w = 20",
+              "204 ± 20",
+              "194,198 ± 5,114",
+              "1433 ± 307"
+            ],
+            [
+              "Recovery RL",
+              "603 ± 50",
+              "485,633 ± 325,133",
+              "894 ± 163"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "4",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:w = 0에서 w = 20으로 가면 넘어짐이 551회에서 204회로 줄어든다==. 대신 recovery 스텝이 늘고 w = 5를 넘으면 보상이 줄어든다. 따라서 horizon은 안전과 성능 사이를 조절하는 손잡이다. ==caveat:w = 0 또는 5에서는 넘어짐 횟수가 Recovery RL의 603회와 비슷하다==. 모든 w에서 제안 방법은 Recovery RL보다 recovery를 덜 사용하고 보상은 더 많이 얻는다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Ablation: trigger set"
+        },
+        {
+          "type": "text",
+          "md": "더 엄격한 두 집합은 횡방향 속도와 roll rate의 한계를 0.5에서 0.375(set 2)와 0.25(set 3)로 낮춘다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "trigger set의 효과(시뮬레이션 캣워크)",
+          "columns": [
+            "방법",
+            "넘어짐 횟수",
+            "recovery 사용 횟수",
+            "보상"
+          ],
+          "rows": [
+            [
+              "제안 방법, set 1 (기본)",
+              "335 ± 234",
+              "116,155 ± 55,715",
+              "1575 ± 275"
+            ],
+            [
+              "제안 방법, set 2 (더 엄격)",
+              "313 ± 32",
+              "141,488 ± 16,536",
+              "1525 ± 180"
+            ],
+            [
+              "제안 방법, set 3 (가장 엄격)",
+              "275 ± 137",
+              "246,651 ± 25,982",
+              "677 ± 154"
+            ],
+            [
+              "Recovery RL",
+              "603 ± 50",
+              "485,633 ± 325,133",
+              "894 ± 163"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "4",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "집합이 엄격할수록 넘어짐은 줄고 개입은 늘어난다. ==caveat:가장 엄격한 집합은 Recovery RL보다 보상이 낮아서 677 대 894다==. 집합은 recovery 정책이 실제로 구할 수 있는 범위에 맞아야 한다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "실제 환경 실험"
+        },
+        {
+          "type": "text",
+          "md": "효율적 보행과 캣워크 정책은 처음부터 학습하며 갱신마다 10개의 궤적과 4,000 스텝을 사용한다. 두 다리 균형은 시뮬레이션에서 사전 학습한 정책에서 시작하고 5개의 궤적과 2,000 스텝을 사용한다. ==caveat:온보드 연산 한계 때문에 w = 0으로 해야 하며 recovery는 한 번에 1초 동안 지속된다==. 페이싱은 하드웨어 결과가 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            },
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 세 과제 모두에서 보상이 오르고 recovery 사용이 줄어드는 것을 보여 준다. 효율적 보행에서 recovery 사용은 20%에서 0%에 가깝게 떨어진다. 두 다리 균형에서는 82.5% 근처에서 67.5%로만 떨어지므로 ==caveat:두 다리 균형 학습이 끝날 때에도 recovery가 여전히 대부분의 스텝을 제어한다==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "실제 A1에서의 학습",
+          "columns": [
+            "과제",
+            "학습 데이터 시간",
+            "넘어짐 횟수",
+            "학습된 행동"
+          ],
+          "rows": [
+            [
+              "효율적 보행",
+              "45 min",
+              "0",
+              "기본 trotting 보행보다 에너지 34% 절감"
+            ],
+            [
+              "캣워크",
+              "29 min",
+              "0",
+              "왼발과 오른발 사이 0.09 m이며 기본값보다 40.9% 작음"
+            ],
+            [
+              "두 다리 균형",
+              "28 min",
+              "5 미만",
+              "두 다리로 최대 네 번 점프하며 시뮬레이션에서 사전 학습한 정책은 두 번"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "나머지 baseline은 한 번의 갱신에 필요한 10개의 궤적을 모으기 전에 넘어지므로 하드웨어에서 실행하지 않는다. Recovery RL은 첫 번째 캣워크 갱신에 대해서만 비교하며 ==result:recovery는 스텝의 6.8%에서 작동하고 Recovery RL은 75.6%에서 작동한다==. 두 방법 모두 넘어지지 않는다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusions",
+      "heading": "하드웨어에서의 안전한 학습은 recovery 정책이 닿는 범위 안에서 작동한다",
+      "kind": "conclusion",
+      "lead": "learner, recovery 정책, 모델 기반 전환을 결합하면 사족 로봇이 적게 넘어지면서 새로운 보행을 학습할 수 있다. 남은 실패는 recovery 정책과 사람이 설계한 trigger set에서 비롯된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 세 가지 미해결 사항을 든다. recovery 정책이 로봇을 구하지 못할 때가 있다. 이론은 환경의 불확실성과 비선형 동역학을 무시한다. recovery를 사용하는 데 대한 페널티가 학습에 영향을 주며 더 잘 설계할 수 있다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "recovery를 언제 시작할지와 언제 끝낼지를 따로 정한다. 끝내는 조건을 엄격하게 두면 넘어짐이 줄어든다.",
+    "제어기가 이미 쓰는 단순한 모델이 전환 결정에서 학습된 safety critic을 대신할 수 있다.",
+    "learner 자신의 행동을 저장하고 recovery 스텝에 페널티를 주면 learner가 점차 도움을 필요로 하지 않게 된다.",
+    "horizon을 늘리거나 trigger set을 엄격하게 하면 넘어짐은 줄고 개입은 늘어난다. 집합이 지나치게 엄격하면 보상이 크게 떨어진다.",
+    "하드웨어에서는 w = 0을 사용했으므로 하드웨어 결과는 모델 rollout이 아니라 trigger set과 recovery 제어기를 뒷받침한다."
+  ],
+  "limitations": [
+    {
+      "text": "recovery 정책과 trigger set이 완벽하지 않으므로 recovery 정책이 로봇을 구하지 못할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "이론은 환경에서 오는 모델 불확실성과 비선형 동역학을 다루지 않는다.",
+      "by": "author"
+    },
+    {
+      "text": "recovery 사용에 대한 보상 페널티는 학습에 영향을 주지만 깊이 연구되지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "핵심 새 요소인 reachability 검사가 실제 로봇에서는 꺼져 있어서(w = 0) 그 이점은 시뮬레이션에서만 확인된다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 하드웨어 비교는 한 과제의 한 번의 정책 갱신에 대한 Recovery RL과의 비교다. 실제 환경 실행을 몇 번 반복했는지는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "trigger set은 실제 로봇에서 무작위 정책으로 손수 튜닝한다. 이 튜닝에 든 넘어짐과 노력은 보고되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "초록은 하드웨어 시간을 115분으로 제시하지만 Section VI-B의 세 과제를 합하면 102분이다(45 + 29 + 28).",
+    "Fig. 4의 캡션은 trigger set이 느슨할수록 넘어짐이 적다고 하지만 표와 본문은 엄격할수록 적다고 한다.",
+    "같은 기본 설정(w = 10, set 1)이 Fig. 4(a)에서는 335 ± 34회 넘어짐으로 Fig. 4(b)에서는 335 ± 234회로 표기되어 있다.",
+    "논문은 네 가지 시뮬레이션 과제의 결과를 주장하지만 Fig. 3에는 세 과제만 있으며 효율적 보행의 시뮬레이션 결과가 빠져 있다.",
+    "Definition 1.2는 safe set을 trigger set에서 모든 상태를 뺀 것으로 쓰는데 이는 공집합이다. 의도된 의미는 모든 상태에서 trigger set을 뺀 것이다.",
+    "넘어짐이 평균 48.6% 줄었다는 수치는 어떤 baseline과 과제를 평균했는지 밝히지 않고 제시된다.",
+    "초록은 두 다리 균형에서 점프 지속 시간이 두 배 늘었다고 보고하지만 Section VI-B는 점프 횟수(네 번 대 두 번)를 보고한다."
+  ]
+}

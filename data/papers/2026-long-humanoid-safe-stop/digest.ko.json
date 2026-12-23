@@ -1,0 +1,1744 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "Safe-Stop은 휴머노이드의 비상 정지 정책 하나를 ==new:그 정지가 아직 성공할 수 있는지 판단하는 두 추정기==와 함께 학습하고 둘 중 하나라도 동의하지 않으면 damping으로 전환한다. 시뮬레이션에서 이 게이트는 ==result:실제 실패의 3.89%만 잘못 승인하며 시간 창이 없는 같은 게이트는 14.30%를 잘못 승인한다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "휴머노이드는 보통 비상 정지에 고정된 동작 하나로 대응한다. 빠른 달리기나 급선회 또는 공중 구간에서는 이 동작이 통제된 넘어짐보다 더 나쁜 넘어짐을 일으킬 수 있다. 기존 낙상 예측기는 하나의 행동 정책으로 학습되므로 새 과업마다 새로운 실패 데이터가 필요하다.",
+    "proposal": "저자들은 정지를 reach-avoid 문제로 다룬다. 즉 넘어지기 전에 안정적인 서 있는 자세에 도달해야 한다. ==new:정지 정책과 정지 확률 critic과 reach-avoid 값을 과업 정보 없이 로봇당 한 번만 학습한다==. 정지는 최근 다섯 제어 스텝 동안 두 추정값이 모두 임계값을 통과할 때만 계속된다.",
+    "validation": "이 방법은 시뮬레이션된 Unitree G1과 MuJoCo의 모션 클립 59개 그리고 실제 로봇의 클립 5개로 검증한다. ==result:정지 정책은 보지 못한 인간 동작 상태에서 시작한 179,650개 에피소드의 96.4%에서 성공한다==. ==caveat:하드웨어 실험은 RA value가 실패를 얼마나 잘 예측하는지만 시험하며 게이트 적용과 미적용의 비교는 보고되지 않는다==."
+  },
+  "contributions": [
+    "==new:어떻게 멈출지와 정지가 아직 가능한지와 언제 포기할지를 분리하는== 비상 정지 정식화.",
+    "서로 보완하는 두 추정기. ==new:하나는 정지 정책의 결과에서 학습하고 다른 하나는 높이와 기울기와 속도에 대한 reach-avoid backup에서 학습한다==.",
+    "==result:즉시 판정하는 dual 결정에 비해 잘못된 승인을 73% 줄이는== 시간 창 합의 규칙.",
+    "보지 못한 모션 캡처 상태를 사용한 Unitree G1 평가와 런타임 트리거 연구 그리고 150회 하드웨어 검증."
+  ],
+  "terms": [
+    {
+      "term": "정지 가능 집합 (Stoppable set)",
+      "definition": "고정된 정지 정책이 넘어지기 전에 안전한 서 있는 자세에 도달하는 상태의 집합. 이전에 수행하던 과업이 아니라 상태와 정지 정책에 따라 정해진다."
+    },
+    {
+      "term": "정지 확률 (Stop probability, P)",
+      "definition": "현재 상태에서 정지 정책이 성공할 확률을 0에서 1 사이로 학습한 추정값. 높을수록 안전하다."
+    },
+    {
+      "term": "RA value (V)",
+      "definition": "Reach-avoidance value로 학습된 위험 점수. 낮을수록 안전하며 0이 명목상의 경계이다. 입력 신호는 -1에서 1로 클리핑되지만 학습된 출력은 ~1.5까지 도달한다 (Fig. 8)."
+    },
+    {
+      "term": "행동 정책 (Behavior policy)",
+      "definition": "정지 명령 이전에 실행되는 모든 제어기. 예를 들어 보행이나 모션 트래킹이 있다."
+    },
+    {
+      "term": "샘플링 정책 (Sampling policy)",
+      "definition": "학습 중에만 정지 이전 상태를 생성하는 정책. 여기서는 전방향 보행 정책이다."
+    },
+    {
+      "term": "낙상 정책 (Fall policy)",
+      "definition": "정지가 불가능하다고 판단될 때의 대체 동작. 여기서는 관절을 damping 모드로 두는 것이 전부이다."
+    },
+    {
+      "term": "FPR",
+      "definition": "False-positive rate. 실제 정지 실패 중 규칙이 정지 가능으로 잘못 승인하는 비율. 안전에 직결되는 오류이다."
+    },
+    {
+      "term": "Miss@95",
+      "definition": "실제 성공의 95%를 유지하도록 임계값을 정했을 때 받아들여지는 실제 실패의 비율."
+    },
+    {
+      "term": "K",
+      "definition": "제어 스텝 단위의 결정 창 길이. 배포 값은 50 Hz 제어 주기에서 5이다."
+    },
+    {
+      "term": "BONES-SEED",
+      "definition": "인간 동작 애니메이션 142,220개로 이루어진 데이터셋. 이 프레임을 out-of-distribution (OOD) 시작 상태로 사용한다."
+    },
+    {
+      "term": "Broken score",
+      "definition": "10 N을 넘는 접촉력에 신체 부위의 취약도를 가중한 값. 평가에만 사용한다."
+    },
+    {
+      "term": "CVaR5%",
+      "definition": "최악의 5% 에피소드에 대한 broken score의 평균. 꼬리 위험의 심각도를 나타낸다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.272,
+        "x1": 0.825,
+        "y1": 0.471
+      },
+      "what": "Unitree G1의 하드웨어 시퀀스 두 개. 하나는 안전하게 멈추고 하나는 넘어지며 시간에 따른 두 추정값이 함께 나타난다.",
+      "howToRead": "각 행은 영상 프레임 아래에 그래프가 놓인 구성이다. 빨간색은 RA value(왼쪽 축, 낮을수록 안전)이고 파란색은 정지 확률(오른쪽 축, 높을수록 안전)이며 점선은 임계값이다. 정지 트리거 시점부터 배경이 빨갛게 바뀐다.",
+      "finding": "위쪽 행에서는 RA value가 낮게 유지되고 로봇이 안정된다. 아래쪽 행에서는 트리거 무렵부터 추정값이 나빠지고 로봇이 넘어진다.",
+      "originalCaption": "Figure 1: Safe-stop accurately predicts the stoppability of the robot. Top: When the estimates lie in a recoverable range with low reach-avoidance value and high stop-probability estimate, triggering stop policy leads to a stable halt immediately. Bottom: When the estimates lie in an unrecoverable range, the stop policy leads to a fall as predicted.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 5,
+      "crop": {
+        "x0": 0.172,
+        "y0": 0.427,
+        "x1": 0.828,
+        "y1": 0.665
+      },
+      "what": "학습 파이프라인과 배포 시의 결정 루프.",
+      "howToRead": "위쪽 상자는 학습이다. 상태를 샘플링하고 정지를 명령하며 하나의 rollout 버퍼가 세 개의 학습 요소에 데이터를 공급한다. 아래쪽 상자는 배포이다. 상태와 두 추정값과 최근 K개 값과 임계값 검사와 현재 활성 정책의 순서로 이어진다.",
+      "finding": "한 벌의 정지 rollout으로 정책과 두 추정기를 모두 학습한다. 배포 시에는 검사에 처음 실패하는 순간 제어가 낙상 정책으로 넘어간다.",
+      "originalCaption": "Figure 2: Safe-Stop training and inference. Training samples pre-stop states under the sampling policy, issues a randomized stop command, and rolls out the stop policy to collect targets for the stop policy, stop-probability estimator, and RA value estimator. At deployment, Safe-Stop evaluates recent stop-probability and RA-value estimates and continues with the stop policy only when all K checks pass; otherwise switches to the fall policy",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.255,
+        "y0": 0.09,
+        "x1": 0.74,
+        "y1": 0.232
+      },
+      "what": "각 모션 클립의 난이도 점수에 따른 정지 정책의 실패율.",
+      "howToRead": "회색 점 하나가 MuJoCo 클립 하나이다. 파란 원과 빨간 사각형은 같은 다섯 클립(H1에서 H5)의 시뮬레이션 결과와 하드웨어 결과이다. x축은 정지 전에 관측된 가장 높은 RA value이다.",
+      "finding": "==result:실패는 난이도가 높은 쪽에 몰린다. d ≥ 0.85에서는 45/50회가 실패하고 d ≤ 0.6에서는 9/510회가 실패한다==.",
+      "originalCaption": "Figure 3: RA-guided runtime trigger study. Difficulty score d = max_t V(s_t) is measured in a behavior-only pre-scan. Gray dots show all 59 MuJoCo clips; blue circles and red squares show matched sim and hardware failure rates for H1–H5.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 8,
+      "crop": {
+        "x0": 0.172,
+        "y0": 0.087,
+        "x1": 0.505,
+        "y1": 0.21
+      },
+      "what": "정상 정지와 step 0의 검사를 통과한 실패에 대해 처음 다섯 스텝 동안의 평균 추정값.",
+      "howToRead": "패널 (a)는 정지 확률이고 패널 (b)는 RA value이다. 초록색(TP)은 실제로 멈춘 에피소드이고 빨간색(FP)은 잘못 승인된 실패이며 띠는 사분위 범위이고 점선은 임계값이다.",
+      "finding": "정상 정지는 평평하게 유지되지만 잘못 승인된 실패는 다섯 스텝 안에 위험한 쪽으로 흘러간다. 이것이 시간 창이 도움이 되는 이유이다.",
+      "originalCaption": "Figure 4: Mean TP/FP estimator trajectories after stop activation (bands: IQR). Episodes pass the instantaneous gate at step 0; FP traces lose agreement within the K=5 window.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.178,
+        "y0": 0.141,
+        "x1": 0.825,
+        "y1": 0.389
+      },
+      "what": "정지 명령 시점의 속도별로 묶은 보지 못한 모션 상태에서의 정지 성공률.",
+      "howToRead": "막대는 성공률(왼쪽 축)이다. 주황색 선은 에피소드 수를 로그 스케일로 나타낸다(오른쪽 축). 빗금 막대는 에피소드가 50개 미만이므로 무시해야 한다.",
+      "finding": "성공률은 2 m/s 미만에서 95%에서 97%이며 이후 세 개의 속도 구간에서 각각 90%와 69%와 53%로 떨어진다.",
+      "originalCaption": "Figure 5: Stop success rate by initial speed on out-of-distribution motion data (96.4% overall). The policy maintains > 94% success below 2 m/s and degrades gracefully at higher speeds, with a clear recoverability boundary around 2–3 m/s. The apparent recovery of the final near-5 m/s bin is caused by a very small number of rare high-speed samples, so we do not interpret it as a monotonic trend.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.178,
+        "y0": 0.573,
+        "x1": 0.825,
+        "y1": 0.79
+      },
+      "what": "보지 못한 모션 상태에서 두 추정기의 예측된 안전도와 관측된 성공률의 비교.",
+      "howToRead": "왼쪽은 정지 확률이고 오른쪽은 0에서 1 사이 점수로 바꾼 RA value이다. 보정이 잘 된 추정기는 점선 대각선을 따른다. 대각선 위의 점은 추정기가 지나치게 비관적이라는 뜻이다.",
+      "finding": "두 곡선 모두 꾸준히 상승하지만 ==caveat:낮은 점수와 중간 점수에서 대각선보다 한참 위에 있으므로== 출력은 위험을 정량적으로 재기보다 순위를 매기는 데 더 적합하다.",
+      "originalCaption": "Figure 6: Reliability diagrams for the stop probability (left) and the RA value (right) on out-of-distribution motion data. Both estimators are well-calibrated: predicted values closely track observed success fractions along the diagonal.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.542,
+        "x1": 0.828,
+        "y1": 0.714
+      },
+      "what": "두 추정값을 축으로 그렸을 때 각 규칙이 받아들이는 보지 못한 상태.",
+      "howToRead": "x축은 정지 확률이고 y축은 RA value이다. 왼��부터 오른쪽으로 RA value만 쓴 경우와 정지 확률만 쓴 경우와 둘 다 쓴 경우의 패널이다. 초록색과 빨간색은 성공 또는 실패한 승인 상태이고 파란색과 주황색은 거부된 상태이다.",
+      "finding": "두 추정값을 모두 요구하면 FPR이 18.5%이며 단일 규칙은 각각 21.6%와 23.8%이다. ==caveat:이 패널은 배포된 게이트보다 느슨한 임계값(-0.1과 0.8)을 사용한다==.",
+      "originalCaption": "Figure 8: Stoppability classifier comparison on OOD motion data (179,650 episodes). The combined classifier (right) achieves the lowest FPR (18.5%) by requiring agreement from both estimators.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "이 상태에서 아직 정지를 시도해도 되는가?",
+      "kind": "intro",
+      "lead": "고정된 정지 동작은 로봇이 아직 복구 가능한 동안에만 통하며 현재 시스템에는 이를 확인하는 장치가 없다. 이 논문은 이 확인을 과업마다가 아니라 로봇당 한 번만 학습한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "대부분의 휴머노이드는 속도 명령을 0으로 두고 보행 제어기가 감속하도록 하여 멈춘다. 로봇이 복구 가능성의 경계를 넘으면 이 방법은 실패한다. 경계를 넘은 뒤에는 억지로 직립 정지를 시도하는 것이 통제된 넘어짐보다 나쁠 수 있다. Fig. 1은 경계 양쪽의 사례를 하나씩 보여준다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "낙상 예측기가 이 문제에 가장 가깝지만 각각 하나의 행동 정책의 실패로 학습된다. 새 과업에는 새 실패 데이터가 필요하다. Safe-Stop은 대신 정지 정책 자체에 대해 묻는다. 따라서 ==new:정책과 추정기를 재학습 없이 여러 과업에서 재사용하는 것을 목표로 한다==.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "기존 방법은 무엇을 남겨 두었는가?",
+      "kind": "related",
+      "lead": "기존 연구는 민첩한 제어와 부드러운 넘어짐과 낙상 예측을 다루지만 정지 명령 시점의 결정은 다루지 않는다. 도달 가능성 이론은 알맞은 질문을 제시하고 학습은 이를 전체 휴머노이드 상태에서 쓸 수 있게 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **RL 기반 보행**은 명령을 추종하고 보통 수준의 밀침을 견디지만 안전한 정지가 아직 가능한지는 판단하지 않는다.\n- **낙상 완화**는 넘어짐이 불가피해진 뒤의 피해를 줄인다. Safe-Stop은 이를 대체 분기로만 사용한다.\n- **낙상 예측**은 임계값과 순환 신경망 또는 대규모 데이터셋을 사용한다. SafeFall은 400 ms가 넘는 선행 시간에 0.1% 미만의 오경보를 보고하지만 레이블이 하나의 명목 제어기에서 나온다.\n- **Safe RL**은 대부분 학습 중의 안전을 강제하는 반면 Safe-Stop은 배포 시에 작동한다.\n- **Hamilton-Jacobi reachability와 capturability**는 실패 이전에 목표에 도달할 수 있는지를 묻는다. 고전적인 풀이법은 차원이 커질수록 확장성이 나쁘다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            },
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Problem Formulation",
+      "heading": "서 있기와 넘어지기의 경주로서의 정지",
+      "kind": "background",
+      "lead": "고정된 정지 정책이 실패에 이르기 전에 안전한 서 있는 자세에 도달하면 그 상태는 정지 가능하다. 이 성질은 상태와 정지 정책에 속하므로 이전에 수행하던 과업은 상관이 없다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇은 먼저 행동 정책을 따른다. 정지 명령이 오면 Safe-Stop이 제어를 넘겨받아 정지 정책과 낙상 정책 중 하나를 고른다. 안전하게 멈춘 상태란 직립이며 거의 정지해 있고 접촉이 안정적이며 자세와 높이가 허용 범위 안에 있는 상태이다. 실패는 넘어짐 같은 상태를 뜻한다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "실제 rollout은 무작위이므로 집합을 완화한다. 성공 확률이 1 - δ 이상이면 정지 가능한 상태로 센다. ==new:두 추정기는 모두 정지 정책만의 rollout 위에서 정의되며 따라서 과업에 독립적이다==. 학습에서 보는 상태는 여전히 샘플링 정책에서 나오며 이는 배포된 정책과 같을 필요가 없다.",
+          "sources": [
+            {
+              "section": "3",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Safe-Stop Framework",
+      "heading": "정지 정책 하나와 판정자 둘과 엄격한 게이트 하나",
+      "kind": "method",
+      "lead": "고유수용 감각 입력이 정지 정책과 두 개의 독립된 추정기에 들어가며 이들은 같은 정지 rollout으로 함께 학습된다. 배포 시에는 최근 K 스텝 전부에서 두 추정기가 모두 승인할 때만 정지가 계속된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 전체 파이프라인을 보여준다. 학습 상태는 보행 정책에서 나오고 정지 명령은 임의의 스텝에 도착하며 이어지는 rollout이 세 학습 요소 모두의 타깃을 제공한다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "입력과 정지 정책"
+        },
+        {
+          "type": "text",
+          "md": "정지 정책은 93개의 값을 본다. projected gravity와 기저 각속도 그리고 관절 29개의 오프셋과 속도와 이전 행동이다. 과업 명령과 모션 위상과 참조와 전역 위치와 기저 높이와 기저 선속도는 제외된다. 추정기는 같은 벡터에서 팔 관절 항목을 모두 0으로 둔 입력을 본다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "정책은 PPO로 학습한다. 보상은 정지 목표와 동적 capturability와 정지 상태 근처에서의 안정화를 다루며 정지 명령 이후에만 켜진다. 가중치는 Appendix A에 있다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 4
+            },
+            {
+              "section": "4.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "추정기 1: 정지 확률"
+        },
+        {
+          "type": "text",
+          "md": "첫 번째 critic은 정지 정책이 실제로 달성하는 결과에서 학습한다. 할인된 성공 return을 제곱 오차로 회귀하며 sigmoid가 출력을 0과 1 사이로 유지한다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "equation": "2-4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R^{stop}_t = b_t + (1-b_t)\\,\\gamma_p\\,R^{stop}_{t+1}\\,(1-d_t)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "R^{stop}_t",
+              "meaning": "스텝 t에서 정지 확률의 학습 타깃"
+            },
+            {
+              "symbol": "b_t",
+              "meaning": "정지 성공 기준을 만족하면 1이고 아니면 0"
+            },
+            {
+              "symbol": "d_t",
+              "meaning": "시간 초과가 아닌 실제 종료일 때 1"
+            },
+            {
+              "symbol": "\\gamma_p",
+              "meaning": "할인율이며 0.999999로 설정"
+            }
+          ],
+          "purpose": "정지 시도의 결과를 그 이전의 모든 상태에 대한 타깃으로 바꾼다. 할인율이 1에 이렇게 가까우면 최종적인 성공을 근사한다."
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "추정기 2: reach-avoid value"
+        },
+        {
+          "type": "text",
+          "md": "두 번째 네트워크는 물리 신호만으로 위험 값을 학습한다. avoid 신호 g는 몸이 너무 낮거나 너무 기울어지면 양수이다. liveness 신호 l은 기저가 아직 움직이는 동안 양수이다. 두 신호는 Appendix B에 나온다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "V^{RA}(s_t)=\\max\\big(g(s_t),\\ \\min\\big(l(s_t),\\ V^{RA}(s_{t+1})\\big)\\big)",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "V^{RA}",
+              "meaning": "위험 값이며 낮으면 실패 전에 정지 상태에 도달할 수 있다는 뜻"
+            },
+            {
+              "symbol": "g(s)",
+              "meaning": "avoid 신호이며 낮거나 크게 기울어진 상태에서 양수"
+            },
+            {
+              "symbol": "l(s)",
+              "meaning": "liveness 신호이며 로봇이 아직 움직이는 동안 양수"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "스텝 t에서의 로봇 상태"
+            }
+          ],
+          "purpose": "위험을 시간상 거꾸로 전달한다. max는 실패 상태에서 값을 높게 유지하고 min은 정지 상태에 도달한 뒤에야 값이 내려가게 한다."
+        },
+        {
+          "type": "text",
+          "md": "안정적인 학습을 위해 타깃은 천천히 갱신되는 네트워크 복사본을 쓴다. 또한 backup에 0.999999의 가중치를 두고 max(g, l)과 섞는다. 두 추정기의 손실은 가중치 1로 PPO 목적 함수에 더해진다. 추정기는 별도의 네트워크이며 정책으로 gradient를 보내지 않는다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "equation": "8-9",
+              "page": 5
+            },
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "출력: 시간 창 게이트"
+        },
+        {
+          "type": "text",
+          "md": "경계 근처에서는 단일 측정값에 잡음이 많다. 따라서 ==new:창 안에서 한 추정기라도 한 번 검사에 실패하면 제어가 낙상 정책으로 넘어간다==. 배포 설정은 K = 5 스텝에 걸쳐 정지 확률 0.95 이상과 RA value -0.3 이하이다. 게이트는 정지 명령 이전에도 작동하므로 저자들은 지연이 추가되지 않는다고 설명한다.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 5
+            },
+            {
+              "section": "D",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi_{SS}(s_t)=\\pi_{stop}(s_t)\\ \\text{iff}\\ \\forall k\\in\\{t-K+1,\\dots,t\\}:\\ \\hat P_\\phi(s_k)\\ge\\eta_p\\ \\text{and}\\ \\hat V_\\psi(s_k)\\le\\eta_r",
+          "symbols": [
+            {
+              "symbol": "\\pi_{SS}",
+              "meaning": "Safe-Stop이 실행하는 정책이며 조건을 만족하지 못하면 낙상 정책이 실행된다"
+            },
+            {
+              "symbol": "\\pi_{stop}",
+              "meaning": "학습된 정지 정책"
+            },
+            {
+              "symbol": "\\hat P_\\phi",
+              "meaning": "추정된 정지 확률"
+            },
+            {
+              "symbol": "\\hat V_\\psi",
+              "meaning": "추정된 RA value"
+            },
+            {
+              "symbol": "\\eta_p, \\eta_r",
+              "meaning": "두 추정값에 대한 임계값"
+            },
+            {
+              "symbol": "K",
+              "meaning": "제어 스텝 단위의 창 길이"
+            }
+          ],
+          "purpose": "매 제어 스텝마다 정지를 계속할지 결정한다. 나쁜 정지를 승인하는 것보다 좋은 정지를 거부하는 쪽을 택한다."
+        },
+        {
+          "type": "text",
+          "md": "낙상 정책은 damping 모드에 불과하다. 저자들은 이를 더 강력한 플랫폼별 낙상 제어기를 위한 임시 자리로 제시한다.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experiments",
+      "heading": "전이가 되는가 그리고 게이트의 어느 부분이 중요한가?",
+      "kind": "experiment",
+      "lead": "정지 정책과 추정기는 보행 상태에서 보지 못한 인간 동작으로 전이되며 RA value는 클립의 정지 난이도 순위를 매긴다. 안전성 향상의 대부분은 시간 창에서 나오고 두 번째 추정기의 기여는 더 작다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "로봇과 시뮬레이터",
+              "definition": "Isaac Lab의 Unitree G1. 병렬 환경 4,096개. 시간 간격 0.005 s. 제어 주기 50 Hz."
+            },
+            {
+              "name": "학습",
+              "definition": "전진 속도 [-3, 3] m/s와 측면 속도 [-1, 1] m/s와 yaw rate [-1, 1] rad/s의 보행. 정지는 시작 후 10에서 50 스텝 사이에 오며 에피소드는 최대 10 s이다."
+            },
+            {
+              "name": "OOD 테스트",
+              "definition": "임의의 BONES-SEED 프레임에서 가져온 시작 상태. step 0에서 정지하며 재학습은 없다. 유효 에피소드 179,650개."
+            },
+            {
+              "name": "In-distribution safestop set",
+              "definition": "rollout에 따라 유효 에피소드 16,058개에서 16,161개. 결정 규칙을 비교하는 데 사용한다."
+            },
+            {
+              "name": "트리거 연구",
+              "definition": "MuJoCo 모션 트래킹 클립 59개(걷기, 춤, 격투/스포츠, 달리기)를 각각 10회 반복. 정지는 RA value가 가장 높은 순간 근처에서 트리거된다."
+            },
+            {
+              "name": "난이도 점수 d",
+              "definition": "정지 없이 실행했을 때 클립의 가장 높은 RA value."
+            },
+            {
+              "name": "하드웨어",
+              "definition": "클립 다섯 개 H1에서 H5를 각각 30회 시도. 로봇 자세를 기록하지 않았으므로 실패는 추정기 trace에서 추론한다."
+            },
+            {
+              "name": "결정 규칙",
+              "definition": "Stop-only와 P-only와 V-only와 dual(Safe-Stop). 모두 같은 정지 정책을 공유한다."
+            },
+            {
+              "name": "FPR, recall, precision",
+              "definition": "양성 클래스는 성공한 정지이다. FPR은 승인된 실제 실패의 비율이고 recall은 유지된 정상 정지의 비율이다."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "보지 못한 상태에서의 정지"
+        },
+        {
+          "type": "text",
+          "md": "==result:정지 정책은 보행만으로 학습했음에도 보지 못한 상태의 에피소드 중 96.4%(173,259/179,650)에서 성공한다==. 2 m/s 미만에서는 성공률이 94%를 넘는다. ==caveat:정책은 약 2에서 3 m/s 부근에서 한계에 도달한다==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "추정기는 좋은 정지와 나쁜 정지를 AUC로 구분하며 정지 확률은 0.971이고 RA value는 0.969이고 둘을 합치면 0.972이다. 보행에서 모션 트래킹으로의 전이는 낙상률 1.31%를 보인다. ==caveat:반대 방향의 전이는 더 약하며 낙상률이 7.99%이고 AUC는 0.826과 0.859이다==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 6
+            },
+            {
+              "table": "6",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.3",
+          "text": "위험 점수로서의 RA value"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 난이도에 따른 실패율을 보여준다. ==result:d ≤ 0.6인 클립은 9/510회 실패하는 반면 d ≥ 0.85인 클립은 45/50회 실패한다==. d = 1.0을 넘으면 30/30회가 모두 실패한다. 난이도와 실패율 사이의 순위 상관은 0.689(p = 1.66×10⁻⁹)이다.",
+          "sources": [
+            {
+              "section": "5.3",
+              "figure": "3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션과 실제 로봇에서의 같은 다섯 클립",
+          "columns": [
+            "클립",
+            "난이도 d",
+            "시뮬레이션 실패율",
+            "실제 실패"
+          ],
+          "rows": [
+            [
+              "H1",
+              "-0.56",
+              "~0% (Fig. 3)",
+              "3/30"
+            ],
+            [
+              "H2",
+              "0.25",
+              "~0% (Fig. 3)",
+              "1/30"
+            ],
+            [
+              "H3",
+              "0.61",
+              "~30% (Fig. 3)",
+              "1/30"
+            ],
+            [
+              "H4",
+              "0.95",
+              "70%",
+              "15/30"
+            ],
+            [
+              "H5",
+              "1.10",
+              "100%",
+              "28/30"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "5.3",
+            "figure": "3",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "어려운 두 클립은 하드웨어에서도 자주 실패한다. 쉬운 클립은 3에서 10 퍼센트포인트의 실패를 보이며 저자들은 이를 상태 추정과 접촉 불일치와 지연 탓으로 돌린다. ==caveat:실제 실패는 추정기 자신의 출력에서 읽어 내므로 이 검증은 독립적이지 않다==.",
+          "sources": [
+            {
+              "section": "5.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.4",
+          "text": "게이트의 어느 부분이 중요한가"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 한 번의 측정값으로 충분하지 않은 이유를 보여준다. step 0에서 통과한 실패의 경우 창 안에서 평균 정지 확률이 ~0.97에서 ~0.72로 떨어진다 (Fig. 4). 반면 좋은 정지는 평평하게 유지된다.",
+          "sources": [
+            {
+              "section": "5.4",
+              "figure": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "창을 집계하는 방식 (값은 %이며 FP는 개수)",
+          "columns": [
+            "규칙",
+            "FPR",
+            "Recall",
+            "Precision",
+            "FP"
+          ],
+          "rows": [
+            [
+              "P만, step 0",
+              "18.07",
+              "94.32",
+              "99.02",
+              "144"
+            ],
+            [
+              "V만, step 0",
+              "19.07",
+              "94.75",
+              "98.97",
+              "152"
+            ],
+            [
+              "Dual, step 0",
+              "14.30",
+              "93.20",
+              "99.21",
+              "114"
+            ],
+            [
+              "Dual, step 4만",
+              "10.29",
+              "96.23",
+              "99.45",
+              "82"
+            ],
+            [
+              "Dual, K 평균",
+              "8.53",
+              "94.49",
+              "99.53",
+              "68"
+            ],
+            [
+              "Dual, K 중앙값",
+              "11.67",
+              "95.99",
+              "99.37",
+              "93"
+            ],
+            [
+              "Dual, K개 모두 통과 (배포 설정)",
+              "3.89",
+              "90.30",
+              "99.78",
+              "31"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "배포된 규칙은 실제 실패 797건 중 31건을 승인한다. ==result:다섯 스텝이 모두 통과해야 한다는 조건은 즉시 판정하는 dual 규칙에 비해 잘못된 승인을 73% 줄인다==. ==caveat:대가는 recall이다. 90.30%이며 그 규칙은 93.20%이다==. 1 m/s 이상에서는 창이 FPR을 38.6%에서 11.4%로 낮춘다.",
+          "sources": [
+            {
+              "section": "5.4",
+              "table": "1",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "recall이 같을 때 창은 dual FPR을 12.72%에서 4.08%로 낮춘다. ==result:두 번째 추정기를 더하면 가장 좋은 단일 추정기에 비해 FPR이 상대적으로 16% 더 낮아진다==. Appendix D는 이 두 번째 이득이 통계적으로 항상 분명하지는 않음을 보여준다.",
+          "sources": [
+            {
+              "section": "5.4",
+              "page": 8
+            },
+            {
+              "section": "D",
+              "table": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "추정기에서 팔 관절을 가리면 보지 못한 모션에서 성능이 좋아진다. ==result:recall 95%에서 RA value가 놓치는 실패는 팔 마스크를 쓰면 14.03%이고 전체 입력에서는 18.18%이다==. 정지 확률에서는 각각 15.27%와 18.40%이다.",
+          "sources": [
+            {
+              "section": "5.4",
+              "page": 8
+            },
+            {
+              "section": "E",
+              "table": "5",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Limitations",
+      "heading": "게이트가 할 수 없는 것",
+      "kind": "conclusion",
+      "lead": "Safe-Stop은 나쁜 정지 시도를 피하지만 비상 복구 문제를 풀지는 않는다. 지금 멈추는 것과 지금 넘어지는 것만 비교한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "낙상 정책은 일부러 단순하게 두었다. 어떤 상태는 잠시 동안만 복구 불가능해 보인다. 예를 들어 행동 정책이 곧 로봇을 정지 가능한 상태로 되돌릴 경우가 그렇다. ==caveat:이 프레임워크는 기다렸다가 나중에 멈추는 선택을 할 수 없다==.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "7",
+      "originalHeading": "Conclusion",
+      "heading": "정지와 정지에 대한 판단을 한 번에 학습할 수 있다",
+      "kind": "conclusion",
+      "lead": "보행으로 학습한 정지 정책과 추정기는 모션 트래킹과 보지 못한 인간 동작에서도 계속 유용하다. 시간 창 게이트는 실패했을 정지 시도의 대부분을 걸러낸다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 정지 성공률 96.4%와 FPR 3.89%로 연구를 요약한다. ==caveat:이 두 수치는 서로 다른 테스트 세트에서 나온다. 앞의 수치는 보지 못한 모션이고 뒤의 수치는 in-distribution 상태이다==.",
+          "sources": [
+            {
+              "section": "7",
+              "page": 8
+            },
+            {
+              "table": "3",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Stop Policy Reward Details",
+      "heading": "먼저 제동하고 자세는 나중에 바로잡는다",
+      "kind": "appendix",
+      "lead": "너무 일찍 작동하는 자세 보상은 제동 단계를 방해한다. 그래서 여러 안정화 항에는 로봇이 느려질수록 커지는 계수를 곱한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 계수는 exp(-v²/v0²)이며 고속에서는 작고 정지 상태 근처에서는 1에 가깝다. 허용 속도도 에피소드가 진행될수록 줄어들어 신속한 정지에 보상을 준다. v0의 값은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "A",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "주요 가중치는 다음과 같다.\n\n- **정지 목표:** smooth stop profile +4.0, smooth angular velocity +2.0, flat orientation +2.0, 그리고 정지 성공과 기저 높이(목표 0.7)와 support polygon에 각각 +1.0.\n- **제동:** support polygon 안의 capture point +1.0, braking step +0.5, 발이 세게 닿음 -0.3, 발을 끎 -0.1.\n- **안정화:** support center +0.3, 팔과 허리 편차 각각 -0.5, 다리 편차 -0.05, 그리고 행동 변화와 관절 가속도와 450 N을 넘는 접촉력에 대한 작은 페널티.",
+          "sources": [
+            {
+              "section": "A",
+              "table": "2",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "B",
+      "originalHeading": "Reach-Avoid Signal Details",
+      "heading": "위험과 정지 상태는 어떻게 측정하는가?",
+      "kind": "appendix",
+      "lead": "위험은 낮은 높이 또는 큰 기울기이며 정지 상태는 기저 속도가 0.1 m/s 미만인 경우이다. 학습을 안정시키기 위해 두 신호 모두 -1과 1 사이로 클리핑한다.",
+      "blocks": [
+        {
+          "type": "equation",
+          "tex": "g(s)=\\mathrm{clip}\\big(\\max(1-h/h_{lim},\\ \\theta/\\theta_{lim}-1),-1,1\\big),\\qquad l(s)=\\mathrm{clip}\\big(10\\,(v-v_{thr}),-1,1\\big)",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "h, h_{lim}",
+              "meaning": "기저 높이와 그 한계(0.36 m)"
+            },
+            {
+              "symbol": "\\theta, \\theta_{lim}",
+              "meaning": "수직으로부터의 몸통 기울기와 그 한계(0.8 rad)"
+            },
+            {
+              "symbol": "v, v_{thr}",
+              "meaning": "기저 속도와 정지 임계값(0.1 m/s)"
+            }
+          ],
+          "purpose": "reach-avoid backup에 들어가는 두 물리 신호를 정의한다. 둘 다 시뮬레이터 상태가 필요하며 학습 타깃으로만 사용한다."
+        },
+        {
+          "type": "text",
+          "md": "avoid 신호는 한계에서 정확히 0이고 직립하여 높은 자세에서는 음수이다. liveness 신호는 정지 상태 근처에서 -1이고 움직이는 동안 +1까지 올라간다.",
+          "sources": [
+            {
+              "section": "B",
+              "equation": "5-6",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "C",
+      "originalHeading": "Additional Experimental Diagnostics",
+      "heading": "보지 못한 모션에서 정지는 어디서 실패하는가?",
+      "kind": "appendix",
+      "lead": "정지 명령 시점의 속도가 주된 난이도이며 2 m/s를 넘으면 뚜렷하게 떨어진다. 추정기는 보지 못한 데이터에서 상태의 순위를 잘 매기지만 원래 값은 비관적이고 FPR은 선택한 임계값에 크게 좌우된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 5는 속도별로 성공률을 묶어 보여준다. 표시된 성공률은 2 m/s 바로 아래의 95%에서 이어지는 세 구간의 90%와 69%와 53%로 떨어진다. ==caveat:대부분의 에피소드는 느리므로 96.4%라는 평균은 빠른 동작에 대해 알려주는 바가 적다==.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 예측과 관측된 성공을 비교한다. 예측된 정지 확률이 ~0.15일 때 (Fig. 6) 관측된 성공률은 ~0.47이다 (Fig. 6). 오차는 신중한 쪽으로 난다.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "6",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8은 보지 못한 상태에서 각 규칙이 무엇을 받아들이는지 보여준다. ==result:합의를 요구하면 FPR은 18.5%이며 RA value만 쓰면 21.6%이고 정지 확률만 쓰면 23.8%이다==. 임계값을 조이면 낮아진다. 정지 확률은 0.95에서 12.1%이고 RA value는 -0.3에서 15.2%이다.",
+          "sources": [
+            {
+              "section": "C",
+              "figure": "8",
+              "page": 11
+            },
+            {
+              "figure": "9",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "한번 도달한 정지는 유지된다. 남은 6에서 8 s 동안 in-distribution 에피소드 61,540개 중 0개와 OOD 에피소드 14,793개 중 1개에서 로봇이 다시 넘어졌다.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "D",
+      "originalHeading": "Runtime Decision Metrics",
+      "heading": "두 번째 추정기는 그만한 가치가 있는가?",
+      "kind": "appendix",
+      "lead": "엄격한 dual 규칙은 FPR이 가장 낮지만 좋은 정지도 가장 많이 거부한다. recall이 같을 때 단일 추정기에 대한 우위는 작으며 한 번은 통계적으로 분명하지 않았다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "고정 임계값",
+              "definition": "실패 797건이 포함된 같은 in-distribution 에피소드 16,161개에 모든 규칙을 적용."
+            },
+            {
+              "name": "일치된 recall",
+              "definition": "모든 규칙이 좋은 정지의 90.3%를 유지하도록 각 규칙의 임계값을 다시 맞춤."
+            },
+            {
+              "name": "재현 실행",
+              "definition": "처음부터 다시 학습한 두 번째 모델을 OOD 상태에서 테스트."
+            }
+          ],
+          "source": {
+            "section": "D",
+            "page": 12
+          }
+        },
+        {
+          "type": "results",
+          "title": "고정 임계값에서의 결정 규칙",
+          "columns": [
+            "규칙",
+            "임계값",
+            "K",
+            "FPR (%)",
+            "Recall (%)",
+            "승인된 실패",
+            "거부된 정상 정지"
+          ],
+          "rows": [
+            [
+              "P-only",
+              "0.95",
+              "1",
+              "18.07",
+              "94.3",
+              "144",
+              "873"
+            ],
+            [
+              "P-only",
+              "0.95",
+              "5",
+              "4.77",
+              "91.2",
+              "38",
+              "1,350"
+            ],
+            [
+              "P-only",
+              "0.50",
+              "5",
+              "19.20",
+              "97.5",
+              "153",
+              "377"
+            ],
+            [
+              "V-only",
+              "-0.3",
+              "1",
+              "19.07",
+              "94.8",
+              "152",
+              "806"
+            ],
+            [
+              "V-only",
+              "-0.3",
+              "5",
+              "7.03",
+              "93.4",
+              "56",
+              "1,020"
+            ],
+            [
+              "V-only",
+              "0.0",
+              "5",
+              "14.93",
+              "96.0",
+              "119",
+              "621"
+            ],
+            [
+              "Dual",
+              "0.80/-0.1",
+              "5",
+              "9.03",
+              "94.3",
+              "72",
+              "873"
+            ],
+            [
+              "Dual",
+              "0.90/-0.2",
+              "5",
+              "6.40",
+              "92.7",
+              "51",
+              "1,118"
+            ],
+            [
+              "Dual",
+              "0.95/-0.3",
+              "5",
+              "3.89",
+              "90.3",
+              "31",
+              "1,491"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 8,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 8,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "3",
+            "page": 12
+          }
+        },
+        {
+          "type": "results",
+          "title": "recall 90.3%에 맞춘 FPR (%)",
+          "columns": [
+            "규칙",
+            "기본 실행, K=1",
+            "기본 실행, K=5",
+            "재현 실행, K=1",
+            "재현 실행, K=5"
+          ],
+          "rows": [
+            [
+              "P-only",
+              "13.97",
+              "4.87",
+              "11.7",
+              "4.8"
+            ],
+            [
+              "V-only",
+              "14.29",
+              "4.87",
+              "17.4",
+              "9.6"
+            ],
+            [
+              "P + V",
+              "12.72",
+              "4.08",
+              "7.7",
+              "2.8"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "창의 효과는 모든 행에서 더 크다. ==caveat:같은 rollout에서 V-only는 dual 규칙보다 1.1포인트 낮았으며 95% 구간은 [-2.2, +0.0]이다==. 따라서 그 경우에는 둘을 구별할 수 없었다.",
+          "sources": [
+            {
+              "section": "D",
+              "table": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "배포된 임계값은 시뮬레이션에서 손으로 한 번 조정한 것이다. 거짓 승인 한계를 5%로 둔 split-conformal 절차는 0.90과 -0.34를 고르며 이는 그 선택과 가깝다. 보류된 데이터에서 recall 91.3%일 때 FPR 4.10%에 도달한다.",
+          "sources": [
+            {
+              "section": "D",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "E",
+      "originalHeading": "Arm-Joint Masking for Stoppability Values",
+      "heading": "추정기에서 팔을 왜 가리는가?",
+      "kind": "appendix",
+      "lead": "팔 자세에는 학습 모션에 묶인 단서가 있어 보지 못한 모션에서는 오히려 해가 된다. 이를 가리면 in-distribution에서는 거의 변화가 없고 OOD 점수는 가장 좋아진다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "설정",
+              "definition": "모든 변형에서 정지 정책과 rollout과 레이블이 같다. 추정기와 입력 마스크만 바뀐다."
+            },
+            {
+              "name": "팔 마스크",
+              "definition": "팔 관절 14개의 위치와 속도와 이전 행동을 0으로 둔다. 총 42개 항목이다."
+            }
+          ],
+          "source": {
+            "section": "E",
+            "page": 13
+          }
+        },
+        {
+          "type": "results",
+          "title": "추정기 입력 마스크",
+          "columns": [
+            "입력",
+            "In-dist. AUC, P / V",
+            "OOD AUC, P / V",
+            "OOD miss@95 P (%)",
+            "OOD miss@95 V (%)"
+          ],
+          "rows": [
+            [
+              "전체 입력",
+              "0.9788 / 0.9827",
+              "0.9638 / 0.9648",
+              "18.40",
+              "18.18"
+            ],
+            [
+              "팔 마스크",
+              "0.9786 / 0.9826",
+              "0.9706 / 0.9679",
+              "15.27",
+              "14.03"
+            ],
+            [
+              "허리 마스크",
+              "0.9774 / 0.9829",
+              "0.9629 / 0.9612",
+              "18.80",
+              "19.77"
+            ],
+            [
+              "팔 + 허리 마스크",
+              "0.9767 / 0.9799",
+              "0.9677 / 0.9596",
+              "16.43",
+              "15.05"
+            ],
+            [
+              "Projected gravity만",
+              "0.9420 / 0.9436",
+              "0.9050 / 0.9013",
+              "28.52",
+              "28.55"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "5",
+            "page": 14
+          }
+        },
+        {
+          "type": "text",
+          "md": "저자들은 기저 pitch와 허리 pitch에 대한 RA value도 그린다. 팔 마스크는 매끄러운 지형을 유지하는 반면 더 많은 관절을 가리면 지지 정보가 사라진다고 주장한다. 이 그림들은 정성적이다.",
+          "sources": [
+            {
+              "section": "E",
+              "figure": "10-11",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "F",
+      "originalHeading": "Sampling-Policy Ablation",
+      "heading": "학습 상태를 만드는 정책이 중요한가?",
+      "kind": "appendix",
+      "lead": "중요하다. 보행에서 얻은 상태가 모션 트래킹에서 얻은 상태보다 더 좋은 정지 정책과 더 좋은 추정기를 낳는다. 따라서 과업 독립성은 여전히 폭넓은 학습 상태에 기대고 있다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "모델",
+              "definition": "Safe-Stop 모델 두 개. 하나는 보행 샘플링 정책으로 학습하고 하나는 모션 트래킹으로 학습했다."
+            },
+            {
+              "name": "테스트 세트",
+              "definition": "Locomotion과 motion tracking과 BONES-SEED. 각 행은 자체 rollout을 가지며 유효 에피소드는 34,733개에서 180,004개이다."
+            }
+          ],
+          "source": {
+            "section": "F",
+            "page": 16
+          }
+        },
+        {
+          "type": "results",
+          "title": "학습 상태와 테스트 상태의 비교",
+          "columns": [
+            "학습 데이터",
+            "테스트 데이터",
+            "낙상 (%)",
+            "P AUC",
+            "P miss@95 (%)",
+            "V AUC",
+            "V miss@95 (%)"
+          ],
+          "rows": [
+            [
+              "Locomotion",
+              "Locomotion",
+              "2.10",
+              "0.982",
+              "5.84",
+              "0.986",
+              "4.73"
+            ],
+            [
+              "Motion tracking",
+              "Locomotion",
+              "7.99",
+              "0.826",
+              "48.48",
+              "0.859",
+              "46.80"
+            ],
+            [
+              "Locomotion",
+              "Motion tracking",
+              "1.31",
+              "0.953",
+              "27.77",
+              "0.955",
+              "24.95"
+            ],
+            [
+              "Motion tracking",
+              "Motion tracking",
+              "1.76",
+              "0.948",
+              "24.14",
+              "0.933",
+              "32.14"
+            ],
+            [
+              "Locomotion",
+              "BONES-SEED",
+              "3.62",
+              "0.973",
+              "13.83",
+              "0.972",
+              "12.62"
+            ],
+            [
+              "Motion tracking",
+              "BONES-SEED",
+              "5.76",
+              "0.958",
+              "21.52",
+              "0.959",
+              "19.71"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "6",
+            "page": 16
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:보행으로 학습한 모델은 모션 트래킹에서 직접 학습한 모델보다 덜 넘어진다. 1.31%이고 후자는 1.76%이다==. ==caveat:recall 95%에서도 모션 트래킹 실패의 약 4분의 1을 여전히 받아들이므로== 좋은 AUC가 안전한 게이트를 뜻하지는 않는다.",
+          "sources": [
+            {
+              "table": "6",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "G",
+      "originalHeading": "Replication and Estimator-Training Ablations",
+      "heading": "결과는 여러 실행과 학습 방식에서도 유지되는가?",
+      "kind": "appendix",
+      "lead": "주요 경향은 두 번째 실행과 네 개의 시드에서 다시 나타난다. 고정된 정책 위에서 추정기를 나중에 학습하는 방식은 신뢰하기 어렵다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "재현 실행에서는 두 주요 효과가 모두 다시 나타난다. 창은 모든 규칙에 도움이 되며 두 추정기의 조합은 각각의 단일 추정기를 능가한다. OOD 상태의 네 시드에 걸쳐 ==result:배포된 게이트의 FPR은 4.2±1.0%이며==, ==caveat:recall은 85.2±4.2%로 in-distribution에서 보고된 90.3%보다 낮다==. 정지 성공률은 94.0%에서 95.0% 사이이다.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 16
+            },
+            {
+              "section": "G",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "고정된 정책의 rollout으로 나중에 학습한 추정기는 dual FPR이 6.2%이며 함께 학습하면 2.8%이다. 나중에 학습한 그룹에서는 RA value 두 개를 함께 쓴 경우가 5.8%에 도달해 혼합 조합보다 약간 좋다.",
+          "sources": [
+            {
+              "section": "G",
+              "table": "4",
+              "page": 13
+            },
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "17개의 단계별 구성에서는 RA value가 대개 상수로 붕괴했지만 ==result:함께 학습한 경우는 4/4회 실행에서 한 번도 붕괴하지 않았다==. 저자들은 고정되어 거의 결정적인 정책에서는 학습할 새로운 실패가 거의 나오지 않기 때문이라고 설명한다.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "정지 정책에 기저 속도와 높이를 주어도 성공률은 거의 변하지 않는다. 두 시드에서 포함하면 94.6/94.1%이고 제외하면 94.0/95.0%이다.",
+          "sources": [
+            {
+              "section": "G",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "H",
+      "originalHeading": "Damage-Weighted Evaluation",
+      "heading": "더 나은 결정이 더 적은 피해를 뜻하는가?",
+      "kind": "appendix",
+      "lead": "게이트는 피해를 주는 정지 시도의 대부분을 제거한다. 그러나 damping 대체 동작의 피해까지 세면 전체 catastrophic 비율은 stop-only보다 낮지 않다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "데이터",
+              "definition": "기록된 정지 실패 637건(3.97%)을 포함한 유효 에피소드 16,058개."
+            },
+            {
+              "name": "Broken score",
+              "definition": "10 N을 넘는 접촉력이며 몸통과 머리에는 10을 곱하고 발목과 어깨에는 1을 곱하고 나머지에는 0.1을 곱한다. 신체 전체의 평균과 최댓값의 0.3배를 더하며 시간에 대한 최댓값을 센다."
+            },
+            {
+              "name": "우회 (Diverted)",
+              "definition": "실제로 실패한 정지 시도 중 규칙이 낙상 정책으로 보내는 비율."
+            },
+            {
+              "name": "유지 (Kept)",
+              "definition": "정지 경로에 남는 에피소드의 비율. 중앙값과 CVaR5%는 이 에피소드만 대상으로 한다."
+            }
+          ],
+          "source": {
+            "section": "H",
+            "page": 17
+          }
+        },
+        {
+          "type": "results",
+          "title": "유지된 에피소드에서의 결정 품질",
+          "columns": [
+            "규칙",
+            "K",
+            "유지 (%)",
+            "유지된 실패",
+            "우회 (%)",
+            "중앙값",
+            "CVaR5%"
+          ],
+          "rows": [
+            [
+              "Stop-only",
+              "-",
+              "100.0",
+              "637",
+              "-",
+              "152",
+              "817"
+            ],
+            [
+              "P-only",
+              "5",
+              "87.1",
+              "31",
+              "95.1",
+              "147",
+              "444"
+            ],
+            [
+              "V-only",
+              "5",
+              "89.4",
+              "50",
+              "92.2",
+              "148",
+              "462"
+            ],
+            [
+              "Dual",
+              "1",
+              "89.5",
+              "105",
+              "83.5",
+              "148",
+              "479"
+            ],
+            [
+              "Dual (deployed)",
+              "5",
+              "86.1",
+              "24",
+              "96.2",
+              "147",
+              "440"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "7",
+            "page": 17
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:유지된 에피소드의 꼬리 심각도는 stop-only의 817에서 440으로 떨어진다==. 반면 중앙값은 거의 움직이지 않는다. 우회 비율은 임계값을 조이고 창을 길게 할수록 꾸준히 올라 가장 느슨한 설정의 70.6%에서 배포 설정의 96.2%에 이른다.",
+          "sources": [
+            {
+              "section": "H",
+              "table": "7",
+              "page": 17
+            },
+            {
+              "table": "8",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "별도의 rollout은 낙상 정책 자체의 피해까지 센다. 피해의 중앙값은 Safe-Stop이 147이고 stop-only가 151이다. ==caveat:catastrophic 비율은 Safe-Stop이 1.69%로 stop-only의 1.42%보다 높다==. 항상 damping하면 5.43%이다.",
+          "sources": [
+            {
+              "section": "H",
+              "page": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "I",
+      "originalHeading": "Additional SafeFall Baseline Comparison",
+      "heading": "낙상 예측기가 같은 일을 할 수 있는가?",
+      "kind": "appendix",
+      "lead": "SafeFall 방식으로 학습한 낙상 예측기는 나중에 실패하는 정지의 대부분을 승인한다. 이 예측기는 정지 정책이 성공할 수 있는지가 아니라 넘어짐의 징후를 찾기 때문이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "SafeFall-style predictor",
+              "definition": "저자들이 만든 버전. 64 유닛의 GRU 층 하나이며 Safe-Stop rollout으로 학습하고 기본 임계값은 0.5이다. K 스텝 중 하나라도 낙상을 예측하면 중단한다."
+            },
+            {
+              "name": "데이터",
+              "definition": "FPR과 recall은 두 rollout에서 나온다. Safe-Stop은 실패 797건이 포함된 에피소드 16,161개이고 SafeFall은 실패 637건이 포함된 16,058개이다. Diverted와 CVaR5%는 같은 16,058개 에피소드를 사용한다."
+            }
+          ],
+          "source": {
+            "section": "I",
+            "page": 18
+          }
+        },
+        {
+          "type": "results",
+          "title": "Safe-Stop과 SafeFall-style 예측기의 비교",
+          "columns": [
+            "방법",
+            "K",
+            "FPR (%)",
+            "Recall (%)",
+            "우회 (%)",
+            "CVaR5%"
+          ],
+          "rows": [
+            [
+              "Dual (Safe-Stop)",
+              "5",
+              "3.89",
+              "90.3",
+              "96.2",
+              "440"
+            ],
+            [
+              "SafeFall-style",
+              "1",
+              "82.89",
+              "94.0",
+              "17.1",
+              "785"
+            ],
+            [
+              "SafeFall-style",
+              "5",
+              "60.91",
+              "91.1",
+              "39.1",
+              "642"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "9-11",
+            "page": 18
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:recall이 비슷할 때 SafeFall-style 예측기는 실패의 60.91%를 승인하며 Safe-Stop은 3.89%이다==. ==caveat:기본 임계값만 시험했으며 저자들도 이를 다른 문제를 위한 보조 baseline이라고 부른다==.",
+          "sources": [
+            {
+              "section": "I",
+              "table": "9",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "다른 신호 두 가지도 시도했다.\n\n- 보행 정책 아래에서 낙상을 예측하는 critic은 AUC 0.797과 FPR 51.0%에 이르며 제안한 추정기는 0.985와 2.1에서 3.2%이다. 정지 정책의 결과로 다시 학습하면 정지 확률과 같아진다.\n- 선형 도립 진자의 capturability는 AUC 0.746과 FPR 82.5%에 이른다. 이를 정지 확률에 더해도 도움이 되지 않는다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 19
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "위험 추정은 이전에 실행된 정책이 아니라 다음에 행동할 정책에 묶어야 한다. 같은 유형의 critic이 레이블을 바꾸면 FPR 51.0%에서 제안된 추정기와 맞먹는 수준이 된다.",
+    "연속된 몇 스텝에 걸쳐 합의를 요구하는 것이 두 번째 추정기를 더하는 것보다 더 큰 안전성을 준다.",
+    "균형에 중요도가 낮은 관절을 가리면 여기서는 팔이 해당하며 위험 추정기가 보지 못한 모션에서 좋아지고 in-distribution에서는 비용이 없다.",
+    "추정기는 정책과 함께 학습해야 한다. 고정된 정책은 새로운 실패를 거의 만들지 않으며 그러면 RA value가 붕괴하기 쉽다.",
+    "더 안전한 결정이 더 적은 피해를 보장하지는 않는다. 대체 동작은 그것이 대체하는 실패보다 나아야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "낙상 정책은 damping 모드에 불과하다. 저자들은 더 나은 낙상 제어기를 다른 연구에 맡긴다.",
+      "by": "author"
+    },
+    {
+      "text": "이 프레임워크는 기다릴 수 없다. 로봇이 다시 정지 가능해질 때까지 행동 정책을 계속 실행하는 선택지를 고려하지 않는다.",
+      "by": "author"
+    },
+    {
+      "text": "로봇 자세를 기록하지 않았으므로 하드웨어 실패는 시험 대상인 바로 그 추정기에서 추론한다. 하드웨어 검증은 클립 다섯 개를 다루며 게이트 적용과 미적용의 정지를 비교하지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "종단 간으로는 Safe-Stop의 catastrophic 비율이 stop-only보다 높다(1.69% 대 1.42%). 이점은 결정에 대해서만 입증되었고 전체 피해에 대해서는 입증되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "대부분의 테스트 상태는 쉽다. 16,161건의 정지 중 15,364건은 게이트 없이도 성공한다. 따라서 99%에 가까운 precision은 정보가 되지 못하며 게이트는 나쁜 정지 766건을 잡기 위해 좋은 정지 1,491건을 거부한다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 낙상 예측 baseline은 기본 임계값을 쓴 저자들 자신의 버전이므로 높은 FPR의 일부는 조정 부족을 반영할 수 있다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "서론과 결론은 성공률 96.4%와 FPR 3.89%를 나란히 놓지만 앞의 값은 OOD 모션에서 측정했고 뒤의 값은 in-distribution 세트에서 측정했다(Table 3). Fig. 8은 더 느슨한 임계값에서 OOD FPR 18.5%를 보고한다.",
+    "Fig. 6은 대각선을 가깝게 따른다고 기술되지만 두 곡선 모두 낮은 점수와 중간 점수에서 대각선보다 한참 위에 있다.",
+    "Section 4.3은 창이 과거를 보며 지연을 추가하지 않는다고 말하지만 Fig. 4와 Table 1은 창을 정지 후 0에서 4 스텝으로 기술한다.",
+    "Appendix G는 평가한 어떤 영역에서도 조합이 V-only보다 나빴던 적이 없다고 말하지만 Appendix D는 같은 rollout에서 V-only가 1.1 퍼센트포인트 더 낮다고 보고한다(통계적으로 구별 불가).",
+    "Appendix G는 나중에 학습한 추정기가 함께 학습한 것의 2배 이내라고 말하지만 6.2% 대 2.8%는 2배를 넘는다.",
+    "헤드라인 정지 성공률 96.4%는 OOD 상태의 네 시드에 대해 제시된 94.0–95.0% 범위 밖에 있다.",
+    "Section 5.1은 정지 정책이 고정된 보행 네트워크에 속도 목표를 명령한다고 말하지만 Section 4.1은 29차원의 이전 행동과 관절 수준의 관측을 가진 정책을 기술한다.",
+    "Section 5.3은 쉬운 클립에 대해 3–10포인트의 하드웨어 잡음 하한을 기술하지만 시뮬레이션의 실패(~30%, Fig. 3)가 하드웨어(1/30)보다 훨씬 많은 H3는 논의하지 않는다.",
+    "Fig. 10과 11은 Table 5의 변형에 없는 arm+leg 마스크를 보여준다. 허리만 본다고 표시되어 있지만 그 값은 허리 pitch에 따라 변하지 않는다."
+  ]
+}

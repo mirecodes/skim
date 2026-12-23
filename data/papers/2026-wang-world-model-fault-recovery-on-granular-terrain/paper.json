@@ -17,18 +17,21 @@
   "links": {
     "doi": "10.1109/LRA.2026.3764844"
   },
-  "projects": [],
+  "projects": [
+    "rsl"
+  ],
   "tags": [
     "fault-tolerance",
-    "unstable-ground"
+    "unstable-ground",
+    "planetary-space"
   ],
   "tldr": {
-    "en": "When a quadruped loses a leg on sand, a planner ==new:rolls out 1,024 scaled versions of the RL action in a world model conditioned on estimated terrain and fault==, and applies the best one. On a real Go2 with one leg locked, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 9/12 for fault-randomized RL==.",
-    "ko": "사족보행 로봇이 모래 위에서 다리 하나를 잃으면 플래너가 ==new:추정한 지형과 고장 정보를 조건으로 하는 월드 모델 안에서 RL 행동을 스케일한 1,024개 버전을 롤아웃==하고 가장 좋은 것을 적용한다. 다리 하나를 잠근 실제 Go2에서 ==result:12/12회 시도에서 회복했으며 플래너가 없을 때는 11/12 고장 무작위화 RL은 9/12였다==."
+    "en": "A quadruped estimates terrain and actuator condition from proprioception and foot contact, and after a fault ==new:a learned world model compares 1024 ways of scaling the base policy's leg actions==. On a real Go2 with one leg locked on sand, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 3/12 for the initial policy==.",
+    "ko": "사족보행 로봇이 고유수용 감각과 발 접촉 신호로 지형과 구동기 상태를 추정하고 고장이 나면 ==new:학습된 world model로 base policy의 다리 action을 1024가지 방식으로 스케일링해 비교한다==. 한쪽 다리가 잠긴 실제 Go2가 모래 위에 있을 때 ==result:12/12회 회복에 성공했고 planner가 없으면 11/12회 Initial policy는 3/12회였다==."
   },
-  "koSource": "5f2a90ded81855bf5d98cfcc2c415ccdbe0c6f9be6247aacf8aa551563639a17",
+  "koSource": "4218a1a52d7b7bad32aed2a055189fdfdc7b44ca7f4bb6442209a9241c18ea6e",
   "hero": "F2.webp",
-  "starred": false,
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-23T00:49:29.082Z",
@@ -38,11 +41,11 @@
     "readingStatus": "unset",
     "license": "https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html",
     "analysis": {
-      "state": "needs-review",
+      "state": "ready",
       "model": "claude-opus-5-6",
       "effort": "medium",
-      "finishedAt": "2026-12-23T00:49:29.082Z",
-      "message": "3 problems to review"
+      "finishedAt": "2026-12-23T02:43:57.450Z",
+      "message": null
     }
   }
 }

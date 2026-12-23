@@ -9,7 +9,7 @@
     "Ji Ma",
     "Peng Lu"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2025-09",
   "links": {
     "arxiv": "2509.11504",
@@ -20,13 +20,16 @@
     "rsl"
   ],
   "tags": [
-    "fall-recovery"
+    "fall-recovery",
+    "robust-locomotion",
+    "state-estimation"
   ],
   "tldr": {
-    "en": "==new:Predicts mass distribution and body contacts from proprioception alone== to stand up on rough terrain. At the hardest level, success is ==result:21.8% (rough terrain) and 25.3% (beams) above vanilla PPO==. ==caveat:Simulation figures==.",
-    "ko": "고유감각만으로 ==new:질량 분포와 부위별 접촉 상태를 예측==해 거친 지형에서 일어난다. 최고 난도 성공률이 ==result:기본 PPO보다 거친 지형 21.8%, 빔 25.3% 높았다==. ==caveat:시뮬레이션 수치==다."
+    "en": "FR-Net is a reinforcement-learned fall-recovery policy for quadrupeds that ==new:estimates link masses and body contacts from five frames of proprioception== instead of sensing the terrain. In simulation at the hardest level, ==result:it succeeds on 64.1% of beam trials, 25.3% above a PPO policy with proprioception only==.",
+    "ko": "FR-Net은 지형을 감지하는 대신 ==new:다섯 프레임의 고유수용 감각으로 링크 질량과 몸체 접촉을 추정하는== 사족보행 로봇용 강화학습 기반 넘어짐 복구 정책이다. 가장 어려운 단계의 시뮬레이션에서 ==result:beam 시행의 64.1%에 성공하며 고유수용 감각만 쓰는 PPO 정책보다 25.3% 높다==."
   },
-  "hero": "hero.webp",
+  "koSource": "d56b2369fdd9909d74a239b7f3a0cb7d9856fd2101693447fd34fd79b0390feb",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -37,10 +40,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:26:36.206Z",
       "message": null
     }
   }

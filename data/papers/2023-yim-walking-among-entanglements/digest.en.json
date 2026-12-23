@@ -1,0 +1,808 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A quadruped senses cords and vines on its swing legs with a ==new:momentum-based observer that is reset at the start of every swing==, then retracts the leg and steps over. On a Spirit 40 robot it ==result:clears four bungee cords in 3/3 trials, where the default gait succeeds in 0/3==, and it passes 14 of 16 trials over varied obstacles.",
+  "heroFigure": "F4",
+  "overview": {
+    "problem": "Vines, cords and branches catch the legs of walking robots, and standard controllers get stuck on them. Vision cannot tell how stiff an obstacle is, and the small forces on a swing leg are masked by the much larger stance forces just before.",
+    "proposal": "The authors estimate external joint torques from motor encoders and currents only. ==new:The estimate is re-zeroed as each leg leaves stance==, so a simple 2 Nm threshold can flag a stuck leg and trigger a retract, advance and descend motion.",
+    "validation": "All tests run on a Ghost Robotics Spirit 40. ==result:The method clears 12/12 bungee cords, against 0/12 to 6/12 for three open-loop gaits==; always retracting also clears 12/12 but uses more power. ==caveat:Each condition has only three or four trials, and the outdoor run ended in a fall==."
+  },
+  "contributions": [
+    "A momentum-based observer ==new:re-initialized at the stance-to-swing transition==, so that small swing-leg forces are not hidden by leftover stance torque.",
+    "A reactive swing-leg controller that ==new:slides the leg out of contact without knowing obstacle geometry or stiffness==.",
+    "Hardware tests with bungee cords, rope, a rigid beam, mixed obstacles, a soccer net and outdoor vines, using the same estimator and control tuning."
+  ],
+  "terms": [
+    {
+      "term": "Entanglement",
+      "definition": "An obstacle such as a vine, cord, net or bar that catches a leg and resists its forward swing. It may touch any point on the leg, not just the foot."
+    },
+    {
+      "term": "Momentum-based observer (MBO)",
+      "definition": "An estimator that compares measured limb momentum with predicted momentum to obtain external joint torque. It needs no joint acceleration."
+    },
+    {
+      "term": "Swing and stance",
+      "definition": "In stance the foot is on the ground and carries load. In swing it moves through the air to the next foothold."
+    },
+    {
+      "term": "Stuck / free",
+      "definition": "State of a leg. It is stuck when the external torque at hip or knee exceeds +2 Nm during swing, and free when the torque drops below that value."
+    },
+    {
+      "term": "Fmax",
+      "definition": "The largest total obstacle force a swing leg can push through before the robot stops. It is at most friction coefficient times bodyweight, and lower in practice."
+    },
+    {
+      "term": "Fo",
+      "definition": "The peak horizontal force with which an obstacle can oppose the forward motion of a limb."
+    },
+    {
+      "term": "t_down",
+      "definition": "Time before the end of swing at which the leg must extend to reach the ground. The stuck/free state at this moment carries over to the next swing. Its value is not reported."
+    },
+    {
+      "term": "Quad-SDK",
+      "definition": "Open-source software stack for legged robots. The method extends it, and its default gait is the main baseline."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.483,
+        "y1": 0.215
+      },
+      "what": "Block diagram of the planning and control stack with the two added modules.",
+      "howToRead": "Blue boxes are the new modules and black boxes already existed. Follow the joint torque estimate from the observer to the leg controller.",
+      "finding": "The method adds only an observer and a leg controller. The path follower and the predictive controller stay in place.",
+      "originalCaption": "Fig. 2. High-level block diagram of the proposed approach integrated into a planning and controls stack with new contributed modules highlighted in blue.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.57,
+        "y0": 0.066,
+        "x1": 0.87,
+        "y1": 0.208
+      },
+      "what": "Side view of a leg pressed backwards by an obstacle in front of it.",
+      "howToRead": "The robot walks to the right. The straight green arrow is the obstacle force and the curved green arrows are the torques it causes at the joints.",
+      "finding": "An obstacle in front of the leg turns both joints in the same known direction, so torque of the opposite sign can be ignored.",
+      "originalCaption": "Fig. 3. General leg geometry for obstacle-induced torque estimation",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.066,
+        "x1": 0.91,
+        "y1": 0.283
+      },
+      "what": "One complete disentanglement of the back right leg from a bungee cord, with video frames above the torque estimate.",
+      "howToRead": "Each frame is linked to a time in the plot below. Green lines are the hip and knee estimates, the red dashed line is the 2 Nm threshold, and grey bands are stance. The pink trace is foot motion since the previous frame; blue is all earlier motion.",
+      "finding": "The hip torque crosses the threshold late in one swing, so the leg retracts at the start of the next one and lands beyond the cord. The step after that is normal again.",
+      "originalCaption": "Fig. 4. Spirit 40 detects and disentangles from a bungee cord. The back right leg detects entanglement when the hip torque exceeds the threshold near the end of a swing phase (t0 = 0s). During the next swing phase it disentangles via three motions: retract (t1–t2), extend advance (t2–t3), and extend descend (t3–t4). Following disentanglement, the leg reverts to default behavior on the following step. Pink trace indicates the motion of the foot since the previous frame, while blue shows all previous motion of the foot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.489,
+        "y1": 0.208
+      },
+      "what": "The indoor obstacle rack and the outdoor vine field.",
+      "howToRead": "On the left, letters A to D mark the anchor points and blue arrows give heights and spacing. On the right, the inset shows the depth of the vines.",
+      "finding": "Indoor obstacles sit 12.7 cm to 22.9 cm high, compared with a nominal center-of-mass height of 27 cm. The vines are about 8 cm deep.",
+      "originalCaption": "Fig. 5. (Left) Indoor MOCAP testing setup with four anchor points for obstacles. The image shows the mixed stiffness configuration: a rigid plate at anchor A, two bungee cords at anchors B and C, and a rope at anchor D. (Right) Outdoor testing setup in natural entanglement.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.527,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.399
+      },
+      "what": "Front right leg torque estimates without reset, with reset against a strong obstacle, and with reset against a weak one.",
+      "howToRead": "The thick line is the hip and the thin line is the knee. Lines are green during swing (white bands) and grey during stance (grey bands). Compare the start of each swing, first when free and then when obstructed.",
+      "finding": "==result:Without reset, free swings start with torque as high as obstructed ones; with reset they stay low==.",
+      "originalCaption": "Fig. 6. (Top) Without resetting, the Momentum-Based Observer (MBO) retains high torque estimates from stance at the beginning of swing even when no contacts are present (early), potentially masking actual contacts on the swing leg (later). (Middle) Resetting the MBO estimates to zero at the start of stance is a more accurate initialization, allowing easy thresholding to distinguish free (early) and obstructed (later) swing motion. (Bottom) Weak obstacles like a thin wire that is easily broken register as small forces.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.527,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.385
+      },
+      "what": "Torque estimates of the two front legs for a rigid beam, a rope and a soft bungee cord.",
+      "howToRead": "First contact is at 0 s in every panel. Blue is the front left leg, green the front right, and the red dashed line is the threshold. Compare when the lines first cross it.",
+      "finding": "The rigid beam crosses the threshold at once. The rope and the soft bungee cross it only after they have tightened.",
+      "originalCaption": "Fig. 8. Momentum-based Observer (MBO) estimates for the front two legs as the robot walks into obstacles with various stiffnesses. Initial contact occurs at 0s, but the force is not significant enough to warrant reaction until slightly later for the soft bungee cord and stiff rope.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.07,
+        "x1": 0.488,
+        "y1": 0.228
+      },
+      "what": "The robot in outdoor underbrush and in a suspended soccer net.",
+      "howToRead": "The top row is outdoors and the bottom row is the net. Each row shows successive moments from one walk.",
+      "finding": "These are the two hardest settings, with many contacts spread over several legs.",
+      "originalCaption": "Fig. 9. Quadruped robot walks through 8 cm of thick underbrush (Top) and a soccer net suspended 7.6 cm above the ground (Bottom)",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do legged robots get stuck in vines and cords?",
+      "kind": "intro",
+      "lead": "Contact with vegetation cannot be avoided, so a robot must push through what gives way and notice when it is caught. The paper does this with the robot's own joint sensing and a simple leg reaction.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Wheels jam in or crush vegetation, and flying robots do not fit between dense plants. Legs can choose footholds and move around obstructions, but a standard controller that ignores entanglement soon gets stuck.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Sensing the problem is hard for two reasons:\n\n- Stiffness is unknown before contact. Foliage blocks most visual sensors, and what lies behind it can be a twig or a rock.\n- Swing-leg forces that disturb walking are much smaller than bodyweight, and they occur between large stance forces.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier work leaves a gap:\n\n- Collision detection is common on robot arms, which do not see large recurring leg loads.\n- On legs, proprioception is mostly used for foot contact. Methods that locate contacts elsewhere on the leg assume rigid objects.\n- Lidar and radar can see behind foliage but do not reveal stiffness.\n- Sensing skins add hardware and can be damaged.\n- Stepping reflexes have been shown for rigid obstacles such as curbs.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors extend simple stepping reactions to ==new:thin, compliant obstacles that can touch the leg anywhere==, using no added sensors for the detection itself.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methods",
+      "heading": "Estimate torque on the swing leg, then retract, advance and descend",
+      "kind": "method",
+      "lead": "An observer turns encoder and motor current data into external joint torque and is reset at each swing start. When hip or knee torque passes 2 Nm in the direction that blocks progress, the leg slides up and off the obstacle.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The method adds two modules to Quad-SDK, shown in blue in Fig. 2. The observer passes a joint torque estimate to the leg controller. The controller changes the swing motion and leaves the higher-level planner untouched.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Momentum-based observer"
+        },
+        {
+          "type": "text",
+          "md": "The inputs are joint angles, joint velocities and motor torques. Each leg is modeled as a separate serial chain with three joints: ab/ad, hip and knee. The torso is treated as an inertial frame, which assumes steady speed, level posture and light limbs.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{\\beta}(q,\\dot q)=G(q)-C^{T}(q,\\dot q)\\dot q,\\qquad \\dot{\\hat p}=\\tau_m-\\hat{\\beta}(q,\\dot q)+r,\\qquad r=K_O\\,(p-\\hat p)",
+          "number": "3-5",
+          "symbols": [
+            {
+              "symbol": "q,\\ \\dot q",
+              "meaning": "joint angles and joint velocities of one leg"
+            },
+            {
+              "symbol": "G(q)",
+              "meaning": "gravity terms"
+            },
+            {
+              "symbol": "C(q,\\dot q)",
+              "meaning": "matrix of Christoffel symbols (Coriolis and centrifugal terms)"
+            },
+            {
+              "symbol": "\\hat{\\beta}",
+              "meaning": "combined gravity and velocity-dependent term"
+            },
+            {
+              "symbol": "\\tau_m",
+              "meaning": "joint torques applied by the motors"
+            },
+            {
+              "symbol": "p",
+              "meaning": "limb momentum from measurements, inertia matrix M(q) times joint velocity"
+            },
+            {
+              "symbol": "\\hat p",
+              "meaning": "momentum estimated by the observer"
+            },
+            {
+              "symbol": "K_O",
+              "meaning": "diagonal observer gain, 25 Hz for all joints"
+            },
+            {
+              "symbol": "r",
+              "meaning": "first-order estimate of the external joint torque"
+            }
+          ],
+          "purpose": "Gives the external torque on each joint without differentiating joint angles twice. A higher gain responds faster but passes more noise."
+        },
+        {
+          "type": "text",
+          "md": "Inertial parameters are identified from data with an existing method, extended to fit friction. Dry friction is highest in the knees, at 0.44 Nm, and viscous damping is small in all joints.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{f,i}=-c\\,\\mathrm{sign}(\\dot q_i)-d\\,\\dot q_i",
+          "symbols": [
+            {
+              "symbol": "\\tau_{f,i}",
+              "meaning": "friction torque at joint i"
+            },
+            {
+              "symbol": "c",
+              "meaning": "dry friction parameter"
+            },
+            {
+              "symbol": "d",
+              "meaning": "viscous damping parameter"
+            },
+            {
+              "symbol": "\\dot q_i",
+              "meaning": "velocity of joint i"
+            }
+          ],
+          "purpose": "Compensates joint friction, which otherwise limits how small a contact torque can be detected."
+        },
+        {
+          "type": "text",
+          "md": "The estimate does not say where contacts are or how many there are. The authors argue that this is not needed. Obstacles cannot pull on the leg, so only those in front can block it, and they always turn the hip and knee in one direction (Fig. 3). Torque in the opposite direction is ignored.",
+          "sources": [
+            {
+              "section": "II-A.1",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The main change is the reset. In a trot, stance force on a leg is about half the bodyweight, and the observer needs time to decay from it. ==new:The momentum estimate is therefore re-zeroed when the leg leaves stance==, for 30 ms at the start of swing to cover late lift-off and communication delay.",
+          "sources": [
+            {
+              "section": "II-A.2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Entanglement reaction"
+        },
+        {
+          "type": "text",
+          "md": "The authors order reactions by how hard the obstacle is:\n\n1. The obstacle force is below what the leg can push through: keep the gait and push harder.\n2. The force is higher but the geometry is simple: retract the swing leg and step over.\n3. The geometry is moderately complex: change the gait.\n4. The geometry is very complex: replan the path.\n\n==caveat:Only level 2 is developed in this paper==.",
+          "sources": [
+            {
+              "section": "II-B.1",
+              "page": 3
+            },
+            {
+              "section": "II-B.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Retraction** starts when the estimated torque at hip or knee exceeds +2 Nm during swing. The hip is commanded to retract at 15 rad/s while the knee applies a light forward torque of 2 Nm. ==new:The leg stays in contact and slides upward until the obstacle slips off the bottom==, so no obstacle model is needed. Retraction lasts at least 0.1 s.",
+          "sources": [
+            {
+              "section": "II-B.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Extension** starts when the torque falls below 2 Nm or when less than t_down remains in the swing. The foot first advances at a raised height until it is above the foothold, then descends. Fig. 4 shows the full motion on a bungee cord.",
+          "sources": [
+            {
+              "section": "II-B.2",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Gait"
+        },
+        {
+          "type": "text",
+          "md": "The gait period is a compromise. Longer periods make walking less regular: the standard deviation of forward speed is 0.037 m/s at 0.36 s, 0.084 m/s at 0.54 s and 0.198 m/s at 0.75 s. Shorter periods leave too little time to retract, and the knee speed limit of about 20 rad/s sets a floor of 0.31 s. The authors use 0.54 s, against the Quad-SDK default of 0.36 s.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Contact is often detected too late in the swing to finish a retraction. The stuck or free state at t_down is therefore kept, and a leg that is still stuck begins its next swing by retracting.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            },
+            {
+              "section": "II-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Experimental setup"
+        },
+        {
+          "type": "text",
+          "md": "Indoors, motion capture provides body pose and obstacles hang on a rack with anchors A to D (Fig. 5). The commanded speed is 0.5 m/s unless noted. Outdoors, a RealSense T265 camera replaces motion capture and the speed is 0.4 m/s.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Each bungee cord has a rest length of 1.2 m. Its stiffness is about 250 N/m below 8 cm of deflection and about 70 N/m beyond that. The soccer net has 14 cm square openings and hangs at an average height of 7.6 cm.",
+          "sources": [
+            {
+              "section": "II-D.1",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results",
+      "heading": "Does the reaction free the robot, and at what cost?",
+      "kind": "experiment",
+      "lead": "The robot crossed every rack obstacle set in all trials with one tuning, while three simpler gaits always got stuck. It failed in half of the net trials and eventually fell outdoors.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Default",
+              "definition": "Unmodified Quad-SDK gait with 0.07 m step height. Its gait period is set to 0.54 s to match the other tests."
+            },
+            {
+              "name": "High step",
+              "definition": "Same gait with swing clearance raised to 0.2 m."
+            },
+            {
+              "name": "Knee forward",
+              "definition": "Knees point forward, equivalent to walking backwards, so the lower leg slopes down and back."
+            },
+            {
+              "name": "Always retract",
+              "definition": "The retraction motion is used on every step, without detection."
+            },
+            {
+              "name": "Our method",
+              "definition": "Retraction only when the observer reports a stuck leg."
+            },
+            {
+              "name": "Baseline scenario",
+              "definition": "Four bungee cords at heights from 12.7 cm to 22.9 cm, three trials per strategy, 12 obstacles in total."
+            },
+            {
+              "name": "Stiffness scenarios",
+              "definition": "Soft (three bungees in series), rope, rigid aluminum beam, mixed (rigid plate, two bungees and a rope), and soccer net."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Successful trials, obstacles cleared, and mean power and speed when walking freely (Pf, vf) and in contact with obstacles (Po, vo)."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "No reference torque or force measurement is reported for the observer. It is judged from its time plots."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Observer"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 compares the observer with and without reset. ==result:With reset, a simple threshold separates free from obstructed swings, which leftover stance torque masks without it==. A thin wire that snaps gives only a small signal. ==caveat:The paper gives no detection rate or false alarm rate==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Comparison with gaits that do not react"
+        },
+        {
+          "type": "results",
+          "title": "Walking through four elastic obstacles",
+          "columns": [
+            "Strategy",
+            "Successful trials",
+            "Obstacles cleared",
+            "Pf (W)",
+            "Po (W)",
+            "vf (m/s)",
+            "vo (m/s)"
+          ],
+          "rows": [
+            [
+              "Default",
+              "0/3",
+              "0/12",
+              "87",
+              "133",
+              "0.49",
+              "0"
+            ],
+            [
+              "High step",
+              "0/3",
+              "2/12",
+              "126",
+              "191",
+              "0.46",
+              "0"
+            ],
+            [
+              "Knee forward",
+              "0/3",
+              "6/12",
+              "94",
+              "106",
+              "0.43",
+              "0"
+            ],
+            [
+              "Always retract",
+              "3/3",
+              "12/12",
+              "170",
+              "173",
+              "0.41",
+              "0.42"
+            ],
+            [
+              "Our method",
+              "3/3",
+              "12/12",
+              "87",
+              "157",
+              "0.35",
+              "0.17"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "The three failing gaits get stuck in different ways:\n\n- **Default:** the first cord catches in the front knees in every trial.\n- **High step:** success depends on timing. A cord that hits while the foot is rising still jams in the knee.\n- **Knee forward:** cords below the knee are pushed down, but higher ones catch on the torso or hip. It stops at the third obstacle every time.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Always retracting also crosses everything, so the benefit of detection is cost, not success. ==result:In free walking the method uses 87 W, the same as the default gait and about half the 170 W of always retracting==. ==caveat:Among obstacles it is much slower, at 0.17 m/s against 0.42 m/s==, and the power gap shrinks to 157 W against 173 W.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C to III-D",
+          "text": "Stiffness, mixed obstacles and net"
+        },
+        {
+          "type": "results",
+          "title": "Success of the method by obstacle type",
+          "columns": [
+            "Obstacle",
+            "Successful trials"
+          ],
+          "rows": [
+            [
+              "Soft",
+              "3/3"
+            ],
+            [
+              "Rope",
+              "3/3"
+            ],
+            [
+              "Rigid",
+              "3/3"
+            ],
+            [
+              "Mixed",
+              "3/3"
+            ],
+            [
+              "Net",
+              "2/4"
+            ],
+            [
+              "Total",
+              "14/16"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "The estimator and controller were not retuned between obstacles. Fig. 8 shows why this works: the reaction depends on force, not on first touch. The rigid beam triggers it immediately. The rope triggers it only once taut, and the soft bungee only once stretched, ~1.1 s after contact (Fig. 8).",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "The mixed rack puts obstacles of different stiffness on different legs at once, and all three trials succeed. The net is harder. ==caveat:Body height was raised to 35 cm and speed cut to 0.4 m/s, and the robot still got entangled in two of four trials==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Outdoors"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 shows the preliminary test in vines about 8 cm deep. ==result:The method advanced 1.65 m in 6.5 s, while the standard controller fell after 0.33 m==. ==caveat:The robot also fell in the end==, which the authors attribute to the camera-based body state estimate. The number of outdoor trials is not reported.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusions",
+      "heading": "A simple leg reflex is enough for simple entanglements",
+      "kind": "conclusion",
+      "lead": "Existing joint sensing and a small reaction module let a commercial quadruped free its legs without new hardware. Harder cases still need gait changes or replanning.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors see the successful trials as support for their simplifying assumptions. They also state the limits: the implementation covers forward walking only, retraction is planar, and ==caveat:the reaction fails if the retracting leg itself gets stuck==. Obstacles that require climbing or leaping need higher-level planning.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned extensions:\n\n- tests in real underbrush and thickets, with metrics such as maximum speed\n- estimates of contact location and force, or data-driven estimation\n- retraction in three dimensions, including sideways walking, and transfer to bipeds\n- escalation from the simple reflex to full replanning",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Resetting a momentum observer at lift-off is a small change that makes weak swing-phase contacts visible to a fixed threshold.",
+    "The sign of the hip and knee torque is enough to tell a blocking obstacle from a harmless one. Contact location is not needed for this reaction.",
+    "Keeping light forward pressure while raising the foot lets the leg slide off an obstacle of unknown height and stiffness.",
+    "Carrying the stuck state into the next swing handles late detections that leave no time to react.",
+    "Retracting on every step is equally successful and faster among obstacles. Detection pays off mainly when obstacles are sparse."
+  ],
+  "limitations": [
+    {
+      "text": "The method handles forward walking only, and retraction is planar. It fails if the leg gets stuck while retracting.",
+      "by": "author"
+    },
+    {
+      "text": "The outdoor walk ended in a fall blamed on camera-based state estimation. Further outdoor tests need better onboard estimation.",
+      "by": "author"
+    },
+    {
+      "text": "Samples are very small: three trials per condition, four for the net, and an unstated number outdoors. No statistics are given.",
+      "by": "reading"
+    },
+    {
+      "text": "Table I gives power, not energy per distance. In contact, 157 W at 0.17 m/s is about 924 J/m, against about 412 J/m for always retracting, so the method costs more per meter among dense obstacles.",
+      "by": "reading"
+    },
+    {
+      "text": "The observer is judged from example plots. There is no reference force, detection rate, false alarm rate or delay statistic, and obstacle-crossing success is not reported without the reset.",
+      "by": "reading"
+    },
+    {
+      "text": "All baselines are open-loop gaits. No other reactive or contact-detecting method, such as a stepping reflex, is compared.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The caption of Fig. 6 says the observer is reset at the start of stance, while Sections II-A.2 and III-A say at the start of swing.",
+    "The caption of Fig. 7 claims less energy than baseline 4, but Table I reports power. With the printed speeds, energy per distance in contact is higher for the proposed method.",
+    "Equation 1 includes joint friction torque and the text says friction is compensated, but the observer in Equation 4 has no friction term.",
+    "Equation 2 sums from i = 0 to n, which gives n + 1 terms, although the text speaks of n wrenches.",
+    "Table I lists a free-walking speed of 0.35 m/s for the method and 0.49 m/s for the default gait at the same power and commanded speed. The paper does not explain the difference."
+  ]
+}

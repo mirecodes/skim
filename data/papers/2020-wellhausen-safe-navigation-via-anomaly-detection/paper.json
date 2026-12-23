@@ -7,23 +7,26 @@
     "René Ranftl",
     "Marco Hutter"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2020-01",
   "links": {
     "arxiv": "2001.07934",
-    "code": "https://github.com/leggedrobotics/anomaly"
+    "doi": "10.1109/LRA.2020.2967706",
+    "code": "https://github.com/leggedrobotics/anomaly_navigation"
   },
   "projects": [
     "rsl"
   ],
   "tags": [
-    "failure-detection"
+    "failure-detection",
+    "safety-viability"
   ],
   "tldr": {
-    "en": "==new:Trains only on terrain the robot has actually walked over== and treats anything outside that distribution as unsafe. RGB, depth and surface normals together reach ==result:over 95% AUROC==.",
-    "ko": "==new:로봇이 실제로 밟고 지나간 지형만 학습==하고 분포를 벗어나면 위험으로 본다. RGB와 깊이, 표면 법선을 함께 쓴 조합이 ==result:AUROC 95% 이상==을 냈다."
+    "en": "A legged robot learns what safe ground looks like ==new:only from image patches where its feet have stood, using color and geometry==, and treats everything else as unsafe. Normalizing flow on fixed autoencoder features with RGB, gravity-aligned depth and surface normals ==result:reaches 95.14 AUROC, against 94.51 for the best autoencoder and 89.30 for the best Deep SVDD==.",
+    "ko": "다리 달린 로봇은 ==new:발이 실제로 닿았던 이미지 패치만으로 색상과 기하 정보를 이용해== 안전한 지면이 어떤 모습인지 학습하고 그 밖의 모든 것은 위험하다고 본다. 고정된 오토인코더 특징 위에 normalizing flow를 얹고 RGB, 중력 정렬 깊이, 표면 법선을 입력하면 ==result:AUROC 95.14를 기록해 최고 오토인코더의 94.51과 최고 Deep SVDD의 89.30을 넘어선다==."
   },
-  "hero": "hero.webp",
+  "koSource": "ea36a602e24f728d47cedfed8775e2e4c570b8efecebe8e2db4e2e1a417bfc78",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:52:01.444Z",
       "message": null
     }
   }

@@ -20,10 +20,11 @@
     "fault-tolerance"
   ],
   "tldr": {
-    "en": "An autoencoder trained on normal gait ==new:flags leg damage by its reconstruction loss==. On real robot data it marks ==result:99.89% (LF) and 96.86% (RF) of damaged samples== as anomalous.",
-    "ko": "정상 보행만 학습한 오토인코더의 ==new:재구성 손실로 다리 손상을 감지==한다. 실물 데이터에서 ==result:손상 샘플의 99.89%(LF)와 96.86%(RF)를 이상으로 판정==했다."
+    "en": "A small autoencoder ==new:learns intact pronking from a real quadruped's proprioception and flags a lost limb by its reconstruction error==. Run offline, ==result:it flags 99.89% (left-front) and 96.86% (right-front) of damaged samples, but passes only 84.39% and 82.48% of normal ones==.",
+    "ko": "작은 autoencoder가 ==new:실제 사족 로봇의 고유수용성 감각으로 정상 pronking을 학습하고 재구성 오차로 손실된 다리를 찾아낸다==. 오프라인 실험에서 ==result:손상된 샘플은 99.89%(left-front)와 96.86%(right-front)를 탐지하지만 정상 샘플은 84.39%와 82.48%만 정상으로 통과시킨다==."
   },
-  "hero": "hero.webp",
+  "koSource": "8b0f6999a60456653f4851d4d16323ccdad004c4e01df66d51ba3c269a337b11",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:54:47.466Z",
       "message": null
     }
   }

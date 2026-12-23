@@ -19,13 +19,15 @@
     "rsl"
   ],
   "tags": [
-    "robust-locomotion"
+    "robust-locomotion",
+    "fall-recovery"
   ],
   "tldr": {
-    "en": "==new:Learns directly on physical robots with a world model and no simulator==. A quadruped ==result:learns to roll over, stand and walk in about one hour==.",
-    "ko": "==new:시뮬레이터 없이 실제 로봇에서 월드 모델로 바로 학습==한다. 사족 로봇이 ==result:약 1시간 만에 뒤집기와 일어서기, 걷기를 익혔다==."
+    "en": "The Dreamer world-model algorithm is ==new:trained online on four physical robots, with no simulator or demonstrations==. ==result:A quadruped learns to roll over, stand and walk in 1 hour, while SAC only learns to roll over==.",
+    "ko": "Dreamer 월드 모델 알고리즘을 ==new:시뮬레이터나 시연 없이 실제 로봇 4대에서 온라인으로 학습시켰다==. ==result:사족보행 로봇은 1시간 만에 뒤집기, 일어서기, 걷기를 배웠고 SAC는 뒤집기만 배웠다==."
   },
-  "hero": "hero.webp",
+  "koSource": "3cf8d2b39ffcbbdfc6f1aabe847ebb8800d6729a9a8a0ea4733acfb2f8102bb6",
+  "hero": "F3.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:07:47.450Z",
       "message": null
     }
   }

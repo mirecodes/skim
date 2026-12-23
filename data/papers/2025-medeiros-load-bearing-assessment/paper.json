@@ -10,10 +10,11 @@
     "Claudio Semini",
     "Victor Barasuol"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2025-10",
   "links": {
     "arxiv": "2510.21369",
+    "doi": "10.1109/LRA.2025.362624",
     "video": "https://www.youtube.com/watch?v=uTiwrigGOVU"
   },
   "projects": [
@@ -21,14 +22,16 @@
   ],
   "tags": [
     "unstable-ground",
-    "failure-detection"
+    "failure-detection",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "The robot ==new:presses each foothold with a planned load and rejects it if the foot sinks more than 3 cm==. It ==result:crosses collapsing planks and rocks== without special sensors.",
-    "ko": "궤적 최적화로 구한 힘만큼 ==new:발로 지형을 눌러 보고 3cm 넘게 밀리면 그 발판을 버린다==. 특수 센서 없이 ==result:무너지는 판자와 암석 지형을 횡단==했다."
+    "en": "A quadruped presses each new foothold with ==new:the ground forces that its own planned stride will need there==, and pulls the foot back if the ground gives way. On a real Aliengo it ==result:crosses tilting planks on which an MPC without probing gets its legs trapped==, in 6.5 minutes on average.",
+    "ko": "사족 로봇은 새 발디딤점을 누를 때 ==new:자신이 계획한 보폭이 그곳에서 필요로 할 지면 반력==을 사용하고, 지면이 무너지면 발을 거둬들인다. 실제 Aliengo에서 ==result:probing 없는 MPC는 다리가 끼는 기울어지는 판자를 건너며==, 평균 6.5분이 걸린다."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "a9698bb93e4bd2fc928104ceea0519b64c618bee21891246d0bd135bb588b615",
+  "hero": "F2.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -38,10 +41,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:26:36.176Z",
       "message": null
     }
   }

@@ -1,0 +1,881 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "MUSE는 IMU, 다리 기구학, 카메라 또는 LiDAR odometry를 융합하며 ==new:slip detector가 작동할 때마다 leg odometry를 덜 신뢰한다==. 야외 FSC dataset에서 ==result:10 m 구간 translational RPE는 0.11 m로 VILENS의 0.15 m, Pronto의 0.34 m보다 낮다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "발이 미끄러지면 leg odometry가 drift하며 카메라와 LiDAR는 느리거나 고장 날 수 있다. Pronto는 발이 미끄러지지 않는다고 가정하고 VILENS는 실시간으로 컨트롤러에 피드백을 주는 것이 입증되지 않았다.",
+    "proposal": "MUSE는 추정을 attitude observer와 위치·속도용 선형 Kalman filter로 나눈다. ==new:기구학 기반 slip detector가 미끄러지는 동안 leg odometry 공분산을 키워서== 필터가 다른 센서에 더 의존하게 한다.",
+    "validation": "Aliengo가 MUSE를 제어 루프에 넣은 채 계단, 바위, 미끄러운 구간을 약 60 m 걷고 ANYmal B300의 240 m 데이터셋은 오프라인으로 재생한다. ==result:카메라나 LiDAR 없이 ATE는 2.38 m로 TSIF의 4.40 m보다 낮다==. ==caveat:LiDAR와 IMU만 쓰는 DLIO는 여전히 MUSE보다 translational error가 작다==."
+  },
+  "contributions": [
+    "==new:전용 slip detection 모듈==을 갖춘 multi-sensor 추정 파이프라인이며 저자들은 이것이 최초라고 본다.",
+    "실시간 사용: 실제 Aliengo 실험에서 ==new:MUSE가 base pose와 속도를 MPC에 공급한다==.",
+    "두 로봇에서의 평가: 실내에서는 Aliengo로 온라인, 야외에서는 ANYmal B300으로 오프라인 평가하며 slip detection이 없는 변형과 exteroception이 없는 변형도 포함한다.",
+    "오픈소스 코드."
+  ],
+  "terms": [
+    {
+      "term": "P-MUSE",
+      "definition": "카메라나 LiDAR odometry 없이 고유수용성(proprioceptive) 센서만 사용하는 MUSE 버전."
+    },
+    {
+      "term": "SD",
+      "definition": "Slip detection 모듈. 몸체 좌표계에서 발의 목표 속도·위치와 측정 속도·위치를 비교하고 두 개의 임계값을 사용한다."
+    },
+    {
+      "term": "NLO",
+      "definition": "자세 추정용 비선형 observer. 전역적으로 안정하며 두 번째 필터에 안전한 선형화 지점을 제공한다."
+    },
+    {
+      "term": "XKF",
+      "definition": "eXogenous Kalman Filter. 자기 추정값이 아니라 NLO의 추정값을 중심으로 선형화하므로 NLO의 전역 안정성을 유지하면서 거의 최적에 가까운 잡음 처리를 더한다."
+    },
+    {
+      "term": "ATE",
+      "definition": "Absolute Trajectory Error: 추정 궤적과 실제 궤적의 전체적인 불일치. 전역 정확도를 반영한다."
+    },
+    {
+      "term": "RPE",
+      "definition": "Relative Pose Error: 일정 거리 동안의 drift이며 translation과 rotation으로 구분해 제시한다. 거리는 Aliengo에서 1 m, FSC dataset에서 10 m이다."
+    },
+    {
+      "term": "Pseudo-north",
+      "definition": "navigation frame의 상수 벡터를 카메라 또는 LiDAR의 방향으로 몸체 좌표계에 회전시킨 것. 자력계 측정값을 대신한다."
+    },
+    {
+      "term": "FSC dataset",
+      "definition": "영국 Fire Service College에서 ANYmal B300을 기록한 데이터. 32.5 m × 42.5 m 크기의 모의 석유 시추 설비에 고인 물, 기름 찌꺼기, 자갈, 진흙이 있다."
+    },
+    {
+      "term": "T265",
+      "definition": "어안 렌즈 두 개와 IMU를 갖춘 Intel Realsense 트래킹 카메라. 최대 200 Hz로 pose와 twist를 출력한다."
+    },
+    {
+      "term": "KISS-ICP",
+      "definition": "point-to-point ICP 기반 LiDAR odometry. pose만 출력한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.098,
+        "y0": 0.073,
+        "x1": 0.473,
+        "y1": 0.219
+      },
+      "what": "센서에서 odometry까지 이어지는 MUSE 파이프라인.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 파란색은 외수용성(카메라, LiDAR) 센서, 주황색은 고유수용성(IMU, 엔코더, force/torque 센서) 센서, 빨간색은 추정 핵심부, 초록색은 출력이다. JS는 joint state, KD는 kinematics and dynamics, GRF는 ground reaction forces이다.",
+      "finding": "카메라 또는 LiDAR odometry, slip detection, leg odometry가 attitude observer와 Kalman filter에 입력되고 필터가 pose와 twist를 출력한다.",
+      "originalCaption": "Fig. 2: MUSE utilizes two exteroceptive sensors (ES): Camera and LiDAR, and three proprioceptive sensors (PS): IMU, encoders, force/torque sensors. It comprises five main components: camera odometry or LiDAR odometry, an attitude observer (AO), slip detection (SD), leg odometry (LO), and a sensor fusion algorithm (SF). The AO includes a nonlinear observer (NLO) and an eXogenous Kalman Filter (XKF). The SD and LO include joint state (JS), robot kinematics/dynamics (KD), ground reaction forces (GRF), and leg odometry models. The SF utilizes a Kalman filter to estimate odometry.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.082,
+        "y0": 0.069,
+        "x1": 0.489,
+        "y1": 0.213
+      },
+      "what": "Aliengo 폐루프 시험을 위한 실내 코스.",
+      "howToRead": "주행 중 네 장면이다. 첫 사진의 빨간 영역이 미끄러운 구간이며 그 뒤에 바위와 낮은 계단이 있다.",
+      "finding": "한 바퀴에 계단, 느슨한 바위, 미끄러운 구간이 모두 들어 있으며 로봇은 이를 세 번 반복한다.",
+      "originalCaption": "Fig. 3: During the closed-loop experiment, Aliengo walked up and down the stairs, then on rocks and slippery terrain, repeating these tasks three times.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.067,
+        "x1": 0.925,
+        "y1": 0.284
+      },
+      "what": "MUSE의 네 가지 변형과 ground truth에 대한 Aliengo의 시간별 추정 위치와 방향.",
+      "howToRead": "왼쪽 열은 x, y, z이고 오른쪽 열은 roll, pitch, yaw이다. 파란색은 ground truth이다. 회색 띠는 바위 구간이고 빨간 띠는 미끄러운 구간이다. z 그래프에서 보라색 선(P-MUSE)과 초록색 선(SD 없는 P-MUSE)을 비교한다.",
+      "finding": "카메라가 있으면 z가 ground truth를 따라간다. 카메라가 없으면 z가 drift하며 ==result:slip detection을 쓸 때 drift가 쓰지 않을 때보다 작다==.",
+      "originalCaption": "Fig. 4: Aliengo on uneven terrain: Comparison of position and orientation estimations between the GT and MUSE, MUSE without the SD module (MUSE with no SD), Proprioceptive MUSE (P-MUSE), and P-MUSE without the SD module (P-MUSE with no SD). The grey shaded areas indicate that the robot is walking on rocks, while the red ones indicate when the robot is walking on the slippery patch. The position plot (left) shows that the drift is higher when SD is not active.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.395,
+        "x1": 0.487,
+        "y1": 0.601
+      },
+      "what": "폐루프 주행 중 MUSE와 모션 캡처로 얻은 base 선속도.",
+      "howToRead": "축마다 한 행이며 약 188초에서 230초까지를 보여 준다(캡션에는 185초에서 230초로 적혀 있다). 파란색은 ground truth이고 주황색은 MUSE이다. 피크의 높이를 비교한다.",
+      "finding": "MUSE는 세 축 모두에서 보행 리듬을 따라가지만 ==caveat:피크가 ground truth를 자주 넘어선다==.",
+      "originalCaption": "Fig. 5: Aliengo on uneven terrain: Ground Truth (GT) vs. Linear Velocity estimated by MUSE during the closed-loop experiment, zoom into the time interval [185-230] s.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6a",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.068,
+        "x1": 0.489,
+        "y1": 0.28
+      },
+      "what": "DLIO와 MUSE에 대한 FSC 궤적의 위에서 본 모습.",
+      "howToRead": "파란색은 ground truth, 주황색은 DLIO, 노란색은 MUSE이다. 축 단위는 미터이다.",
+      "finding": "두 추정 모두 세 바퀴에 걸쳐 ground truth를 거의 덮는다.",
+      "originalCaption": "(a) FSC-Dataset: ground-truth trajectory (blue) vs. estimated trajectories using DLIO and MUSE",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6b",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.3095,
+        "x1": 0.489,
+        "y1": 0.518
+      },
+      "what": "고유수용성 추정기 두 가지에 대한 FSC 궤적의 위에서 본 모습.",
+      "howToRead": "파란색은 ground truth, 주황색은 TSIF, 노란색은 P-MUSE이다. 각 바퀴가 파란색 궤적에서 얼마나 회전하거나 이동했는지 살핀다.",
+      "finding": "==result:P-MUSE가 TSIF보다 ground truth에 더 가깝게 유지된다==. 다만 둘 다 수 미터씩 drift한다.",
+      "originalCaption": "(b) FSC-Dataset: ground-truth trajectory (blue) vs. estimated trajectory using TSIF and P-MUSE",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "사족보행 상태 추정기는 왜 slip을 알아야 하는가?",
+      "kind": "intro",
+      "lead": "고유수용성 추정기는 빠르지만 특히 무르거나 미끄러운 지면에서 drift하고 카메라와 LiDAR는 정확하지만 느리며 고장 날 수 있다. MUSE는 둘을 결합하고 slip을 검출하는 모듈을 더한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Leg odometry는 발이 지면에서 움직이지 않는다는 전제에 의존한다. 이 전제가 깨지면 추정값이 drift한다. 이상치 필터링, slip 모델링, robust cost function은 이 drift를 줄이지만 없애지는 못하므로 낮은 drift의 pose를 얻으려면 외수용성 센서가 필요하다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 multi-sensor 추정기에는 빈틈이 있다.\n\n- Pronto는 스테레오 비전, LiDAR, IMU, 다리 기구학을 융합하지만 slip이 없다고 가정한다.\n- Teng et al.의 slip 허용 InEKF와 STEP은 카메라에 크게 의존한다.\n- VILENS는 모든 센서를 factor graph로 융합하지만 컨트롤러에 실시간 피드백을 주는 것은 보이지 않았다.\n- Leg-KILO는 loop closure에 의존하는데 이는 추정값을 튀게 만들 수 있어 피드백 제어에 적합하지 않다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "MUSE는 attitude observer, leg odometry, Kalman filter를 갖춘 저자들의 이전 고유수용성 추정기를 확장한다. ==new:카메라 또는 LiDAR odometry와 저자들의 slip detector를 더하고 제어 루프 안에서 동작한다==.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "State Estimator Formulation",
+      "heading": "먼저 자세를 구하고 그다음 미끄러지는 다리를 낮게 반영하는 선형 필터를 쓴다",
+      "kind": "method",
+      "lead": "MUSE는 두 단계 observer로 자세를 추정한 뒤 선형 시변 Kalman filter로 속도와 위치를 융합한다. Slip은 leg odometry의 공분산을 통해서만 필터에 들어간다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "입력은 IMU, 관절 엔코더, 관절 토크, 카메라 또는 LiDAR이다. 출력은 관성 navigation frame에서의 base pose와 twist이다. Fig. 2는 다섯 모듈을 보여 준다. 카메라 또는 LiDAR odometry, attitude observer, slip detection, leg odometry, sensor fusion이다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "카메라와 LiDAR odometry"
+        },
+        {
+          "type": "text",
+          "md": "MUSE는 기존 시스템의 odometry를 받아 쓴다. Aliengo는 최대 200 Hz로 pose와 twist를 주는 T265 카메라를 쓴다. ANYmal 데이터셋은 약 10 Hz의 Velodyne VLP16과 KISS-ICP를 쓰며 pose만 얻는다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "접촉 추정"
+        },
+        {
+          "type": "text",
+          "md": "각 발의 ground reaction force는 전신 운동방정식과 관절 토크로 계산한다. 힘의 norm이 임계값 F_min을 넘으면 그 다리를 접촉 중으로 본다. 접촉점은 발 중심에 고정한다. ANYmal은 관절 토크를 측정하고 Aliengo는 모터 전류로 추정한다. F_min의 값은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "1-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Leg odometry와 slip detection"
+        },
+        {
+          "type": "text",
+          "md": "각 stance 다리는 관절 운동과 몸체 회전으로부터 base 속도의 추정값 하나를 준다. Leg odometry는 모든 stance 다리에 대한 평균이다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "3-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{x}^b_\\ell=-\\alpha_\\ell\\left(J_\\ell(q_\\ell)\\dot{q}-\\omega^b\\times x^b_\\ell\\right),\\qquad \\dot{x}^b=\\frac{1}{n_s}\\sum_{\\ell}\\dot{x}^b_\\ell",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\dot{x}^b_\\ell",
+              "meaning": "몸체 좌표계에서 다리 ℓ이 base 속도에 기여하는 값(식 3에는 점 없이 인쇄되어 있다)"
+            },
+            {
+              "symbol": "\\alpha_\\ell",
+              "meaning": "다리 ℓ의 접촉 상태: stance이면 1, 아니면 0"
+            },
+            {
+              "symbol": "J_\\ell(q_\\ell)",
+              "meaning": "관절 위치 q_ℓ에서의 다리 ℓ의 Jacobian"
+            },
+            {
+              "symbol": "\\dot{q}",
+              "meaning": "관절 속도"
+            },
+            {
+              "symbol": "\\omega^b",
+              "meaning": "몸체의 각속도"
+            },
+            {
+              "symbol": "x^b_\\ell",
+              "meaning": "몸체 좌표계에서 다리 ℓ의 발 위치"
+            },
+            {
+              "symbol": "\\dot{x}^b",
+              "meaning": "leg odometry로 구한 base 속도"
+            },
+            {
+              "symbol": "n_s",
+              "meaning": "stance 다리의 수"
+            }
+          ],
+          "purpose": "관절과 자이로스코프 측정값을 base 속도 측정값으로 바꾸며 stance 발이 미끄러지지 않을 때만 유효하다."
+        },
+        {
+          "type": "text",
+          "md": "Slip은 발마다 목표 운동과 측정 운동을 비교해 검출한다. 속도 차이와 위치 차이가 모두 각각의 임계값 ε_v와 ε_p를 넘으면 그 다리를 slip으로 표시한다. 여러 다리가 동시에 표시될 수 있다. 임계값은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\overline{\\Delta V}=\\sqrt{\\sum_{i=x,y,z}\\left(\\frac{{}_d\\dot{x}^b_{f_i}-\\dot{x}^b_{f_i}}{|{}_d\\dot{x}^b_{f_i}|+m}\\right)^2},\\qquad \\Delta P=\\left\\|{}_dx^b_{f_i}\\right\\|-\\left\\|x^b_{f_i}\\right\\|",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "발의 목표 속도와 측정 속도 사이의 정규화된 차이"
+            },
+            {
+              "symbol": "\\Delta P",
+              "meaning": "발의 목표 위치와 측정 위치의 norm 차이"
+            },
+            {
+              "symbol": "{}_d\\dot{x}^b_{f_i},\\ \\dot{x}^b_{f_i}",
+              "meaning": "몸체 좌표계에서 발의 목표 속도와 측정 속도"
+            },
+            {
+              "symbol": "{}_dx^b_{f_i},\\ x^b_{f_i}",
+              "meaning": "몸체 좌표계에서 발의 목표 위치와 측정 위치"
+            },
+            {
+              "symbol": "m",
+              "meaning": "0으로 나누는 것을 막는 튜닝 파라미터"
+            }
+          ],
+          "purpose": "발이 미끄러지는지 표시하기 위해 임계값과 비교하는 두 가지 양을 제공한다."
+        },
+        {
+          "type": "text",
+          "md": "한 다리 이상이 미끄러지면 ==new:필터는 leg odometry 공분산 R1을 키우므로== 잘못된 다리 속도가 base 추정에 미치는 영향이 줄어든다. 얼마나 키우는지는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Attitude observer"
+        },
+        {
+          "type": "text",
+          "md": "자세는 두 단계로 추정한다. 전역적으로 안정한 비선형 observer가 유계인 첫 추정값을 준다. 이어서 XKF가 그 추정값을 중심으로 선형화하여 다듬는다. 상태는 방향 쿼터니언과 자이로스코프 bias(7개 값)이고 입력은 자이로스코프 측정값이다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "보정에는 측정 가속도와 방향 기준이라는 두 벡터를 쓴다. 모터와 금속 구조물이 자력계를 교란하므로 ==new:저자들은 대신 카메라 또는 LiDAR의 방향으로 \"pseudo-north\" 벡터를 만든다==.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "Sensor fusion"
+        },
+        {
+          "type": "text",
+          "md": "Kalman filter가 base 위치와 속도(6개 값)를 추정한다. 입력은 추정된 자세로 회전하고 중력을 보정한 측정 가속도이다. 자세를 미리 구하므로 이 필터는 선형 시변이며 저자들에 따르면 유한 시간 안에 발산할 수 없다.",
+          "sources": [
+            {
+              "section": "II-E",
+              "equation": "7",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{\\hat{x}}=f_x+K(z-h_x),\\qquad \\dot{P}=FP+PF^T-KHP+Q,\\qquad K=PH^TR^{-1}",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "\\hat{x}",
+              "meaning": "navigation frame에서 추정한 base 위치와 속도"
+            },
+            {
+              "symbol": "f_x",
+              "meaning": "process model: 속도와 입력 가속도를 쌓은 것"
+            },
+            {
+              "symbol": "z",
+              "meaning": "측정 벡터"
+            },
+            {
+              "symbol": "h_x",
+              "meaning": "예측 측정값"
+            },
+            {
+              "symbol": "K",
+              "meaning": "Kalman gain"
+            },
+            {
+              "symbol": "P",
+              "meaning": "상태 추정의 공분산"
+            },
+            {
+              "symbol": "F,\\ H",
+              "meaning": "process model과 measurement model의 상수 행렬(식 9와 10)"
+            },
+            {
+              "symbol": "Q,\\ R",
+              "meaning": "process noise와 measurement noise의 공분산"
+            }
+          ],
+          "purpose": "IMU로 위치와 속도를 예측하고 leg odometry와 카메라 또는 LiDAR odometry로 보정한다."
+        },
+        {
+          "type": "equation",
+          "tex": "R=\\begin{bmatrix}R_1&0_3&0_3\\\\0_3&R_2&0_3\\\\0_3&0_3&R_3\\end{bmatrix}\\quad\\text{or}\\quad R=\\begin{bmatrix}R_1&0_3\\\\0_3&R_2\\end{bmatrix}",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "R_1",
+              "meaning": "leg odometry 속도의 공분산이며 slip 동안 커진다"
+            },
+            {
+              "symbol": "R_2",
+              "meaning": "9개 값인 경우 카메라 속도의 공분산"
+            },
+            {
+              "symbol": "R_3",
+              "meaning": "카메라 또는 LiDAR 위치의 공분산"
+            },
+            {
+              "symbol": "0_3",
+              "meaning": "3×3 영행렬"
+            }
+          ],
+          "purpose": "각 센서를 얼마나 신뢰할지 정한다. Slip이 융합에 작용하는 유일한 지점이다."
+        },
+        {
+          "type": "text",
+          "md": "T265를 쓰면 측정값은 다리 속도, 카메라 속도, 카메라 위치의 9개 값이다. KISS-ICP를 쓰면 다리 속도와 LiDAR 위치의 6개 값이다. 필터는 IMU와 관절 센서의 주기로 동작하며 카메라 또는 LiDAR 보정은 도착할 때만 적용한다.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experimental Results",
+      "heading": "MUSE는 얼마나 정확하며 slip detection은 얼마나 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "MUSE는 Pronto와 VILENS보다 translational drift가 작고 고유수용성 버전은 TSIF보다 실제 경로에 더 가깝게 끝난다. Slip detection은 주로 카메라나 LiDAR를 쓸 수 없을 때 도움이 된다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Aliengo, 폐루프",
+              "definition": "crawl gait로 조이스틱 명령을 받아 약 60 m를 이동한다. 계단, 바위, 미끄러운 구간을 세 바퀴 돈다. MUSE는 100 Hz의 MPC에 입력을 주고 MPC는 1000 Hz의 관절 PD 컨트롤러에 명령한다. 컴퓨터: Intel NUC i7, 32 GB."
+            },
+            {
+              "name": "ANYmal B300, FSC dataset",
+              "definition": "기록된 주행의 오프라인 재생: 0.3 m/s의 trot, 세 바퀴, 33분 동안 240 m. 외수용성 센서는 LiDAR이다."
+            },
+            {
+              "name": "MUSE 변형",
+              "definition": "전체 MUSE, slip detection이 없는 MUSE(no SD), P-MUSE(고유수용성만 사용), SD 없는 P-MUSE."
+            },
+            {
+              "name": "기준 방법",
+              "definition": "Aliengo에는 T265. FSC에는 DLIO(LiDAR와 IMU), Pronto와 VILENS(외수용성과 고유수용성), TSIF(고유수용성만). Loop closure는 쓰지 않는다."
+            },
+            {
+              "name": "지표",
+              "definition": "전체 궤적에 대한 ATE, 1 m(Aliengo) 또는 10 m(FSC) 구간의 translation과 rotation RPE, 출력 주파수."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Aliengo에는 Vicon 모션 캡처. FSC에는 Leica T16 total station과 ICP 및 IMU 기반 SLAM을 결합한 것."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "컨트롤러와 루프 닫기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3이 코스를 보여 준다. ==new:MUSE는 주행 내내 MPC에 base pose와 속도를 공급했다==. 1000 Hz로 동작했고 각 모듈은 평균 0.05 ms가 걸렸다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "평탄하지 않은 지형의 Aliengo, 1 m 구간 RPE",
+          "columns": [
+            "방법",
+            "ATE [m]",
+            "RPE [m]",
+            "RPE [°]",
+            "주파수 [Hz]"
+          ],
+          "rows": [
+            [
+              "T265",
+              "0.24",
+              "0.10",
+              "0.35",
+              "200"
+            ],
+            [
+              "MUSE",
+              "0.24",
+              "0.08",
+              "0.25",
+              "1000"
+            ],
+            [
+              "MUSE no SD",
+              "0.25",
+              "0.09",
+              "0.26",
+              "1000"
+            ],
+            [
+              "P-MUSE",
+              "0.57",
+              "0.10",
+              "0.27",
+              "1000"
+            ],
+            [
+              "P-MUSE no SD",
+              "0.67",
+              "0.12",
+              "0.27",
+              "1000"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "MUSE와 T265의 ATE는 0.24 m로 같다. ==result:MUSE는 1 m 구간에서 drift가 더 작아 0.08 m와 0.25°이며 카메라는 0.10 m와 0.35°이다==. 또한 다섯 배 빠르게 동작한다.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==result:Slip detection은 P-MUSE의 ATE를 0.67 m에서 0.57 m로 낮춘다==. ==caveat:카메라가 있으면 이득은 0.01 m에 불과하다==. 카메라 odometry가 이미 drift를 보정하기 때문이다. Fig. 4는 고유수용성 drift의 대부분이 수직 방향임을 보여 준다. 구간 중 미끄러운 곳뿐 아니라 바위 위에서의 slip도 포함된다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "4",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "컨트롤러에는 선속도가 필요하며 Fig. 5에 나와 있다. 추정값은 ground truth를 충분히 가깝게 따라가서 로봇이 목표 궤적을 추종할 수 있다. ==caveat:속도 오차는 수치로 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "ANYmal B300의 FSC dataset"
+        },
+        {
+          "type": "results",
+          "title": "FSC dataset, 10 m 구간 RPE",
+          "columns": [
+            "방법",
+            "ATE [m]",
+            "RPE [m]",
+            "RPE [°]",
+            "주파수 [Hz]"
+          ],
+          "rows": [
+            [
+              "DLIO",
+              "0.14",
+              "0.09",
+              "1.9",
+              "100"
+            ],
+            [
+              "Pronto",
+              "N.A.",
+              "0.34",
+              "N.A.",
+              "400"
+            ],
+            [
+              "VILENS",
+              "N.A.",
+              "0.15",
+              "1.14",
+              "400"
+            ],
+            [
+              "MUSE",
+              "0.17",
+              "0.11",
+              "1.78",
+              "400"
+            ],
+            [
+              "MUSE no SD",
+              "0.18",
+              "0.12",
+              "1.85",
+              "400"
+            ],
+            [
+              "TSIF",
+              "4.40",
+              "0.05",
+              "1.96",
+              "400"
+            ],
+            [
+              "P-MUSE",
+              "2.38",
+              "0.12",
+              "1.93",
+              "400"
+            ],
+            [
+              "P-MUSE no SD",
+              "2.57",
+              "0.15",
+              "1.96",
+              "400"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Translational RPE는 Pronto보다 67.6% 낮고 VILENS보다 26.7% 낮다==. ==caveat:rotational RPE는 VILENS가 더 낮아 1.14°이고 MUSE는 1.78°이다==. 두 시스템 모두 ATE가 없어서 전역 정확도는 비교할 수 없다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "DLIO와 비교하면 ==caveat:MUSE는 ATE가 3 cm 나쁘고 translational RPE는 2 cm 나쁘다==. 저자들은 ATE가 더 높은 이유를 잡음이 많은 leg odometry로 설명한다. MUSE는 rotational RPE가 약간 낮고(1.78° 대 1.9°) ==result:100 Hz가 아니라 400 Hz로 동작한다==. Fig. 6a에서 둘 다 ground truth를 거의 덮는다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6a",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6a"
+        },
+        {
+          "type": "text",
+          "md": "고유수용성 방법 중에서는 ==result:P-MUSE가 TSIF보다 ATE를 45.9% 줄여 4.40 m에서 2.38 m가 된다==. ==caveat:10 m 구간에서는 TSIF가 더 좋아 translational RPE가 0.05 m이고 P-MUSE는 0.12 m이다==. 저자들은 TSIF의 작은 오차가 시간이 지나며 누적된다고 설명한다. Fig. 6b는 두 경로를 보여 준다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6b",
+              "table": "II",
+              "page": 6
+            },
+            {
+              "section": "I-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6b"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Discussion",
+      "heading": "더 높은 주파수가 약간 더 큰 오차를 감수할 만한가?",
+      "kind": "experiment",
+      "lead": "저자들은 제어 안정성에는 몇 센티미터의 오차보다 갱신 주파수가 더 중요하다고 주장한다. 이를 실험이 아니라 제어 이론과 문헌으로 뒷받침한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "계단식(cascaded) 컨트롤러에서는 추정기가 제어 루프보다 훨씬 빨리 수렴해야 한다. 그래서 저자들은 오차가 약간 더 크더라도 100 Hz의 DLIO보다 400 Hz의 MUSE를 선호한다. ==caveat:추정기 오차와 제어 안정성의 관계는 향후 연구로 남겨 두었다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "임계값 기반 slip detection은 오검출과 미검출 사이에서 균형을 맞춰야 한다. 저자들은 파라미터 튜닝과 보행 중 동적 조정으로 둘 다 줄였다고 말하지만 검출률은 제시하지 않는다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 세 가지 약점을 든다.\n\n- 관절 마찰이 접촉 추정을 떨어뜨릴 때가 있으며 그에 따라 slip detection과 leg odometry도 나빠진다.\n- 검출기가 일부 slip을 놓친다. 확률적 또는 학습 기반 검출기가 더 많은 경우를 다룰 수 있다.\n- 접촉점이 발 중심에 고정되어 있어 구르는 발과 구형 발을 고려하지 않는다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "로봇 위에서 동작하는 모듈식 추정기이며 접촉과 slip은 더 다듬어야 한다",
+      "kind": "conclusion",
+      "lead": "MUSE는 두 로봇에서 신뢰할 만한 pose와 속도를 제공하며 그중 한 로봇에서는 피드백 제어에 쓰였다. 더 나은 접촉 추정, 더 넓은 범위의 slip detection, 움직이는 주변 환경은 아직 남은 과제이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 위의 세 가지 약점을 고치는 것 외에 움직이는 물체, 사람, 동물에 대응하는 카메라 및 LiDAR odometry를 계획한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Slip 동안 leg odometry 공분산을 키우는 것은 어떤 Kalman 계열 추정기에서든 slip detector를 활용하는 간단한 방법이다.",
+    "Slip detection은 주로 exteroception이 없을 때 효과가 있다. Aliengo에서 P-MUSE는 ATE가 0.10 m 줄지만 카메라가 있으면 0.01 m뿐이다.",
+    "자세를 먼저 추정하면 위치와 속도 필터를 선형으로 유지할 수 있다.",
+    "LiDAR에 다리 기구학을 더하면 정확도가 아니라 주파수와 중복성이 늘어난다. DLIO가 translation에서 여전히 약간 앞선다.",
+    "ATE와 RPE를 함께 읽어야 한다. TSIF는 translational RPE가 가장 낮지만 ATE는 가장 높다."
+  ],
+  "limitations": [
+    {
+      "text": "Slip detector가 일부 사건을 놓치며 관절 마찰이 detector가 의존하는 접촉 추정을 교란할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "접촉점이 발 중심에 고정되어 있어 구름 접촉이 접촉 상태와 ground reaction force에 오차를 일으킨다.",
+      "by": "author"
+    },
+    {
+      "text": "폐루프 사용은 crawl gait로 한 번 실내에서 달린 실험으로만 보였다. 야외 결과는 오프라인 재생이며 반복 시행이나 분산은 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Slip detection은 궤적 오차로만 평가된다. 검출률, 임계값, 공분산 변화는 보고되지 않았고 오차를 지형별로 나누지도 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "센서 고장에 대한 강건성을 주장하지만 주행 중에 센서를 끄는 시험은 없다. P-MUSE는 처음부터 exteroception 없이 동작하는 경우만 보여 준다.",
+      "by": "reading"
+    },
+    {
+      "text": "Pseudo-north 방향에는 카메라 또는 LiDAR가 필요하다. 논문은 P-MUSE에서 이를 무엇이 대신하는지 설명하지 않으면서도 그 버전의 yaw가 정확하다고 보고한다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV는 다른 legged robot 추정기보다 전역 및 지역 정확도가 우수하다고 주장한다. 그러나 Table II에는 Pronto와 VILENS의 ATE가 없고 VILENS의 rotational RPE가 더 낮으며(1.14° 대 1.78°) TSIF의 translational RPE도 더 낮다(0.05 m 대 0.12 m).",
+    "Section III-B는 MUSE와 VILENS의 rotational RPE가 비슷하다고 하지만 Table II는 1.78°와 1.14°를 제시한다.",
+    "TSIF 대비 ATE 감소율은 abstract와 Section I에서 45.9%인데 Section III-B에서는 \"nearly 50%\"이다.",
+    "Section III-A는 yaw가 정확하게 추정된다고 하지만 Fig. 4b는 주행의 긴 구간에서 ground truth와 눈에 띄는 yaw 오프셋을 보여 준다.",
+    "식 (3)의 좌변은 위치로 인쇄되어 있지만 본문과 식 (4)는 이를 속도로 쓴다.",
+    "Section II-E에서 R2는 외수용성 속도의 공분산으로 정의되지만 식 (8)의 6개 값 형태는 이를 LiDAR 위치에 쓰며 본문은 그것을 R3라 부른다."
+  ]
+}

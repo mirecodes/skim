@@ -1,0 +1,881 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "MUSE fuses IMU, leg kinematics and camera or LiDAR odometry, and ==new:trusts leg odometry less whenever a slip detector fires==. On the outdoor FSC dataset, ==result:translational RPE over 10 m is 0.11 m, against 0.15 m for VILENS and 0.34 m for Pronto==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Leg odometry drifts when feet slip, and cameras and LiDARs are slow or can fail. Pronto assumes that feet do not slip, and VILENS has not been shown giving feedback to a controller in real time.",
+    "proposal": "MUSE splits estimation into an attitude observer and a linear Kalman filter for position and velocity. ==new:A kinematic slip detector raises the leg odometry covariance during slip==, so the filter relies on the other sensors.",
+    "validation": "An Aliengo walks about 60 m over stairs, rocks and a slippery patch with MUSE in the control loop, and an ANYmal B300 dataset of 240 m is replayed offline. ==result:Without cameras or LiDAR, ATE is 2.38 m against 4.40 m for TSIF==. ==caveat:DLIO, which uses only LiDAR and IMU, still has lower translational errors than MUSE==."
+  },
+  "contributions": [
+    "A multi-sensor estimation pipeline with ==new:a dedicated slip detection module==, which the authors believe is the first of its kind.",
+    "Real-time use: ==new:MUSE feeds base pose and velocity to an MPC== during an experiment on a real Aliengo.",
+    "Evaluation on two robots, online indoors with Aliengo and offline outdoors with ANYmal B300, including variants without slip detection and without exteroception.",
+    "Open-source code."
+  ],
+  "terms": [
+    {
+      "term": "P-MUSE",
+      "definition": "The version of MUSE that uses only proprioceptive sensors, without camera or LiDAR odometry."
+    },
+    {
+      "term": "SD",
+      "definition": "Slip detection module. It compares desired and measured foot velocity and position in the body frame with two thresholds."
+    },
+    {
+      "term": "NLO",
+      "definition": "Nonlinear observer for attitude. It is globally stable and gives the second filter a safe point to linearize about."
+    },
+    {
+      "term": "XKF",
+      "definition": "eXogenous Kalman Filter. It linearizes about the estimate of the NLO instead of its own, which keeps the global stability of the NLO and adds near-optimal noise handling."
+    },
+    {
+      "term": "ATE",
+      "definition": "Absolute Trajectory Error: the overall mismatch between estimated and true trajectory. It reflects global accuracy."
+    },
+    {
+      "term": "RPE",
+      "definition": "Relative Pose Error: drift over a fixed distance, given for translation and rotation. The distance is 1 m for Aliengo and 10 m for the FSC dataset."
+    },
+    {
+      "term": "Pseudo-north",
+      "definition": "A constant vector in the navigation frame, rotated into the body frame with the camera or LiDAR orientation. It replaces a magnetometer reading."
+    },
+    {
+      "term": "FSC dataset",
+      "definition": "Recording of ANYmal B300 at the Fire Service College (UK), in a mock oil rig of 32.5 m × 42.5 m with standing water, oil residue, gravel and mud."
+    },
+    {
+      "term": "T265",
+      "definition": "Intel Realsense tracking camera with two fisheye lenses and an IMU. It outputs pose and twist at up to 200 Hz."
+    },
+    {
+      "term": "KISS-ICP",
+      "definition": "LiDAR odometry based on point-to-point ICP. It outputs only a pose."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.098,
+        "y0": 0.073,
+        "x1": 0.473,
+        "y1": 0.219
+      },
+      "what": "The MUSE pipeline from sensors to odometry.",
+      "howToRead": "Read left to right. Blue is exteroceptive (camera, LiDAR), orange is proprioceptive (IMU, encoders, force/torque sensors), red is the estimation core and green is the output. JS is joint state, KD kinematics and dynamics, GRF ground reaction forces.",
+      "finding": "Camera or LiDAR odometry, slip detection and leg odometry feed an attitude observer and a Kalman filter, which output pose and twist.",
+      "originalCaption": "Fig. 2: MUSE utilizes two exteroceptive sensors (ES): Camera and LiDAR, and three proprioceptive sensors (PS): IMU, encoders, force/torque sensors. It comprises five main components: camera odometry or LiDAR odometry, an attitude observer (AO), slip detection (SD), leg odometry (LO), and a sensor fusion algorithm (SF). The AO includes a nonlinear observer (NLO) and an eXogenous Kalman Filter (XKF). The SD and LO include joint state (JS), robot kinematics/dynamics (KD), ground reaction forces (GRF), and leg odometry models. The SF utilizes a Kalman filter to estimate odometry.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.082,
+        "y0": 0.069,
+        "x1": 0.489,
+        "y1": 0.213
+      },
+      "what": "The indoor course for the closed-loop test with Aliengo.",
+      "howToRead": "Four moments of the run. The red area in the first photo marks the slippery patch; the rocks and the low steps are behind it.",
+      "finding": "One lap combines steps, loose rocks and a slippery patch, and the robot repeats it three times.",
+      "originalCaption": "Fig. 3: During the closed-loop experiment, Aliengo walked up and down the stairs, then on rocks and slippery terrain, repeating these tasks three times.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.067,
+        "x1": 0.925,
+        "y1": 0.284
+      },
+      "what": "Estimated position and orientation of Aliengo over time, for four variants of MUSE and the ground truth.",
+      "howToRead": "Left column: x, y, z. Right column: roll, pitch, yaw. Blue is ground truth. Grey bands are rocks and red bands are the slippery patch. Compare the purple line (P-MUSE) with the green line (P-MUSE without SD) in the z plot.",
+      "finding": "With the camera, z stays on the ground truth. Without it, z drifts, and ==result:the drift is smaller with slip detection than without==.",
+      "originalCaption": "Fig. 4: Aliengo on uneven terrain: Comparison of position and orientation estimations between the GT and MUSE, MUSE without the SD module (MUSE with no SD), Proprioceptive MUSE (P-MUSE), and P-MUSE without the SD module (P-MUSE with no SD). The grey shaded areas indicate that the robot is walking on rocks, while the red ones indicate when the robot is walking on the slippery patch. The position plot (left) shows that the drift is higher when SD is not active.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.395,
+        "x1": 0.487,
+        "y1": 0.601
+      },
+      "what": "Base linear velocity from MUSE and from motion capture during the closed-loop run.",
+      "howToRead": "One row per axis, from about 188 to 230 s (the caption says 185 to 230 s). Blue is ground truth and orange is MUSE. Compare the height of the peaks.",
+      "finding": "MUSE follows the gait rhythm on all three axes, but ==caveat:its peaks often exceed the ground truth==.",
+      "originalCaption": "Fig. 5: Aliengo on uneven terrain: Ground Truth (GT) vs. Linear Velocity estimated by MUSE during the closed-loop experiment, zoom into the time interval [185-230] s.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6a",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.068,
+        "x1": 0.489,
+        "y1": 0.28
+      },
+      "what": "Top view of the FSC trajectory for DLIO and MUSE.",
+      "howToRead": "Blue is ground truth, orange is DLIO and yellow is MUSE. Axes are in metres.",
+      "finding": "Both estimates almost cover the ground truth over three loops.",
+      "originalCaption": "(a) FSC-Dataset: ground-truth trajectory (blue) vs. estimated trajectories using DLIO and MUSE",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6b",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.081,
+        "y0": 0.3095,
+        "x1": 0.489,
+        "y1": 0.518
+      },
+      "what": "Top view of the FSC trajectory for the two proprioceptive estimators.",
+      "howToRead": "Blue is ground truth, orange is TSIF and yellow is P-MUSE. Look at how far each loop is rotated or shifted from the blue one.",
+      "finding": "==result:P-MUSE stays closer to the ground truth than TSIF==, but both drift by metres.",
+      "originalCaption": "(b) FSC-Dataset: ground-truth trajectory (blue) vs. estimated trajectory using TSIF and P-MUSE",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do quadruped state estimators need to know about slip?",
+      "kind": "intro",
+      "lead": "Proprioceptive estimators are fast but drift, above all on soft or slippery ground, while cameras and LiDARs are accurate but slow and can fail. MUSE combines both and adds a module that detects slip.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Leg odometry relies on feet that do not move on the ground. When that is false, the estimate drifts. Filtering outliers, modeling slip and robust cost functions reduce this drift but do not remove it, so exteroceptive sensors are needed for a low-drift pose.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing multi-sensor estimators leave gaps:\n\n- Pronto fuses stereo vision, LiDAR, IMU and leg kinematics, but assumes no slip.\n- The slip-tolerant InEKF of Teng et al. and STEP depend heavily on a camera.\n- VILENS fuses all sensors in a factor graph, but was not shown giving real-time feedback to a controller.\n- Leg-KILO depends on loop closures, which can make the estimate jump and are therefore unsuited to feedback control.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "MUSE extends the authors' earlier proprioceptive estimator, which had an attitude observer, leg odometry and a Kalman filter. ==new:It adds camera or LiDAR odometry and the authors' slip detector, and runs in the control loop==.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "State Estimator Formulation",
+      "heading": "Attitude first, then a linear filter that discounts slipping legs",
+      "kind": "method",
+      "lead": "MUSE estimates attitude in a two-stage observer and then fuses velocity and position in a Kalman filter that is linear time-varying. Slip enters the filter only through the covariance of the leg odometry.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The inputs are IMU, joint encoders, joint torques, and a camera or a LiDAR. The output is the pose and twist of the base in an inertial navigation frame. Fig. 2 shows the five modules: camera or LiDAR odometry, attitude observer, slip detection, leg odometry and sensor fusion.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Camera and LiDAR odometry"
+        },
+        {
+          "type": "text",
+          "md": "MUSE takes odometry from existing systems. Aliengo uses the T265 camera, which gives pose and twist at up to 200 Hz. The ANYmal dataset uses a Velodyne VLP16 at about 10 Hz with KISS-ICP, which gives only a pose.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Contact estimation"
+        },
+        {
+          "type": "text",
+          "md": "The ground reaction force of each foot is computed from the full-body equation of motion and the joint torques. A leg counts as in contact when the norm of its force exceeds a threshold F_min. The contact point is fixed at the center of the foot. ANYmal measures joint torque; Aliengo estimates it from motor current. The value of F_min is not reported.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "1-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Leg odometry and slip detection"
+        },
+        {
+          "type": "text",
+          "md": "Each stance leg gives one estimate of the base velocity from its joint motion and the body rotation. The leg odometry is the mean over all stance legs.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "3-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{x}^b_\\ell=-\\alpha_\\ell\\left(J_\\ell(q_\\ell)\\dot{q}-\\omega^b\\times x^b_\\ell\\right),\\qquad \\dot{x}^b=\\frac{1}{n_s}\\sum_{\\ell}\\dot{x}^b_\\ell",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\dot{x}^b_\\ell",
+              "meaning": "contribution of leg ℓ to the base velocity, in the body frame (Eq. 3 prints it without the dot)"
+            },
+            {
+              "symbol": "\\alpha_\\ell",
+              "meaning": "contact state of leg ℓ: 1 in stance, 0 otherwise"
+            },
+            {
+              "symbol": "J_\\ell(q_\\ell)",
+              "meaning": "Jacobian of leg ℓ at joint position q_ℓ"
+            },
+            {
+              "symbol": "\\dot{q}",
+              "meaning": "joint velocity"
+            },
+            {
+              "symbol": "\\omega^b",
+              "meaning": "angular velocity of the body"
+            },
+            {
+              "symbol": "x^b_\\ell",
+              "meaning": "foot position of leg ℓ in the body frame"
+            },
+            {
+              "symbol": "\\dot{x}^b",
+              "meaning": "base velocity from leg odometry"
+            },
+            {
+              "symbol": "n_s",
+              "meaning": "number of stance legs"
+            }
+          ],
+          "purpose": "Turns joint and gyroscope readings into a base velocity measurement, valid only if the stance feet do not slip."
+        },
+        {
+          "type": "text",
+          "md": "Slip is detected per foot by comparing its desired motion with its measured motion. The leg is flagged when both the velocity and the position difference exceed their thresholds, ε_v and ε_p. Several legs can be flagged at once. The threshold values are not reported.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\overline{\\Delta V}=\\sqrt{\\sum_{i=x,y,z}\\left(\\frac{{}_d\\dot{x}^b_{f_i}-\\dot{x}^b_{f_i}}{|{}_d\\dot{x}^b_{f_i}|+m}\\right)^2},\\qquad \\Delta P=\\left\\|{}_dx^b_{f_i}\\right\\|-\\left\\|x^b_{f_i}\\right\\|",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "normalized difference between desired and measured foot velocity"
+            },
+            {
+              "symbol": "\\Delta P",
+              "meaning": "difference between the norms of desired and measured foot position"
+            },
+            {
+              "symbol": "{}_d\\dot{x}^b_{f_i},\\ \\dot{x}^b_{f_i}",
+              "meaning": "desired and measured foot velocity in the body frame"
+            },
+            {
+              "symbol": "{}_dx^b_{f_i},\\ x^b_{f_i}",
+              "meaning": "desired and measured foot position in the body frame"
+            },
+            {
+              "symbol": "m",
+              "meaning": "tuning parameter that avoids division by zero"
+            }
+          ],
+          "purpose": "Gives the two quantities that are compared with thresholds to flag a slipping foot."
+        },
+        {
+          "type": "text",
+          "md": "When one or more legs slip, ==new:the filter raises the leg odometry covariance R1==, so a wrong leg velocity has less influence on the base estimate. How much it is raised is not reported.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Attitude observer"
+        },
+        {
+          "type": "text",
+          "md": "Attitude is estimated in two stages. A globally stable nonlinear observer gives a bounded first estimate. The XKF then linearizes about that estimate and refines it. Its state is the orientation quaternion and the gyroscope bias (7 values), and its input is the gyroscope reading.",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The correction uses two vectors: the measured acceleration and a heading reference. Motors and metal structures disturb magnetometers, so ==new:the authors build a \"pseudo-north\" vector from the camera or LiDAR orientation== instead.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "Sensor fusion"
+        },
+        {
+          "type": "text",
+          "md": "A Kalman filter estimates base position and velocity (6 values). Its input is the measured acceleration, rotated with the estimated attitude and corrected for gravity. Because attitude is solved beforehand, the filter is linear time-varying and, according to the authors, cannot diverge in finite time.",
+          "sources": [
+            {
+              "section": "II-E",
+              "equation": "7",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{\\hat{x}}=f_x+K(z-h_x),\\qquad \\dot{P}=FP+PF^T-KHP+Q,\\qquad K=PH^TR^{-1}",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "\\hat{x}",
+              "meaning": "estimated base position and velocity in the navigation frame"
+            },
+            {
+              "symbol": "f_x",
+              "meaning": "process model: velocity and input acceleration, stacked"
+            },
+            {
+              "symbol": "z",
+              "meaning": "measurement vector"
+            },
+            {
+              "symbol": "h_x",
+              "meaning": "predicted measurement"
+            },
+            {
+              "symbol": "K",
+              "meaning": "Kalman gain"
+            },
+            {
+              "symbol": "P",
+              "meaning": "covariance of the state estimate"
+            },
+            {
+              "symbol": "F,\\ H",
+              "meaning": "constant matrices of the process and measurement models (Eqs. 9 and 10)"
+            },
+            {
+              "symbol": "Q,\\ R",
+              "meaning": "process noise and measurement noise covariance"
+            }
+          ],
+          "purpose": "Predicts position and velocity from the IMU and corrects them with leg odometry and camera or LiDAR odometry."
+        },
+        {
+          "type": "equation",
+          "tex": "R=\\begin{bmatrix}R_1&0_3&0_3\\\\0_3&R_2&0_3\\\\0_3&0_3&R_3\\end{bmatrix}\\quad\\text{or}\\quad R=\\begin{bmatrix}R_1&0_3\\\\0_3&R_2\\end{bmatrix}",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "R_1",
+              "meaning": "covariance of the leg odometry velocity, raised during slip"
+            },
+            {
+              "symbol": "R_2",
+              "meaning": "covariance of the camera velocity in the 9-value case"
+            },
+            {
+              "symbol": "R_3",
+              "meaning": "covariance of the camera or LiDAR position"
+            },
+            {
+              "symbol": "0_3",
+              "meaning": "3×3 zero matrix"
+            }
+          ],
+          "purpose": "Sets how much each sensor is trusted. This is the only place where slip acts on the fusion."
+        },
+        {
+          "type": "text",
+          "md": "With the T265 the measurement has 9 values: leg velocity, camera velocity and camera position. With KISS-ICP it has 6: leg velocity and LiDAR position. The filters run at the rate of the IMU and joint sensors and apply camera or LiDAR corrections only when they arrive.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experimental Results",
+      "heading": "How accurate is MUSE, and how much does slip detection help?",
+      "kind": "experiment",
+      "lead": "MUSE has lower translational drift than Pronto and VILENS, and its proprioceptive version ends up closer to the true path than TSIF. Slip detection helps mostly when no camera or LiDAR is available.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Aliengo, closed loop",
+              "definition": "About 60 m under joystick command with a crawl gait: three laps over stairs, rocks and a slippery patch. MUSE feeds an MPC at 100 Hz, which commands joint PD controllers at 1000 Hz. Computer: Intel NUC i7, 32 GB."
+            },
+            {
+              "name": "ANYmal B300, FSC dataset",
+              "definition": "Offline replay of a recorded run: trot at 0.3 m/s, three loops, 240 m in 33 min. The exteroceptive sensor is LiDAR."
+            },
+            {
+              "name": "MUSE variants",
+              "definition": "Full MUSE, MUSE without slip detection (no SD), P-MUSE (proprioceptive only) and P-MUSE without SD."
+            },
+            {
+              "name": "Baselines",
+              "definition": "T265 for Aliengo. For FSC: DLIO (LiDAR and IMU), Pronto and VILENS (exteroceptive and proprioceptive), TSIF (proprioceptive only). No loop closures are used."
+            },
+            {
+              "name": "Metrics",
+              "definition": "ATE for the whole trajectory, RPE in translation and rotation over 1 m (Aliengo) or 10 m (FSC), and output frequency."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Vicon motion capture for Aliengo. For FSC, a Leica T16 total station combined with ICP- and IMU-based SLAM."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Closing the loop with the controller"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the course. ==new:MUSE supplied the MPC with base pose and velocity for the whole run==. It ran at 1000 Hz, and each module took 0.05 ms on average.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Aliengo on uneven terrain, RPE over 1 m",
+          "columns": [
+            "Method",
+            "ATE [m]",
+            "RPE [m]",
+            "RPE [°]",
+            "Frequency [Hz]"
+          ],
+          "rows": [
+            [
+              "T265",
+              "0.24",
+              "0.10",
+              "0.35",
+              "200"
+            ],
+            [
+              "MUSE",
+              "0.24",
+              "0.08",
+              "0.25",
+              "1000"
+            ],
+            [
+              "MUSE no SD",
+              "0.25",
+              "0.09",
+              "0.26",
+              "1000"
+            ],
+            [
+              "P-MUSE",
+              "0.57",
+              "0.10",
+              "0.27",
+              "1000"
+            ],
+            [
+              "P-MUSE no SD",
+              "0.67",
+              "0.12",
+              "0.27",
+              "1000"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "MUSE and the T265 have the same ATE, 0.24 m. ==result:MUSE drifts less over 1 m: 0.08 m and 0.25°, against 0.10 m and 0.35° for the camera==. It also runs five times faster.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==result:Slip detection lowers the ATE of P-MUSE from 0.67 m to 0.57 m==. ==caveat:With the camera the gain is only 0.01 m==, because camera odometry already corrects the drift. Fig. 4 shows that most of the proprioceptive drift is vertical. Slips on rocks count as well as slips on the patch.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "4",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "The controller needs linear velocity, shown in Fig. 5. The estimate follows the ground truth closely enough for the robot to track the desired trajectory. ==caveat:No velocity error is reported as a number==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "FSC dataset with ANYmal B300"
+        },
+        {
+          "type": "results",
+          "title": "FSC dataset, RPE over 10 m",
+          "columns": [
+            "Method",
+            "ATE [m]",
+            "RPE [m]",
+            "RPE [°]",
+            "Frequency [Hz]"
+          ],
+          "rows": [
+            [
+              "DLIO",
+              "0.14",
+              "0.09",
+              "1.9",
+              "100"
+            ],
+            [
+              "Pronto",
+              "N.A.",
+              "0.34",
+              "N.A.",
+              "400"
+            ],
+            [
+              "VILENS",
+              "N.A.",
+              "0.15",
+              "1.14",
+              "400"
+            ],
+            [
+              "MUSE",
+              "0.17",
+              "0.11",
+              "1.78",
+              "400"
+            ],
+            [
+              "MUSE no SD",
+              "0.18",
+              "0.12",
+              "1.85",
+              "400"
+            ],
+            [
+              "TSIF",
+              "4.40",
+              "0.05",
+              "1.96",
+              "400"
+            ],
+            [
+              "P-MUSE",
+              "2.38",
+              "0.12",
+              "1.93",
+              "400"
+            ],
+            [
+              "P-MUSE no SD",
+              "2.57",
+              "0.15",
+              "1.96",
+              "400"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Translational RPE is 67.6% lower than Pronto and 26.7% lower than VILENS==. ==caveat:VILENS has the lower rotational RPE, 1.14° against 1.78°==. ATE is not available for either system, so their global accuracy cannot be compared.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Against DLIO, ==caveat:MUSE is 3 cm worse in ATE and 2 cm worse in translational RPE==. The authors attribute the higher ATE to noisy leg odometry. MUSE has a slightly lower rotational RPE (1.78° against 1.9°) and ==result:runs at 400 Hz instead of 100 Hz==. In Fig. 6a both almost cover the ground truth.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6a",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6a"
+        },
+        {
+          "type": "text",
+          "md": "Among proprioceptive methods, ==result:P-MUSE reduces ATE by 45.9% compared to TSIF, from 4.40 m to 2.38 m==. ==caveat:TSIF is better over 10 m, with a translational RPE of 0.05 m against 0.12 m==. The authors explain that its small errors add up over time. Fig. 6b shows both paths.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6b",
+              "table": "II",
+              "page": 6
+            },
+            {
+              "section": "I-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6b"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Discussion",
+      "heading": "Is a higher rate worth a slightly larger error?",
+      "kind": "experiment",
+      "lead": "The authors argue that update rate matters more for control stability than a few centimetres of error. They support this with control theory and literature, not with an experiment.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "In a cascaded controller, the estimator should converge much faster than the control loop. The authors therefore prefer MUSE at 400 Hz to DLIO at 100 Hz despite its slightly larger errors. ==caveat:The link between estimator error and control stability is left for future research==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Threshold-based slip detection trades false alarms against missed slips. The authors say that they reduced both through parameter tuning and dynamic adjustment during locomotion, without giving detection rates.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors list three weaknesses:\n\n- Joint friction sometimes degrades contact estimation, and with it slip detection and leg odometry.\n- The detector misses some slips. A probabilistic or learned detector could cover more cases.\n- The contact point is fixed at the foot center, which ignores rolling and spherical feet.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "A modular estimator that runs on the robot, with contact and slip still to refine",
+      "kind": "conclusion",
+      "lead": "MUSE gives reliable pose and velocity on two robots and has been used for feedback control on one of them. Better contact estimation, broader slip detection and moving surroundings remain open.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Besides fixing the three weaknesses above, the authors plan camera and LiDAR odometry that copes with moving objects, people and animals.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Raising the leg odometry covariance during slip is a simple way to use a slip detector in any Kalman-type estimator.",
+    "Slip detection pays off mainly without exteroception: 0.10 m of ATE on Aliengo with P-MUSE, but only 0.01 m with the camera.",
+    "Estimating attitude first keeps the position and velocity filter linear.",
+    "Adding leg kinematics to LiDAR brings rate and redundancy, not better accuracy: DLIO stays slightly ahead in translation.",
+    "Read ATE and RPE together. TSIF has the lowest translational RPE but the highest ATE."
+  ],
+  "limitations": [
+    {
+      "text": "The slip detector misses some events, and joint friction can disturb the contact estimate it depends on.",
+      "by": "author"
+    },
+    {
+      "text": "The contact point is fixed at the foot center, so rolling contact causes errors in contact state and ground reaction forces.",
+      "by": "author"
+    },
+    {
+      "text": "Closed-loop use was shown in one indoor run with a crawl gait. The outdoor result is an offline replay, and no repeated trials or variance are reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Slip detection is judged only through trajectory error. Detection rates, thresholds and the covariance change are not reported, and errors are not split by terrain.",
+      "by": "reading"
+    },
+    {
+      "text": "Robustness to sensor failure is claimed, but no test switches a sensor off during a run; P-MUSE only shows operation without exteroception from the start.",
+      "by": "reading"
+    },
+    {
+      "text": "The pseudo-north heading needs a camera or LiDAR. The paper does not explain what replaces it in P-MUSE, although it reports accurate yaw for that version.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV claims superior global and local accuracy over other legged robot estimators. Table II has no ATE for Pronto and VILENS, a lower rotational RPE for VILENS (1.14° against 1.78°) and a lower translational RPE for TSIF (0.05 m against 0.12 m).",
+    "Section III-B calls the rotational RPE of MUSE and VILENS similar, although Table II gives 1.78° and 1.14°.",
+    "The ATE reduction against TSIF is 45.9% in the abstract and Section I, but \"nearly 50%\" in Section III-B.",
+    "Section III-A says that yaw is estimated accurately, but Fig. 4b shows a visible yaw offset from the ground truth over long parts of the run.",
+    "The left side of Eq. (3) is printed as a position, while the text and Eq. (4) use it as a velocity.",
+    "In Section II-E, R2 is defined as the covariance of the exteroceptive velocity, but the 6-value form of Eq. (8) uses it for the LiDAR position, which the text calls R3."
+  ]
+}

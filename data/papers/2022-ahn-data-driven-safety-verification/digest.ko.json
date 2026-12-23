@@ -1,0 +1,825 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "이 프레임워크는 현재 상태와 앞으로의 목표 궤적을 2D 맵에 임베딩하고 격자 셀에서 안전 확률을 읽으며 이를 ==new:실행 전과 실행 중 모두==에 수행한다. 시뮬레이션된 Atlas reaching에서 ==result:예측은 1000개 목표 중 982개에서 폐루프 결과와 일치한다. 본문은 안전한 목표에 95.2%, 안전하지 않은 목표에 98.7%를 보고한다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "legged robot의 planner는 실제 컨트롤러를 쓰는 로봇이 궤적을 추종하는 동안 안전을 유지하는지 알아야 한다. Funnel, reachability, tube 기반 방법은 다루기 쉬운 동역학을 요구한다. 최적화 기반 컨트롤러를 쓰는 hybrid 고차원 로봇은 이를 제공하지 않는다.",
+    "proposal": "nominal 모델로 시뮬레이션한 궤적을 세그먼트로 자르고 불안전도 점수를 매겨 저차원 격자에 임베딩한다. 각 셀은 안전할 믿음, 안전하지 않을 믿음, 불확실성을 저장한다. ==new:이후 실제 시스템의 데이터가 nominal 모델이 틀린 셀을 보정한다==.",
+    "validation": "이 프레임워크는 공 충격을 받는 Laikago 균형 잡기와 책장으로 손을 뻗는 Atlas reaching에서 시험한다. ==result:Laikago에서 예측된 안전성은 작은 충격 뒤에는 임계값 0.6 위에 머물고 큰 충격 뒤에는 그 아래로 떨어진다==. 이것이 recovery step을 작동시킨다. ==caveat:Laikago의 \"real system\"은 그 자체가 시뮬레이션이며 reality gap은 nominal 모델을 의도적으로 바꾸어 만든다==."
+  },
+  "contributions": [
+    "==new:현재 상태와 앞으로의 목표 궤적으로 안전성을 예측하는==  안전성 평가 함수. 해석적인 폐루프 모델 없이 rollout에서 학습한다.",
+    "궤적 세그먼트 사이의 거리. ==new:dynamic time warping 거리에 불안전도 점수의 차이를 더하여== 임베딩에서 안전한 세그먼트와 안전하지 않은 세그먼트가 분리되게 한다.",
+    "온라인 적응 단계. ==new:sim-to-real gap을 다룬다==. Gaussian process가 nominal 모델을 믿기 어려운 곳을 추정하고 실제 데이터를 prior와 융합한다.",
+    "예측의 두 가지 활용. 사족 로봇에서 recovery step을 작동시키고 휴머노이드가 안전하게 수행할 수 없는 명령을 거부하게 한다."
+  ],
+  "terms": [
+    {
+      "term": "Safety assessment input",
+      "definition": "현재 상태에 앞으로 H 스텝 동안의 목표 출력을 이어 붙인 것이다. 안전성 함수가 입력으로 받는 값이다."
+    },
+    {
+      "term": "Safety assessment horizon (H)",
+      "definition": "함수가 얼마나 먼 미래까지 보는지를 뜻한다. 과제에 따라 정해지며 planning horizon과 다를 수 있다. Laikago는 10 스텝이고 Atlas는 30 스텝이다."
+    },
+    {
+      "term": "Safe set",
+      "definition": "사용자가 정의한 안전한 상태의 집합이다. 예를 들면 base 투영이 지지 다각형 안에 있고 base 높이가 범위 안에 있는 상태이다."
+    },
+    {
+      "term": "Basic belief assignment (BBA)",
+      "definition": "belief function 이론에서 합이 1인 세 수이다. 안전할 믿음, 안전하지 않을 믿음, 불확실성으로 이루어진다. 빈 BBA (0, 0, 1)는 추정할 수 없음을 뜻한다."
+    },
+    {
+      "term": "Unsafety score",
+      "definition": "안전한 에피소드의 세그먼트에서는 0이다. 안전하지 않은 에피소드에서는 세그먼트가 실패에 가까워질수록 1에 다가간다."
+    },
+    {
+      "term": "Nominal system",
+      "definition": "오프라인 학습에 쓰는 시뮬레이션 모델이다. 변수에는 물결표(tilde)가 붙는다."
+    },
+    {
+      "term": "Real system",
+      "definition": "온라인으로 피드백 데이터를 제공하는 시스템이다. 변수에는 윗줄(overline)이 붙는다. Laikago에서는 또 다른 시뮬레이션이다."
+    },
+    {
+      "term": "Dynamic time warping (DTW)",
+      "definition": "시간 축으로 늘이는 것을 허용하여 두 시계열 사이의 거리를 재는 방법이다. 여기서는 추종 오차 신호를 비교한다."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "비슷한 데이터 점을 저차원 공간에서 가까이 놓는 방법이다. 새 점에 대한 사상은 주지 않으므로 이를 재현하도록 신경망을 학습시킨다."
+    },
+    {
+      "term": "Discrepancy function",
+      "definition": "임베딩 위에서 정의한 Gaussian process 회귀 모델이다. real system과 nominal system의 불안전도 점수가 얼마나 다른지 예측한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.248
+      },
+      "what": "데이터 수집부터 안전성 평가 함수까지 프레임워크 전체를 보여 준다.",
+      "howToRead": "주황색 띠는 nominal 데이터를 쓰는 오프라인 단계이고 파란색 띠는 실제 데이터를 쓰는 온라인 단계이다. 화살표를 왼쪽에서 오른쪽으로 따라간다. 두 띠 모두 초록색 안전성 함수에서 끝난다. 화살표 라벨 중 다수는 식 번호이고 나머지는 t-SNE 같은 방법이나 update 같은 동작을 가리킨다.",
+      "finding": "실제 데이터는 두 가지로 작용한다. discrepancy function을 통해 prior의 불확실성을 바꾸고 자체 추정치를 만들어 prior와 융합한다.",
+      "originalCaption": "Fig. 2. The safety assessment function is initialized through offline process using trajectory data from the nominal system, and then updated through the online adaptation process using trajectory data from the real system to reduce a sim-to-real gap.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.492,
+        "y1": 0.261
+      },
+      "what": "오프라인 단계를 단계별로 보여 준다.",
+      "howToRead": "각 열을 위에서 아래로 읽고 오른쪽으로 넘어간다. 순서는 데이터 생성, 임베딩, prior 추정이다. 산점도에서 파란색은 안전하고 빨간색은 안전하지 않다. 마지막 격자에서 색은 안전할 믿음이며 0(빨강)에서 1(파랑)까지이다.",
+      "finding": "섞여 있던 세그먼트가 임베딩 뒤에는 두 개의 분리된 집단이 되고 각 격자 셀이 믿음을 받는다.",
+      "originalCaption": "Fig. 3. Detailed view of the offline initialization process.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.492,
+        "y1": 0.333
+      },
+      "what": "온라인 적응 단계를 단계별로 보여 준다.",
+      "howToRead": "왼쪽 열은 실제 rollout을 모으고 각각을 nominal system으로 다시 재생한다(초록색 곡선). 가운데 열은 피드백 추정치를 만든다. 오른쪽 열은 reality gap을 학습하고 prior를 갱신하여 융합된 격자로 끝난다.",
+      "finding": "같은 시작 상태와 목표 궤적을 두 시스템에서 모두 실행하므로 불안전도 점수의 차이가 reality gap을 직접 측정한다.",
+      "originalCaption": "Fig. 4. Detailed view of the online adaptation process.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.332
+      },
+      "what": "온라인 적응 전후의 Laikago용 2D 안전 맵 학습 결과이다.",
+      "howToRead": "주황색 패널은 오프라인 결과이고 파란색 패널은 첫 번째와 네 번째 갱신이다. 산점도는 임베딩된 세그먼트를 나타내며 파란색은 안전하고 빨간색은 안전하지 않다. 격자는 안전할 믿음을 0(빨강)에서 1(파랑)까지로 나타낸다. 매끄러운 두 맵은 Gaussian process의 평균과 표준편차이다. 분홍색 원은 따라가 볼 셀 하나를 표시한다.",
+      "finding": "안전한 세그먼트와 안전하지 않은 세그먼트가 서로 다른 군집을 이룬다. 원으로 표시한 셀은 실제 동작과 nominal 동작이 어긋나는 곳에서 안전에 대한 믿음을 잃는다.",
+      "originalCaption": "Fig. 5. Offline initialization (left) and online adaptation (right) of safety assessment function during Laikago's balancing task. The online adaptation process occurs once every 40 feedback data sets are collected. For the online adaptation phase, only the first and the fourth iterations are illustrated.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.375,
+        "x1": 0.915,
+        "y1": 0.623
+      },
+      "what": "공 충격 두 번과 recovery step이 있는 Laikago 균형 잡기 한 번의 실행이다.",
+      "howToRead": "맨 윗줄은 스냅샷 (a)부터 (e)까지를 보여 준다. 그 아래는 왼쪽부터 base 높이, 예측된 안전 확률(임계값은 빨간 점선), 2D 맵 위에서 입력이 지나간 경로이다. 글자는 모든 패널에서 같은 시점을 나타낸다.",
+      "finding": "예측은 첫 번째 공 뒤에는 임계값 위에 머물고 두 번째 공에서 ~0으로 떨어져 recovery step을 시작시킨다(Fig. 6).",
+      "originalCaption": "Fig. 6. (top) Snapshots of Laikago balancing (a)-(d) and taking a recovery step (e). (bottom) Receding horizon safety prediction over time and throughout the low-dimensional space. The robot is initialized at k = 0 and is perturbed by the balls twice (at k = 15 and k = 42).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.915,
+        "y1": 0.184
+      },
+      "what": "책장 앞에서 손 뻗기 명령에 답하는 Atlas이다.",
+      "howToRead": "위쪽 말풍선은 사람의 명령이고 아래쪽 말풍선은 로봇의 답이다. (a)는 수락된 명령 하나이다. (b)는 거부에서 성공까지 이어지는 순서이다.",
+      "finding": "Atlas는 처음 위치에서는 빨간 캔에 손 뻗기를 거부하고 왼쪽으로 0.5 m 이동한 뒤에는 같은 명령을 수락한다.",
+      "originalCaption": "Fig. 7. Snapshots of Atlas reaching (a) the blue box and (b) the red can. In these human-robot interaction scenarios, the human tells the robot which object to reach.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.241,
+        "x1": 0.492,
+        "y1": 0.381
+      },
+      "what": "왼손의 도달 가능 영역과 1000개 목표에 대한 confusion matrix이다.",
+      "howToRead": "(a)에서 주황색 윤곽은 제안한 함수이고 파란색 윤곽은 inverse kinematics만 쓴 경우이며 평면 x = 0.7 m 위에서 그린 것이다. (b)에서 열은 예측이고 행은 폐루프에서 실제로 일어난 일이다. 위험한 오류는 \"miss\" 셀이다. 안전하다고 예측했지만 실제로는 안전하지 않은 경우이다.",
+      "finding": "제안한 영역은 충돌과 넘어짐도 제외하므로 더 작다. 1000개 목표 중 7개는 안전하지 않았지만 안전하다고 예측되었다.",
+      "originalCaption": "Fig. 8. (a) Reachable regions of Atlas' left hand computed by our safety assessment function (orange boundary) and by a simple inverse kinematics-based reachability method (blue boundary) from nominal pose shown in Fig. 7. (b) Safety assessment function predictions based on 1000 randomly sampled targets and the resulting closed-loop behaviors.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "legged robot의 계획이 안전한지 확인하기가 왜 어려운가?",
+      "kind": "intro",
+      "lead": "기존의 안전성 검증은 단순한 동역학을 요구하거나 계획을 실행하기 전에만 확인한다. 이 논문은 rollout에서 안전 확률을 학습하므로 컨트롤러가 복잡해도 되고 움직이는 중에도 확인을 이어 갈 수 있다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "계획이 안전하려면 실제 컨트롤러로 안정화되는 로봇이 계획을 추종하는 동안 제약 안에 머물러야 한다. 확인은 정확해야 하고 지나치게 보수적이어서는 안 된다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구에는 각기 다른 빈틈이 있다.\n\n- Funnel, Hamilton-Jacobi reachability, contraction theory는 추종 오차를 한정하지만 비용이 크고 적용할 수 있는 시스템의 범위가 좁다.\n- Tube 기반 MPC는 선형 pendulum 모델과 단순한 컨트롤러를 쓰는 이족 보행에 적용되었다. 복잡한 hybrid 시스템의 tube는 계산하기 어렵다.\n- 학습된 tube는 데이터로 동작하지만 데이터 효율과 sim-to-real gap은 다루지 못했다.\n- Bayesian optimization과 학습된 policy는 폐루프 시스템에서 planner를 조정하지만 안전성을 계획 시점에만 판단한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 연구는 자율 시스템의 region of attraction을 저차원 맵으로 학습한 Zhou 등의 연구 [14]이다. 거기서는 초기 상태만으로 안전성이 정해진다. ==new:여기서는 시스템이 외부의 목표 궤적을 따르므로 궤적이 입력의 일부가 된다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Problem Statement",
+      "heading": "정확히 무엇을 예측해야 하는가?",
+      "kind": "background",
+      "lead": "목표는 현재 상태와 앞으로 H 스텝의 목표 출력이 주어졌을 때 모든 미래 상태가 사용자가 정의한 safe set에 머물 확률이다. 폐루프 동역학은 해석적 형태가 없으므로 이 함수를 데이터에서 학습한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇은 상태, 입력, 외란을 가진 이산시간 시스템이다. planner가 T 스텝 동안의 목표 출력 궤적을 주면 추종 컨트롤러가 이를 따른다. 둘이 합쳐져 안전성이 문제가 되는 폐루프 시스템을 이룬다.",
+          "sources": [
+            {
+              "section": "II",
+              "equation": "1-3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "매 시간 스텝마다 safety assessment input은 측정된 상태와 다음 H 스텝의 목표 출력을 이어 붙인다. 함수 Γ는 이 입력을 0과 1 사이의 확률로 사상한다. H는 안전성을 좌우하는 동작 구간을 덮어야 한다. 주기적인 보행에서는 한 번의 걸음 주기면 충분하다.",
+          "sources": [
+            {
+              "section": "II",
+              "equation": "4-5",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "실제 동역학은 정확히 알려져 있지 않다. 시뮬레이션에 쓸 nominal system은 사용할 수 있다고 가정한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Framework Overview",
+      "heading": "2D 안전 맵을 먼저 시뮬레이션으로 만들고 이어서 보정한다",
+      "kind": "method",
+      "lead": "안전성 입력을 저차원 격자에 임베딩하고 각 셀에는 그 입력들이 안전하다고 얼마나 강하게 믿어지는지를 저장한다. 오프라인에서는 nominal 시뮬레이션이 격자를 채우고 온라인에서는 실제 rollout이 이를 보정한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 두 단계를 보여 준다. 각 셀은 안전할 믿음, 안전하지 않을 믿음, 불확실성을 가지며 합은 1이다. 새 입력을 평가하려면 프레임워크가 해당 셀을 찾아 안전할 믿음을 반환한다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "nominal 시뮬레이션은 저렴하지만 부정확하다. 그래서 온라인 단계는 실제 동작과 nominal 동작을 비교하여 둘이 다른 곳에서 prior에 대한 신뢰를 낮추고 실제 데이터만으로 만든 추정치를 더한다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Offline Initialization of Safety Assessment Function",
+      "heading": "nominal 시뮬레이션으로 맵을 어떻게 만드는가?",
+      "kind": "method",
+      "lead": "시뮬레이션한 에피소드를 세그먼트로 자르고 불안전도 점수를 매긴 뒤 오차와 안전성이 비슷한 세그먼트가 가까이 놓이도록 임베딩한다. 신경망이 이 임베딩을 새 입력에 대해 학습하고 모든 격자 셀은 prior 믿음을 얻는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "데이터 생성과 임베딩"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3처럼 planner 파라미터를 무작위로 뽑아 nominal 폐루프 시스템을 시뮬레이션한다. 상태가 safe set을 벗어나면 에피소드가 끝난다. 각 rollout은 길이 H의 세그먼트로 나뉘며 시작 상태, 목표 궤적, 불안전도 점수와 함께 저장된다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "equation": "6",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\lambda}^{i}=\\begin{cases}0, & \\text{if the } i\\text{th trajectory is safe}\\\\ \\gamma^{R(i)}, & \\text{otherwise}\\end{cases}",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\lambda}^{i}",
+              "meaning": "nominal system에서 얻은 세그먼트 i의 불안전도 점수"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "0과 1 사이의 할인율"
+            },
+            {
+              "symbol": "R(i)",
+              "meaning": "세그먼트 i의 시작부터 해당 에피소드의 끝까지의 시간 스텝 수"
+            }
+          ],
+          "purpose": "세그먼트가 실패에 얼마나 기여하는지 점수로 나타낸다. 실패에 가까운 세그먼트일수록 점수가 높다."
+        },
+        {
+          "type": "text",
+          "md": "이어서 세그먼트를 둘씩 비교한다. Dynamic time warping은 두 세그먼트의 추종 오차가 얼마나 비슷한지 잰다. 안전한 세그먼트와 안전하지 않은 세그먼트도 오차가 비슷할 수 있으므로 ==new:거리에는 두 세그먼트의 불안전도 점수 차이도 포함된다==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\Omega}^{ij}=\\frac{\\tilde{w}^{ij}}{\\tilde{w}_{\\max}}+\\delta_{\\tilde{\\lambda}}\\left|\\tilde{\\lambda}^{i}-\\tilde{\\lambda}^{j}\\right|",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\Omega}^{ij}",
+              "meaning": "세그먼트 i와 j 사이의 거리"
+            },
+            {
+              "symbol": "\\tilde{w}^{ij}",
+              "meaning": "두 세그먼트의 추종 오차 신호 사이의 dynamic time warping 거리"
+            },
+            {
+              "symbol": "\\tilde{w}_{\\max}",
+              "meaning": "데이터에서 가장 큰 dynamic time warping 거리"
+            },
+            {
+              "symbol": "\\delta_{\\tilde{\\lambda}}",
+              "meaning": "불안전도 항의 가중치"
+            },
+            {
+              "symbol": "\\tilde{\\lambda}^{i},\\tilde{\\lambda}^{j}",
+              "meaning": "두 세그먼트의 불안전도 점수"
+            }
+          ],
+          "purpose": "어떤 세그먼트를 가깝다고 볼지 정의하여 임베딩이 오차와 안전성 모두를 기준으로 세그먼트를 묶게 한다."
+        },
+        {
+          "type": "text",
+          "md": "t-SNE는 이 거리들을 저차원의 점으로 바꾼다. 심층 신경망 Ψ는 안전성 평가 입력에서 이 점들을 재현하도록 학습되며 덕분에 새 입력을 맵 위에 놓을 수 있다. 신경망 구조는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "각 셀의 prior 믿음"
+        },
+        {
+          "type": "text",
+          "md": "각 세그먼트는 불안전도 점수 λ와 미리 정한 불확실성 μ로 믿음을 얻는다. 안전 = (1 − μ)(1 − λ)이고 안전하지 않음 = (1 − μ)λ이다. 한 셀 안의 믿음은 [14]에서 가져온 융합 연산자로 합치며 불확실성이 낮은 세그먼트가 더 크게 반영된다. 세그먼트 수가 너무 적은 셀은 빈 믿음 (0, 0, 1)로 남으므로 안전성 값은 0이다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "9-11",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Online Adaptation of Safety Assessment Function",
+      "heading": "실제 데이터는 맵을 어떻게 보정하는가?",
+      "kind": "method",
+      "lead": "각 실제 rollout을 nominal 시뮬레이션에서 다시 실행하고 불안전도 점수의 차이로 prior를 믿을 수 없는 곳을 알아낸다. 실제 데이터는 자체 추정치도 만들며 데이터가 늘수록 이 추정치가 prior보다 더 크게 반영된다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "nominal 모델이 어디서 틀리는지 학습하기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4에 나타난 것처럼 실제 rollout과 그 nominal 복제본은 시작 상태와 목표 궤적이 같다. Gaussian process가 2D 맵 위에서 두 불안전도 점수의 차이를 학습한다. 이 평균이 가까운 nominal 세그먼트의 불확실성을 다시 설정한다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "equation": "12",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\mu}^{i}=\\begin{cases}\\tilde{\\mu}_{\\min}+m(\\tilde{y}^{i})\\,(1-\\tilde{\\mu}_{\\min}), & \\text{if } \\sigma(\\tilde{y}^{i})\\le\\sigma_{\\text{thre}}\\\\ \\tilde{\\mu}_{\\text{ini}}, & \\text{otherwise}\\end{cases}",
+          "number": "13",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\mu}^{i}",
+              "meaning": "nominal 세그먼트 i의 불확실성"
+            },
+            {
+              "symbol": "\\tilde{\\mu}_{\\min}",
+              "meaning": "허용되는 가장 작은 불확실성이며 초기값보다 낮게 정한다"
+            },
+            {
+              "symbol": "\\tilde{\\mu}_{\\text{ini}}",
+              "meaning": "nominal 데이터의 초기 불확실성"
+            },
+            {
+              "symbol": "\\tilde{y}^{i}",
+              "meaning": "저차원 공간에서 세그먼트 i의 위치"
+            },
+            {
+              "symbol": "m,\\ \\sigma",
+              "meaning": "Gaussian process가 예측한 평균과 표준편차"
+            },
+            {
+              "symbol": "\\sigma_{\\text{thre}}",
+              "meaning": "예측을 사용하는 가장 큰 표준편차"
+            }
+          ],
+          "purpose": "실제 동작과 nominal 동작이 다른 곳에서는 prior의 불확실성을 높이고 일치하는 곳에서는 낮춘다. Gaussian process가 확신하지 못하는 곳에서는 초기값을 유지한다."
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "피드백 추정치와 융합"
+        },
+        {
+          "type": "text",
+          "md": "실제 세그먼트는 확실한 것으로 보므로 개별 불확실성은 0이다. 각 셀에서는 이들의 믿음을 평균한다. 셀 자체의 불확실성은 β에서 시작하여 피드백 데이터 수에 따라 비율 α로 지수적으로 감소한다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "equation": "14-15",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "B_{v}=\\begin{cases}F\\left(\\{\\tilde{B}_{v},\\overline{B}_{v}\\}\\right), & \\text{if } \\overline{B}_{v}\\neq B_{\\emptyset}\\\\ \\tilde{B}_{v}, & \\text{otherwise}\\end{cases}",
+          "number": "16",
+          "symbols": [
+            {
+              "symbol": "B_{v}",
+              "meaning": "격자 셀 v의 최종 믿음이며 안전 부분이 안전성 함수의 출력이다"
+            },
+            {
+              "symbol": "\\tilde{B}_{v}",
+              "meaning": "nominal 데이터에서 얻은 prior 추정치"
+            },
+            {
+              "symbol": "\\overline{B}_{v}",
+              "meaning": "실제 데이터에서 얻은 피드백 추정치"
+            },
+            {
+              "symbol": "F",
+              "meaning": "불확실성이 낮은 추정치를 더 중시하는 Eq. 11의 융합 연산자"
+            },
+            {
+              "symbol": "B_{\\emptyset}",
+              "meaning": "빈 믿음 (0, 0, 1)"
+            }
+          ],
+          "purpose": "두 추정치를 결합한다. 실제 데이터가 없는 셀은 prior를 유지하고 데이터가 늘수록 결과는 피드백 추정치에 가까워진다."
+        },
+        {
+          "type": "text",
+          "md": "계산량을 줄이기 위해 갱신은 피드백 데이터 k_u 세트마다 한 번 실행한다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Experimental Results",
+      "heading": "예측된 안전성은 로봇의 실제 동작과 일치하는가?",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 맵은 안전한 세그먼트와 안전하지 않은 세그먼트를 분리하고 바뀐 모델에 적응하며 강한 충격에서는 recovery step을 작동시킨다. Atlas에서는 1000개 목표 중 982개의 예측이 폐루프 결과와 일치하지만 같은 목표에서 점수를 매긴 다른 검증 방법은 없다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Laikago balancing",
+              "definition": "사족 로봇이 inverse kinematics 기반 관절 위치 컨트롤러로 보간된 base 궤적을 추종한다. 안전하다는 것은 base 투영이 지지 다각형 안에 있고 base 높이가 범위 안에 있다는 뜻이다."
+            },
+            {
+              "name": "Atlas reaching",
+              "definition": "휴머노이드가 최적화 기반 전신 컨트롤러로 한 손을 목표로 움직인다. 안전하다는 것은 base 투영이 지지 다각형 안에 있고 end-effector가 장애물과 충돌하지 않으며 관절이 한계 안에 있다는 뜻이다."
+            },
+            {
+              "name": "Nominal vs real (Laikago)",
+              "definition": "nominal 모델은 링크 질량이 20% 적고 관절 마찰과 관측 잡음이 없다. 초기 상태에 무작위 오프셋을 주어 외란을 모사한다. Atlas에서는 이 오프셋을 쓰지 않는다."
+            },
+            {
+              "name": "Comparison method",
+              "definition": "단순한 inverse kinematics 기반 reachability이며 Atlas에만 쓴다. 운동학적 한계는 고려하지만 충돌과 넘어짐은 고려하지 않는다."
+            },
+            {
+              "name": "Metric and ground truth",
+              "definition": "Atlas에서는 무작위로 뽑은 1000개 목표에 대해 안전 또는 안전하지 않음이라는 예측을 폐루프 동작과 비교한다. Laikago에서는 정확도를 보고하지 않는다."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "학습 파라미터는 H를 제외하고 두 과제가 공유한다.\n\n- 할인율 γ = 0.99, 불안전도 가중치 δ = 0.01, horizon H = Laikago 10, Atlas 30.\n- 초기 불확실성 0.3, 최소 불확실성 0.1, 표준편차 임계값 0.3.\n- 셀당 최소 5개 세그먼트, α = 0.4, β = 0.3.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 7
+            },
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Laikago: 맵의 구축과 적응"
+        },
+        {
+          "type": "text",
+          "md": "오프라인 단계는 2048개의 nominal 에피소드를 사용한다. 세그먼트를 2차원으로 임베딩하고 셀 길이 10의 14 by 14 격자로 나눈다. Fig. 5는 안전한 세그먼트와 안전하지 않은 세그먼트가 서로 다른 군집을 이루는 모습을 보여 준다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "5",
+              "page": 6
+            },
+            {
+              "section": "VI-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "맵은 피드백 데이터 40개마다 갱신된다. ==result:원으로 표시한 셀에서 안전 확률은 오프라인의 70%에서 첫 갱신 뒤 50%로 떨어진다==. 그곳에서는 실제 결과와 nominal 결과가 어긋나기 때문이다. ==caveat:\"real\" 데이터는 의도적으로 reality gap을 만든 시뮬레이션에서 나온다==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Laikago: 실행 중 실패 예측"
+        },
+        {
+          "type": "text",
+          "md": "맵이 수렴한 뒤 로봇은 한 번의 실행에서 공 두 개에 맞는다(Fig. 6). 예측된 안전성이 0.6 아래로 떨어지면 recovery step이 작동한다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Laikago 한 번의 실행에서 두 번의 공 충격에 대한 반응",
+          "columns": [
+            "충격",
+            "시간",
+            "공",
+            "예측된 안전성",
+            "반응"
+          ],
+          "rows": [
+            [
+              "첫 번째 (b)",
+              "0.6 s, k = 15",
+              "7.5 kg, 2.7 m/s",
+              "~0.7 (Fig. 6), 임계값 위",
+              "컨트롤러가 로봇을 안정화한다"
+            ],
+            [
+              "두 번째 (d)",
+              "1.68 s, k = 42",
+              "10 kg, 3.8 m/s",
+              "~0 (Fig. 6), 임계값 아래",
+              "Recovery step"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "6",
+            "page": 6
+          }
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==result:작은 충격은 오경보 없이 견디고 큰 충격은 recovery step을 작동시킨다==. ==caveat:이것은 예시로 보인 단 한 번의 실행이며 탐지율과 경고 시간은 보고되지 않는다==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Atlas: 명령의 수락과 거부"
+        },
+        {
+          "type": "text",
+          "md": "이 함수는 한쪽 팔로 학습되어 양팔에 쓰인다. Fig. 7에서 Atlas는 움직이기 전에 각 명령을 확인한다. 파란 상자는 수락하고 빨간 캔은 거부하며 이 거부로 사람이 다른 지시를 내릴 수 있다. 왼쪽으로 0.5 m 이동한 뒤에는 빨간 캔을 수락한다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8은 도달 가능 영역을 inverse kinematics의 영역과 비교하고 예측을 시험한다. 제안한 영역은 충돌과 넘어짐도 배제하므로 더 작다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "8",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "results",
+          "title": "Atlas reaching: 1000개 목표에 대한 예측과 폐루프 결과",
+          "columns": [
+            "폐루프 결과",
+            "안전하지 않음으로 예측",
+            "안전으로 예측"
+          ],
+          "rows": [
+            [
+              "안전하지 않음",
+              "851",
+              "7"
+            ],
+            [
+              "안전",
+              "11",
+              "131"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "8",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "본문은 ==result:안전한 목표의 95.2%가 안전으로 예측되고 안전하지 않은 목표의 98.7%가 안전하지 않음으로 예측된다==고 보고한다. 폐루프 결과를 기준으로 하면 Fig. 8의 matrix는 대신 92.3%(142개 중 131개)와 99.2%(858개 중 851개)를 준다. 전체적으로 1000개 예측 중 982개가 맞다. ==caveat:1000개 목표 중 858개가 안전하지 않으므로 항상 \"안전하지 않음\"이라고만 답해도 이미 85.8%를 얻는다==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 8
+            },
+            {
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusions",
+      "heading": "계획에 대한 학습된 안전 확인이며 더 큰 시스템에서의 활용은 앞으로의 과제이다",
+      "kind": "conclusion",
+      "lead": "저자들은 시뮬레이션에서 초기화하고 온라인으로 적응시키는 저차원 맵이 목표 동작의 안전성을 검증할 수 있다고 결론짓는다. 학습 기반 planner 안에서의 활용과 저자들의 휴머노이드에서의 활용은 앞으로의 과제이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다음 계획은 이 확인을 hierarchical reinforcement learning과 결합하여 상위 수준 동작 policy가 안전성을 염두에 두고 학습되게 하는 것이다. 또한 새 Draco 휴머노이드에 인간-로봇 상호작용을 위한 자기 평가 능력을 부여하려 한다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "추종 시스템의 안전성은 상태와 앞으로의 reference에 달려 있으므로 둘 다 안전 모니터의 입력에 들어가야 한다.",
+    "궤적 거리에 안전 결과의 차이를 더하는 것은 임베딩이 안전한 것과 안전하지 않은 것을 분리하게 하는 간단한 방법이다.",
+    "각 실제 rollout을 nominal 시뮬레이터에서 다시 재생하면 시뮬레이터를 믿을 수 있는 곳에 대한 직접적인 라벨을 얻는다.",
+    "하나의 함수가 실행 전 확인과 실행 중 recovery 작동 신호의 역할을 모두 할 수 있다.",
+    "데이터가 없는 셀은 안전성 0을 반환하므로 이 방법은 알려지지 않은 상황을 안전하지 않은 것으로 취급한다."
+  ],
+  "limitations": [
+    {
+      "text": "계층적 학습 프레임워크 안에서의 활용과 저자들의 Draco 휴머노이드에서의 활용은 앞으로의 과제로 남아 있다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 실험은 보고되지 않았다. sim-to-real 주장은 저자들이 직접 만든 두 시뮬레이션 사이의 차이에 근거한다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 비교 대상은 충돌과 넘어짐을 무시하는 inverse kinematics reachability이다. funnel, tube, 학습 기반 방법과는 비교하지 않았고 비교 방법의 정확도도 제시되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "Laikago 결과는 예시로 보인 한 번의 실행과 몇 번의 맵 갱신뿐이다. 탐지율, 오경보율, 경고 시간, recovery step이 있을 때와 없을 때의 넘어짐 비율이 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "두 과제 모두 보행을 포함하지 않는다. 둘 다 서 있는 상태에서 시작하므로 규칙적인 접촉 변화 아래의 동작은 검증되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "온라인 적응의 이점은 측정되지 않았다. 갱신 전후의 예측 정확도도 계산 시간도 보고되지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section VI-B의 백분율은 Fig. 8(b)와 맞지 않는다. matrix에서는 안전한 목표 142개 중 131개(92.3%)가 안전으로 예측되고 안전하지 않은 목표 858개 중 851개(99.2%)가 안전하지 않음으로 예측된다. 인쇄된 98.7%는 \"안전하지 않음\" 예측 중 맞은 비율(862개 중 851개)과 같고 \"안전\" 예측에 대응하는 비율은 인쇄된 95.2%가 아니라 94.9%이다.",
+    "Section VI은 이 방법이 다른 기준 검증 도구와 어떻게 비교되는지 묻지만 inverse kinematics의 도달 가능 영역만 제시된다.",
+    "Eq. (10)은 셀 안의 데이터 수가 최솟값 이상일 때 융합을 적용하는데 아래 본문은 최솟값 이하일 때 빈 믿음을 할당한다고 쓴다. 두 조건은 같을 때 겹친다.",
+    "본문은 nominal 데이터의 불확실성을 \"confidence level\"이라 부르지만 값이 높을수록 신뢰는 낮아진다.",
+    "Eq. (3)은 해 궤적이 스텝 T+1까지 이어진다고 명시하지만 마지막으로 나열된 요소는 스텝 T의 상태이다."
+  ]
+}

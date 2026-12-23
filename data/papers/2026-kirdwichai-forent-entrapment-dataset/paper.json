@@ -10,6 +10,7 @@
   "date": "2026-06",
   "links": {
     "arxiv": "2606.19675",
+    "project": "https://doi.org/10.5281/zenodo.18824718",
     "data": "https://zenodo.org/records/18824718"
   },
   "projects": [
@@ -20,10 +21,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:A dataset of quadruped leg entrapments in forests==. About 1.7 km of walking gives ==result:69 entrapments labeled by type and severity==. ==caveat:The existing MBO detector finds only 16.81% of them==.",
-    "ko": "==new:숲에서 로봇 다리가 걸리는 상황을 모은 데이터셋==이다. 약 1.7km를 주행해 ==result:걸림 69건을 유형과 심각도로 분류==했다. ==caveat:기존 감지법 MBO의 검출률은 16.81%==에 그쳤다."
+    "en": "ForEnt is a forest dataset from a Unitree Go2 that ==new:labels when, how and how badly the robot gets trapped==: 69 events over about 1.7 km. ==result:An existing entanglement detector finds only 16.81% of positives on the full set, though it works on selected steady sequences==.",
+    "ko": "ForEnt는 Unitree Go2로 수집한 숲 데이터셋이다. 약 1.7 km에 걸친 69건의 사건에 ==new:로봇이 언제 어떻게 얼마나 심하게 갇히는지를 라벨링했다==. ==result:기존 entanglement 검출기는 선별한 안정 구간에서는 작동하지만 전체 데이터에서는 양성의 16.81%만 찾아낸다==."
   },
-  "hero": "hero.webp",
+  "koSource": "6fb508f6e10780f024c5e3f6ee3c09aa395a73a352316e955853b93a06ba8eb0",
+  "hero": "F1.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +36,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:51:49.923Z",
       "message": null
     }
   }

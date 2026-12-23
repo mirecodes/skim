@@ -18,13 +18,16 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance"
+    "fault-tolerance",
+    "failure-detection",
+    "planetary-space"
   ],
   "tldr": {
-    "en": "==new:A fault detector picks one expert policy per fault condition==. In simulation, ==result:cumulative reward beats a monolithic PPO policy in every fault scenario==. ==caveat:Shown only in plots, without numbers==.",
-    "ko": "==new:고장 검출 결과로 전문가 정책 하나를 골라 쓴다==. 시뮬레이션의 ==result:모든 고장 시나리오에서 단일 PPO보다 누적 보상이 높다==. ==caveat:수치 없이 그래프로만 제시==했다."
+    "en": "A quadruped policy keeps one expert per leg-failure mode, and ==new:a learned fault detector picks the expert directly instead of a trained gating network==. In simulation, ==result:it earns more reward than a monolithic PPO policy in all four fault conditions==, with the widest gap at full network size when both hind legs fail.",
+    "ko": "사족보행 로봇 정책이 다리 고장 유형마다 expert를 하나씩 두고 ==new:학습된 gating network 대신 학습된 고장 감지기가 expert를 직접 고른다==. 시뮬레이션에서 ==result:네 가지 고장 조건 모두에서 monolithic PPO 정책보다 더 높은 보상을 얻으며==, 두 뒷다리가 모두 고장 나고 네트워크 크기가 Large일 때 격차가 가장 크다."
   },
-  "hero": "hero.webp",
+  "koSource": "676f2f7c85fa130b11b20fd134cb5495411c730a4477d22a098d4c22a7da9f69",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -35,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:55:27.737Z",
       "message": null
     }
   }

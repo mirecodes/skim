@@ -17,13 +17,15 @@
     "rsl"
   ],
   "tags": [
-    "fall-recovery"
+    "fall-recovery",
+    "state-estimation"
   ],
   "tldr": {
-    "en": "==new:Self-righting, standing and walking are separate policies, and a learned selector picks among them==. On ANYmal, ==result:over 97% success across more than 100 real falls==.",
-    "ko": "==new:뒤집기와 일어서기, 보행 정책을 따로 학습하고 선택기가 고른다==. ANYmal의 ==result:실제 낙상 100회 이상에서 성공률 97%를 넘겼다==."
+    "en": "Three separately trained policies (self-righting, standing up, locomotion) are ==new:coordinated by a learned behavior selector with a learned base height estimator==, all trained in simulation. On the real ANYmal, ==result:recovery failed only three times in more than 100 falls, a success rate above 97%==.",
+    "ko": "세 가지 정책(self-righting, standing up, locomotion)을 따로 학습한 뒤 ==new:학습된 behavior selector와 학습된 base height estimator로 조율한다==. 모두 시뮬레이션에서 학습했다. 실제 ANYmal에서는 ==result:100회가 넘는 넘어짐 중 복구 실패가 세 번뿐이었고 성공률은 97%를 넘었다==."
   },
-  "hero": "hero.webp",
+  "koSource": "3129340e0fb5b1e3c28730faaa8e272e9c246ad344b1aa019f9691a3a34e0894",
+  "hero": "F8.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +36,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T02:47:50.576Z",
       "message": null
     }
   }

@@ -12,7 +12,7 @@
     "David Meger",
     "Hsiu-Chin Lin"
   ],
-  "venue": "IEEE RA-L",
+  "venue": "IEEE Robotics and Automation Letters",
   "date": "2025-10",
   "links": {
     "arxiv": "2510.23997",
@@ -22,13 +22,15 @@
     "rsl"
   ],
   "tags": [
-    "safety-viability"
+    "safety-viability",
+    "robust-locomotion"
   ],
   "tldr": {
-    "en": "==new:Predicts each policy's viability and energy cost from the terrain, then picks the cheapest safe one==. On ANYmal-D stairs, the authors report ==result:better robustness and safety than a single end-to-end policy==.",
-    "ko": "==new:지형만 보고 정책별 안전성과 이동 비용을 예측해 알맞은 정책을 고른다==. ANYmal-D의 계단 보행에서 ==result:단일 end-to-end 정책보다 강건하고 안전했다==고 보고한다."
+    "en": "For each locomotion skill, small CNNs read a local heightfield and ==new:predict the chance of safe progress and the cost of transport==; the cheapest skill that passes the safety threshold runs. In simulated stair tests, ==result:the robot stops before steps that are too high, where a single end-to-end policy gets stuck or crashes==.",
+    "ko": "각 보행 skill마다 작은 CNN이 국소 heightfield를 읽고 ==new:안전하게 전진할 확률과 cost of transport를 예측한다==. 안전 임계값을 통과한 skill 중 가장 비용이 낮은 것이 실행된다. 시뮬레이션 계단 실험에서 ==result:로봇은 너무 높은 계단 앞에서 멈추며, 단일 end-to-end 정책은 같은 조건에서 걸리거나 넘어진다==."
   },
-  "hero": "hero.webp",
+  "koSource": "72d81b3f8ca850997176ba8ed67ba18f5cdd6ede23be655b3a86fdf31af81e62",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -39,10 +41,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:29:39.819Z",
       "message": null
     }
   }

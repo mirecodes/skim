@@ -1,0 +1,1072 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "ForEnt는 Unitree Go2로 수집한 숲 데이터셋이다. 약 1.7 km에 걸친 69건의 사건에 ==new:로봇이 언제 어떻게 얼마나 심하게 갇히는지를 라벨링했다==. ==result:기존 entanglement 검출기는 선별한 안정 구간에서는 작동하지만 전체 데이터에서는 양성의 16.81%만 찾아낸다==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "숲을 걷는 사족보행 로봇은 덩굴에 걸리고 통나무에 걸려 넘어지며 무른 흙에 빠지고 나뭇가지에 매달린다. 기존 숲 데이터셋은 끊김 없이 매끄럽게 지나가는 주행을 위해 수집되어 이런 실패가 거의 기록되거나 라벨링되지 않았다.",
+    "proposal": "저자들은 Unitree Go2를 여덟 곳의 숲 현장에서 걸리며 모든 실패를 그대로 남겼다. ==new:각 entrapment에는 시간 구간과 네 가지 메커니즘 중 하나 그리고 세 가지 심각도 중 하나가 붙어 있으며==, RGB-D, LiDAR, proprioception, 제3자 시점 영상과 시간이 정렬되어 있다.",
+    "validation": "데이터에 기존 방법 두 가지를 적용했다. traversability에는 Wild Visual Navigation을, entanglement에는 Momentum-Based Observer를 사용했다. ==result:침수된 시퀀스에서 traversability 정확도는 10.51-19.89%로 떨어지는 반면 다른 시퀀스에서는 최대 92.60%에 이른다==. ==caveat:모든 데이터는 로봇 한 대, 보행 방식 하나, 숲 지역 하나에서 나왔다=="
+  },
+  "contributions": [
+    "실패를 중심에 둔 숲 데이터셋: 11개 시퀀스, 1698.44 m, 원시 데이터 129.34 GB, 그리고 ==new:메커니즘과 심각도로 라벨링한 69건의 entrapment 사건==.",
+    "2단계 주석 절차: 자동 속도 오차 필터가 후보 구간을 제안하고 사람이 이를 확인해 라벨을 붙인다.",
+    "속도 오차로 만든 라벨을 이용해 네 가지 feature extractor로 Wild Visual Navigation을 시험했다.",
+    "강화학습 보행으로 걷는 로봇에서 entanglement에 대한 Momentum-Based Observer를 시험했다."
+  ],
+  "terms": [
+    {
+      "term": "Entrapment",
+      "definition": "로봇이 외부 도움 없이는 계속 전진할 수 없는 상태이다. entanglement, trip, soft soil, suspension을 모두 포함한다."
+    },
+    {
+      "term": "Entanglement",
+      "definition": "식생이 swing 중인 관절 하나 이상을 붙잡아 몸체를 불안정하게 만드는 현상이다. 대개 무릎 관절이 잡힌다."
+    },
+    {
+      "term": "Suspension",
+      "definition": "몸통이 솟은 통나무나 굵은 가지 위에 얹혀 다리가 일부 떠 있고 견인력을 잃는 상태이다."
+    },
+    {
+      "term": "Severity levels",
+      "definition": "Level 1: 원격 조종으로 복구한다. Level 2: 사람이 로봇을 들어 올려 위치를 바꿔 놓는다. Level 3: 토크 차단이나 센서 마운트 손상으로 시퀀스가 끝난다."
+    },
+    {
+      "term": "WVN",
+      "definition": "Wild Visual Navigation. 이미지에서 traversability를 예측하는 self-supervised 프레임워크이다. 고정된 시각 feature 위에 작은 MLP를 학습한다."
+    },
+    {
+      "term": "MBO",
+      "definition": "Momentum-Based Observer. 측정된 동역학과 기대 동역학의 차이로 외부 관절 토크를 추정하고 residual이 크면 entanglement로 표시한다."
+    },
+    {
+      "term": "KFE",
+      "definition": "Knee Flexion/Extension 관절이다. 각 다리의 나머지 두 관절은 Hip Abduction/Adduction (HAA)과 Hip Flexion/Extension (HFE)이다."
+    },
+    {
+      "term": "True positive rate",
+      "definition": "실제 entanglement 중 검출기가 표시한 비율이다. 논문은 이를 사건 단위로 세는지 샘플 단위로 세는지 밝히지 않는다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.194,
+        "x1": 0.914,
+        "y1": 0.607
+      },
+      "what": "한 번의 trip과 한 번의 덩굴 entanglement에 대한 모든 센서 스트림이다.",
+      "howToRead": "왼쪽 절반은 Seq. 6의 trip이고 오른쪽 절반은 Seq. 9의 entanglement이다. 행은 위에서부터 제3자 시점 프레임, RGB와 depth, 무릎 관절 위치, LiDAR 스캔 한 장이다. depth에서 파랑은 가까운 곳, 빨강은 먼 곳, 검정은 측정되지 않은 곳이다. 관절 그래프는 가운데 제3자 시점 프레임을 기준으로 ±2 s 범위이다.",
+      "finding": "카메라와 LiDAR는 사건 이전의 장면을 보여 주고 무릎 궤적은 사건이 시작되는 순간을 보여 준다. 두 경우 모두 규칙적인 보행 패턴이 무너진다.",
+      "originalCaption": "Fig. 1. Multi-modal sensor data recorded during Seq. 6 at Site 4 and Seq. 9 at Site 6, illustrating examples of the two most frequent entrapment types in the ForEnt dataset.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.33,
+        "x1": 0.495,
+        "y1": 0.503
+      },
+      "what": "센서와 보호 장비를 추가한 Unitree Go2 Edu이다.",
+      "howToRead": "빨간 화살표를 따라 머리와 등에 있는 센서, 그리고 보호 필름과 발 커버를 확인한다.",
+      "finding": "카메라는 전방을 향하고 Livox LiDAR는 3D 프린트 케이지에 담겨 등에 놓인다. 필름과 실리콘 발 커버가 마모로부터 다리를 보호한다.",
+      "originalCaption": "Fig. 2. The Unitree Go2 Edu with its exteroceptive sensors, including the following: (A) A front-mounted RealSense D435i RGB-D camera; (B) An upward-mounted external Livox MID-360 LiDAR with a custom 3D printed cage; and (C) An onboard Unitree 4D LiDAR L1.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.074,
+        "x1": 0.913,
+        "y1": 0.406
+      },
+      "what": "여덟 곳의 현장에서 찍은 지형 사진 열두 장이다.",
+      "howToRead": "각 패널의 왼쪽 위에 현장 번호가 있다. 다리 주변에 무엇이 있는지 비교한다. 통나무, 덩굴, 진흙, 물, 짧은 풀 등이 있다.",
+      "finding": "현장은 entrapment가 없는 Site 7의 짧은 풀밭에서 22건이 발생한 Site 4의 쌓인 나뭇가지와 덩굴까지 다양하다.",
+      "originalCaption": "Fig. 3. Representative third-person views of the Unitree Go2 Edu traversing diverse physical and visual terrain features across the eight test sites.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.404,
+        "x1": 0.493,
+        "y1": 0.544
+      },
+      "what": "다섯 개 시퀀스에서 entrapment와 심각도의 시간 분포이다.",
+      "howToRead": "각 행은 site.sequence 형식의 시퀀스 하나이다. 파랑은 정상 보행, 노랑은 Level 1, 검정은 Level 2, 빨강은 Level 3이다. 가로축은 초 단위 시간이다.",
+      "finding": "갇혀 있는 시간은 대부분 Level 1이다. 물리적 개입은 다섯 시퀀스 중 세 곳에서 나타나며 시스템 고장으로 끝나는 것은 4.6 하나뿐이다.",
+      "originalCaption": "Fig. 4. Temporal distribution of entrapment across representative dataset sequences (labeled as site index prefix and sequence index suffix, separated by a period).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.064,
+        "x1": 0.913,
+        "y1": 0.36
+      },
+      "what": "DINO-ViT feature를 쓴 WVN이 시간에 따라 예측한 traversability이다.",
+      "howToRead": "행은 시퀀스이고 열은 경과 시간이다. 파랑은 통과 가능으로 예측한 영역이고 빨강은 불가능으로 예측한 영역이다. 학습이 진행되면서 파란 영역이 경로를 얼마나 따라가는지 비교한다.",
+      "finding": "모델은 Seq. 4와 Seq. 6에서 경로를 구분하는 법을 학습한다. Seq. 11에서는 ==caveat:침수된 흙이 단단한 흙처럼 보이기 때문에 통과 가능으로 표시한다==.",
+      "originalCaption": "Fig. 6. Examples of traversability estimation overlays generated by the WVN during training using DINO-ViT [24].",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.106,
+        "y0": 0.064,
+        "x1": 0.472,
+        "y1": 0.294
+      },
+      "what": "Seq. 2의 entanglement 한 건 전후에서 본 MBO 토크 residual이다.",
+      "howToRead": "초록 선은 걸린 다리인 뒤 왼쪽 무릎이고 보라 선은 뒤 오른쪽이다. 점선은 2 Nm 임계값이고 빨간 영역은 라벨링된 entanglement이다.",
+      "finding": "뒤 왼쪽 residual은 라벨 구간 안에서 2 Nm를 여러 번 넘는다. 라벨이 시작되기 직전에도 ~5 Nm (Fig. 7)까지 치솟는다.",
+      "originalCaption": "Fig. 7. Residual momentum, defined as the difference between modeled and measured torque in the Momentum-Based Observer (MBO) [17], for the rear-left (RL) Knee Flexion/Extension (KFE) joint during an entanglement in Site 2, Seq. 2.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "숲속 자율주행에 왜 실패 데이터셋이 필요한가?",
+      "kind": "intro",
+      "lead": "숲의 사족보행 로봇은 식생과 지형에 자주 막히지만 공개된 숲 데이터셋은 대부분 매끄러운 보행만 담고 있다. ForEnt는 로봇이 갇히는 순간을 기록하고 라벨링한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "지상 로봇은 숲을 조사하는 데 쓰이며 수관 피복, 바이오매스, 줄기 지름 등을 측정한다. 다리 달린 로봇은 바퀴나 무한궤도보다 뿌리, 고사목, 울퉁불퉁한 지면을 잘 다룬다. 그래도 덩굴이 swing 중인 다리를 붙잡거나 젖은 땅에서 발이 빠지거나 미끄러지면 갇힌다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 숲 데이터셋은 생태 측정을 위해 만들어졌으므로 수집 프로토콜이 끊김 없는 주행을 목표로 한다. 실패는 거의 포착되지 않고 체계적으로 라벨링되지도 않는다. ForEnt는 반대로 접근한다. ==new:이동 거리를 최대화하는 대신 이동 실패를 집중적으로 모았다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 새로운 알고리즘을 제안하지 않는다. 데이터가 무엇을 드러내는지 보이기 위해 기존 방법을 두 가지 과제에 적용한다.\n\n- 울창한 식생에서의 시각 traversability 추정\n- 덩굴 속 entanglement의 proprioceptive 검출",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 현장 데이터셋에는 무엇이 빠져 있는가?",
+      "kind": "related",
+      "lead": "저자들이 비교한 다른 데이터셋 열 개 중 실패 주석이 있는 것은 두 TartanDrive 세트뿐이며 이들은 오프로드 길과 초원을 달리는 바퀴 차량에서 나왔다. 다리 달린 로봇, 숲 지형, 라벨링된 실패를 모두 갖춘 데이터셋은 없다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "비교는 데이터셋을 플랫폼별로 묶는다. 아래 표에는 지형, 로봇, 라벨이 ForEnt와 가장 가까운 항목만 남겼다.",
+          "sources": [
+            {
+              "section": "II",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "가장 가까운 데이터셋 (Table I에서 선별)",
+          "columns": [
+            "데이터셋",
+            "플랫폼",
+            "환경",
+            "주요 초점",
+            "실패 주석"
+          ],
+          "rows": [
+            [
+              "TartanDrive / TartanDrive 2.0",
+              "ATV",
+              "오프로드 길, 초원",
+              "야외 상호작용",
+              "있음"
+            ],
+            [
+              "M3ED",
+              "Spot",
+              "도로, 숲",
+              "Event VIO",
+              "없음"
+            ],
+            [
+              "Habitat 9210",
+              "ANYmal",
+              "숲",
+              "바이오매스 추정",
+              "없음"
+            ],
+            [
+              "GrandTour",
+              "ANYmal",
+              "산업 지대, 도시, 숲",
+              "내비게이션",
+              "없음"
+            ],
+            [
+              "DiTer / DiTer++",
+              "Go1/Go2",
+              "공원, 도로",
+              "SLAM, 내비게이션",
+              "없음"
+            ],
+            [
+              "M-SEVIQ",
+              "Go2",
+              "공원, 도로, 실내",
+              "인식",
+              "없음"
+            ],
+            [
+              "ForEnt",
+              "Go2",
+              "숲",
+              "실패 분석",
+              "있음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 4,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "이 공백은 10-20 kg 안팎의 중형 로봇에서 특히 중요하다. 이런 로봇은 값이 싸지만 지상고가 낮고 질량이 작아 Spot이나 ANYmal보다 쉽게 갇힌다. 저자들에 따르면 ==new:자연 숲에서 식생 entrapment를 시간 정렬하고 유형별로 라벨링한 데이터셋은 이전에 없었다==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            },
+            {
+              "section": "II",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "평가에서도 중요하다. traversability 추정기에는 통과할 수 없는 지형의 예시가 필요하고 entrapment 검출기에는 움직임이 손상된 예시가 필요하다. WVN과 MBO는 대부분 이런 사건이 없는 데이터에서 시험되었다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experimental Setup",
+      "heading": "로봇 한 대, 고정된 보행, 도우러 가기 전에 기다리는 조작자",
+      "kind": "method",
+      "lead": "RGB-D 카메라와 LiDAR를 단 Unitree Go2를 고정된 trotting 보행으로 원격 조종한다. 조작자는 로봇이 갇힌 뒤에도 약 3 s 동안 전진 명령을 계속 내려 실패 과정을 온전히 기록한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇은 12개의 구동 관절을 가진 Go2 Edu이며 Fig. 2에 나와 있다. 탑재된 Jetson Orin Nano가 모든 스트림을 시퀀스마다 하나의 ros2bag로 모은다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "보행 및 제어 프로토콜"
+        },
+        {
+          "type": "text",
+          "md": "로봇은 Unitree RL-Lab의 trotting 보행을 사용하며 몸체 높이는 0.3 m, 보행 주파수는 2 Hz, 최대 명령 속도는 1 m/s이다. 이 값들은 바뀌지 않으므로 ==caveat:데이터는 이 하나의 보행이 어떻게 실패하는지를 보여 줄 뿐 보행 적응이 얼마나 도움이 되는지는 보여 주지 않는다==. 명령 속도를 복원할 수 있도록 조이스틱 입력도 기록한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "조작자는 숲 조사처럼 직선 또는 구불구불한 경로를 따라 조종하며 다음의 고정된 규칙을 따른다.\n\n1. 로봇이 갇히면 전진 명령을 약 3초 동안 유지한다.\n2. 그다음 교정 입력을 시도한다.\n3. 진전 없이 10-15초가 지났거나 넘어졌다면 로봇을 경로 옆 평평한 땅으로 들어 옮기고 다시 시작한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "센서"
+        },
+        {
+          "type": "results",
+          "title": "기록된 센서 스트림",
+          "columns": [
+            "출처",
+            "데이터",
+            "주기"
+          ],
+          "rows": [
+            [
+              "Livox Mid-360",
+              "3D LiDAR, 360° FOV, 40 m 범위",
+              "10 Hz"
+            ],
+            [
+              "Livox Mid-360 IMU",
+              "6축 IMU",
+              "200 Hz"
+            ],
+            [
+              "RealSense D435i",
+              "RGB, 640×480, 69° HFOV, 8 ms 고정 셔터",
+              "15 Hz"
+            ],
+            [
+              "RealSense D435i",
+              "스테레오 depth, 85.2° HFOV, 58° VFOV, 0.3-3.0 m",
+              "15 Hz"
+            ],
+            [
+              "RealSense D435i IMU",
+              "6축 IMU",
+              "200 Hz"
+            ],
+            [
+              "Unitree Go2",
+              "관절 엔코더와 토크, 몸체 IMU, 발 접촉력, 배터리",
+              "300 Hz"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Unitree SDK의 kinematic odometry도 함께 기록하며 이는 실패 중 상태 추정을 위한 별도의 baseline이다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C, III-D",
+          "text": "캘리브레이션과 동기화"
+        },
+        {
+          "type": "text",
+          "md": "카메라 intrinsic은 Kalibr로 구했으며 평균 투영 오차는 0.66 px이다. IMU 잡음은 4시간 정지 기록으로 특성화했다. extrinsic은 CAD 측정값에서 시작해 Kalibr로 다듬고 LiDAR 점을 RGB-D 프레임에 투영해 확인했다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "카메라와 LiDAR는 Jetson의 시스템 시계를 공유한다. 제3자 시점 영상은 각 시퀀스의 시작과 끝에서 수행한 앉았다 일어서는 동작을 이용해 사후에 정렬한다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Dataset",
+      "heading": "69건의 entrapment에는 무엇이 있고 어떻게 라벨링했는가?",
+      "kind": "method",
+      "lead": "69건의 사건 중 54건이 trip과 entanglement이며 사건이 전혀 없는 시퀀스도 둘 있다. 라벨은 자동 속도 오차 필터에 이어 사람의 검토를 거쳐 만들어진다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "시퀀스"
+        },
+        {
+          "type": "text",
+          "md": "11개 시퀀스는 영국 Southampton Common Woodlands의 8개 현장에 걸쳐 있다. Fig. 3은 통나무, 덩굴, 뿌리, 진흙, 도랑, 바위 비탈, 낙엽층, 늪 같은 지형을 보여 준다. 토크 차단이나 센서 마운트 손상으로 중단된 시퀀스도 일부러 남겼으며 그래서 일부 현장에는 시퀀스가 둘 이상 있다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "시퀀스와 entrapment 사건",
+          "columns": [
+            "Site",
+            "Seq.",
+            "Distance (m)",
+            "Size (GB)",
+            "Entanglement",
+            "Trip",
+            "Soft soil",
+            "Suspension",
+            "Total"
+          ],
+          "rows": [
+            [
+              "1",
+              "1",
+              "199.74",
+              "16.37",
+              "1",
+              "9",
+              "0",
+              "2",
+              "12"
+            ],
+            [
+              "2",
+              "2",
+              "165.25",
+              "10.56",
+              "3",
+              "2",
+              "1",
+              "0",
+              "6"
+            ],
+            [
+              "2",
+              "3",
+              "248.41",
+              "18.44",
+              "2",
+              "3",
+              "3",
+              "0",
+              "8"
+            ],
+            [
+              "3",
+              "4",
+              "227.32",
+              "14.49",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "4",
+              "5",
+              "245.24",
+              "18.87",
+              "4",
+              "4",
+              "0",
+              "3",
+              "11"
+            ],
+            [
+              "4",
+              "6",
+              "291.43",
+              "19.68",
+              "4",
+              "7",
+              "0",
+              "0",
+              "11"
+            ],
+            [
+              "5",
+              "7",
+              "143.67",
+              "12.04",
+              "2",
+              "4",
+              "0",
+              "3",
+              "9"
+            ],
+            [
+              "6",
+              "8",
+              "12.36",
+              "1.86",
+              "2",
+              "0",
+              "0",
+              "0",
+              "2"
+            ],
+            [
+              "6",
+              "9",
+              "73.99",
+              "7.97",
+              "3",
+              "3",
+              "0",
+              "1",
+              "7"
+            ],
+            [
+              "7",
+              "10",
+              "23.46",
+              "1.64",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "8",
+              "11",
+              "67.57",
+              "7.42",
+              "0",
+              "1",
+              "1",
+              "1",
+              "3"
+            ],
+            [
+              "Total",
+              "",
+              "1698.44",
+              "129.34",
+              "21",
+              "33",
+              "5",
+              "10",
+              "69"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 11,
+              "col": 8,
+              "kind": "new"
+            },
+            {
+              "row": 11,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "전체로는 RGB-D 프레임 74198장, LiDAR 스캔 45090개, proprioceptive 샘플 1305989개가 있다. ==caveat:soft soil은 5건, suspension은 10건뿐이어서== 이 유형의 검출기를 학습하거나 시험하기에는 적다.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "네 가지 실패 메커니즘"
+        },
+        {
+          "type": "text",
+          "md": "- **Entanglement:** 식생이 swing 중에 관절을 붙잡는 현상으로 대개 무릎이다. 덩굴이 낙엽층 아래 숨어 있는 곳에서 가장 흔하다.\n- **Trip:** swing 중인 다리가 단단한 장애물에 부딪히는 현상으로 대개 쓰러진 통나무의 솟은 가장자리이다.\n- **Soft soil:** 지지 중인 발이 푸석하거나 침수된 땅에 빠지고 늘어난 저항 때문에 로봇이 멈춘다.\n- **Suspension:** 몸통이 통나무나 굵은 가지 위에 얹혀 발이 견인력을 잃는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            },
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 가장 흔한 두 유형에 대해 기록된 스트림을 보여 준다. 이미지와 LiDAR 스캔은 사건 이전의 것이고 관절 데이터는 사건이 시작되는 순간을 포함한다. 따라서 같은 사건으로 예측과 검출을 모두 시험할 수 있다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "두 단계 주석"
+        },
+        {
+          "type": "text",
+          "md": "먼저 스크립트가 전진 속도 오차가 아래 임계값을 넘는 상태가 3 s보다 길게 이어진 모든 구간을 표시한다. 다음으로 주석자 한 명이 각 구간을 영상과 센서 로그에 비추어 확인하고 정상 정지나 회전 같은 오경보를 제거한 뒤 유형과 심각도를 지정한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\bar{v}_x - v_x > 0.3\\ \\text{m/s}\\quad\\text{for more than } 3\\ \\text{s}",
+          "symbols": [
+            {
+              "symbol": "\\bar{v}_x",
+              "meaning": "명령된 전진 속도"
+            },
+            {
+              "symbol": "v_x",
+              "meaning": "추정된 실제 전진 속도"
+            }
+          ],
+          "purpose": "entrapment 후보 구간을 찾는다. 0.3 m/s 임계값은 추정 잡음과 짧은 감속을 무시하도록 시행착오로 정했다. 논문은 이 규칙을 식 번호 없이 본문에서 서술한다."
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Level 1: teleoperated recovery",
+              "definition": "명령에도 불구하고 전진이 3 s 넘게 멈춘다. 조작자가 로봇을 만지지 않고 원격 제어로 빼낸다."
+            },
+            {
+              "name": "Level 2: physical intervention",
+              "definition": "10-15 s 동안 복구를 시도해도 로봇이 여전히 갇혀 있거나 넘어진다. 사람이 로봇을 들어 올려 위치를 바꿔 놓는다."
+            },
+            {
+              "name": "Level 3: system failure",
+              "definition": "토크 안전 차단이 일어나거나 센서 마운트가 구조적으로 손상된다. 강제 재부팅이나 수리를 위해 시퀀스가 끝난다."
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 다섯 시퀀스의 라벨을 시간 순으로 보여 준다. 갇혀 있는 시간은 대부분 Level 1이다. ==caveat:심각도별 사건 수는 보고되지 않는다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "형식"
+        },
+        {
+          "type": "text",
+          "md": "데이터셋은 Zenodo에 있다. `raw/`에는 ros2bag 파일이, `processed/`에는 ROS 2 없이 쓸 수 있도록 동기화된 CSV, PNG, PCD 파일이, `calibration/`에는 센서 파라미터가 들어 있다. 제3자 시점 MP4 영상, 메시지 정의, 추출 스크립트도 포함된다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "5",
+              "page": 5
+            },
+            {
+              "section": "IV-D",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Evaluation",
+      "heading": "기존 방법은 실제 entrapment에 어떻게 대응하는가?",
+      "kind": "experiment",
+      "lead": "시험한 두 방법 모두 어떤 조건에서는 작동하고 어떤 조건에서는 크게 실패한다. 시각 traversability는 침수된 땅에서 무너지고 entanglement observer는 전체 데이터셋을 쓰면 대부분을 놓친다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "시각 traversability 추정"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method",
+              "definition": "고정된 feature 위에 MLP를 학습한 WVN이다."
+            },
+            {
+              "name": "Feature extractors compared",
+              "definition": "DINO-ViT, ResNet-50, EfficientNet-B4, SIFT이다."
+            },
+            {
+              "name": "Split",
+              "definition": "각 시퀀스에서 앞 절반으로 MLP를 학습하고 뒤 절반으로 시험한다. 30 m보다 짧은 궤적은 제외하며 이에 따라 Seq. 8과 Seq. 10이 빠진다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "속도 오차에서 만든 self-supervised 라벨이다. Kalman filter로 평활화하고 sigmoid를 거쳐 0.1에서 이진화한다. 수동 entrapment 라벨은 쓰지 않는다."
+            },
+            {
+              "name": "Metric",
+              "definition": "고정된 결정 임계값 0.5에서의 이진 분류 정확도이며 가중치 초기화 세 번의 평균이다."
+            }
+          ],
+          "source": {
+            "section": "V-A",
+            "page": 7
+          }
+        },
+        {
+          "type": "equation",
+          "tex": "v_{error}=0.5\\left((\\bar{v}_x-v_x)^2+(\\bar{v}_y-v_y)^2\\right)",
+          "symbols": [
+            {
+              "symbol": "v_{error}",
+              "meaning": "평균 제곱 속도 오차"
+            },
+            {
+              "symbol": "\\bar{v}_x,\\bar{v}_y",
+              "meaning": "x와 y 방향의 명령 속도"
+            },
+            {
+              "symbol": "v_x,v_y",
+              "meaning": "x와 y 방향의 실제 속도"
+            }
+          ],
+          "purpose": "낮은 속도 추종 성능을 traversability 라벨로 바꿔 수동 이미지 라벨링이 필요 없게 한다. 논문에서는 식 번호가 없다."
+        },
+        {
+          "type": "results",
+          "title": "Traversability 분류 정확도 (%)",
+          "columns": [
+            "Seq.",
+            "DINO-ViT",
+            "ResNet-50",
+            "EffNet-B4",
+            "SIFT"
+          ],
+          "rows": [
+            [
+              "1",
+              "75.63",
+              "47.95",
+              "44.50",
+              "50.69"
+            ],
+            [
+              "2",
+              "79.07",
+              "67.12",
+              "75.42",
+              "40.70"
+            ],
+            [
+              "3",
+              "81.74",
+              "78.92",
+              "78.59",
+              "35.92"
+            ],
+            [
+              "4",
+              "63.09",
+              "85.55",
+              "92.60",
+              "86.58"
+            ],
+            [
+              "5",
+              "71.32",
+              "74.61",
+              "64.08",
+              "77.72"
+            ],
+            [
+              "6",
+              "84.10",
+              "77.13",
+              "78.88",
+              "88.86"
+            ],
+            [
+              "7",
+              "28.36",
+              "16.23",
+              "20.11",
+              "53.24"
+            ],
+            [
+              "9",
+              "43.86",
+              "47.97",
+              "49.17",
+              "51.76"
+            ],
+            [
+              "11",
+              "14.07",
+              "19.89",
+              "11.16",
+              "10.51"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 8,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "모든 곳에서 이기는 extractor는 없다. Seq. 1-3에서는 DINO-ViT가, Seq. 5, 6, 7, 9에서는 SIFT가, Seq. 4에서는 EfficientNet-B4가, Seq. 11에서는 ResNet-50이 가장 좋다. ==result:Seq. 11에서는 네 가지 모두 10.51-19.89%에 그치며 Seq. 4의 63.09-92.60%와 대비된다==.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 Fig. 6으로 Seq. 11을 설명한다. 침수된 늪이 단단한 흙처럼 보여서 모델이 이를 통과 가능으로 평가한다는 것이다. ==caveat:Seq. 7도 학습 기반 extractor 세 가지에서 16.23-28.36%로 낮은데 논문은 이를 논의하지 않는다==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "6",
+              "table": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Proprioceptive entanglement 검출"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method",
+              "definition": "MBO이며 저자들은 이를 proprioceptive 외란 추정으로 다리 달린 로봇의 entanglement를 검출하도록 특별히 만들어진 유일한 모델이라고 부른다."
+            },
+            {
+              "name": "Assumptions",
+              "definition": "몸통이 관성 좌표계처럼 거동하고 swing과 stance가 고정된 duty cycle을 따른다."
+            },
+            {
+              "name": "Changes for the Go2",
+              "definition": "observer gain은 5, dry-friction 파라미터는 1.0이다. 학습된 보행에는 고정된 duty cycle이 없으므로 stance는 측정된 발 힘에 0.1 N 임계값을 적용해 정한다."
+            },
+            {
+              "name": "Detection rule",
+              "definition": "토크 residual을 2 Nm 임계값과 비교한다."
+            },
+            {
+              "name": "Test sets",
+              "definition": "먼저 속도가 거의 일정하고 자세가 안정적인 구간으로 고른 시퀀스를 쓴다. 그다음 전체 데이터셋을 쓴다."
+            },
+            {
+              "name": "Metric",
+              "definition": "라벨링된 entanglement 구간에 대한 true positive rate이다. false positive rate와 precision은 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "V-B",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "가정을 대략 만족하는 시퀀스에서는 MBO가 entanglement를 검출한다. Fig. 7은 Seq. 2의 그런 사례를 보여 주며 걸린 뒤 왼쪽 무릎의 residual이 2 Nm를 넘는다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "7",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "==result:전체 데이터셋에서는 true positive rate이 16.81%로 떨어지지만 선별한 안정 시퀀스에서는 검출되었다==. 저자들은 이를 모델의 한계 탓으로 돌린다. 울퉁불퉁한 땅, 식생, 변하는 접촉이 몸체를 가속시켜 관성 좌표계 가정을 깨뜨린다는 것이다. ==caveat:선별한 시퀀스의 비율은 제시되지 않아 하락 폭을 알 수 없다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 7
+            },
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "실패를 위한 벤치마크이지 해결책은 아니다",
+      "kind": "conclusion",
+      "lead": "기록에 따르면 시각 정보 없이 강화학습으로 만든 보행은 큰 통나무와 유연한 식생에서 자주 무너진다. 이 데이터셋을 쓰면 로봇을 위험에 빠뜨리지 않고 내비게이션 방법을 오프라인으로 학습하고 시험할 수 있다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 ForEnt를 숲 내비게이션의 오프라인 학습과 검증을 위한 벤치마크로 제시한다. 구체적인 향후 연구는 언급하지 않으며 데이터셋의 한계도 나열하지 않는다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "이 숲에서 Go2의 entrapment는 trip (33건)과 entanglement (21건)가 대부분이다. soft soil과 suspension은 훨씬 드물다.",
+    "로봇이 갇힌 뒤에도 약 3 s 동안 전진 명령을 유지하는 것은 깨끗한 실패 신호를 기록하는 간단한 방법이다.",
+    "외형만으로는 늪과 단단한 흙을 구분할 수 없다. 이 경우에는 proprioceptive 단서나 그 밖의 비시각 단서가 필요하다.",
+    "몸통이 안정적이라고 가정하는 momentum observer는 거친 숲 지면에서 학습된 보행에 그대로 적용되지 않는다.",
+    "속도 오차 필터에 사람의 검토를 더하는 방식은 다른 실패 데이터셋을 라벨링할 때도 쉽게 재사용할 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "모든 데이터는 단일 플랫폼에서 나왔다. 저자들은 이 실패 메커니즘이 중형 다리 달린 로봇에 전형적이라고 주장하지만 이를 시험하지는 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "관성 몸통과 고정된 duty cycle이라는 MBO의 가정은 이 보행과 지형에서 성립하지 않으므로 낮은 점수에는 불일치가 일부 반영되어 있다.",
+      "by": "author"
+    },
+    {
+      "text": "범위가 좁다. 사건은 69건이고 숲 지역은 하나이며 보행은 하나로 고정되어 있다. soft soil은 5건뿐이고 계절과 날씨는 보고되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "Traversability는 정확도로만 평가한다. 클래스 균형, 다수 클래스 baseline, 세 seed 사이의 편차가 없어 수치를 해석하기 어렵다.",
+      "by": "reading"
+    },
+    {
+      "text": "MBO는 true positive rate만 보고된다. 오경보가 없고 사건 단위인지 샘플 단위인지도 밝히지 않아 결과를 다른 것과 비교하기 어렵다.",
+      "by": "reading"
+    },
+    {
+      "text": "후보 구간은 속도 오차가 3 s보다 길게 이어져야 하므로 더 짧은 trip과 아슬아슬한 사례는 라벨링되지 않았을 수 있다. 주석자 간 일치도는 보고되지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table II는 proprioception을 300 Hz로 적었지만 Table III의 개수는 하나의 주기와 맞지 않는다. 15 Hz RGB-D에서 나온 지속 시간으로 나누면 Seq. 1은 약 330 Hz, Seq. 6은 약 172 Hz가 된다.",
+    "Fig. 6의 캡션은 오버레이가 학습 중에 만들어졌다고 하는데 Section V-A는 각 시퀀스의 앞 절반으로 학습한다. Seq. 11은 300 s 미만이므로 180 s와 240 s 프레임은 시험 구간에 속한다.",
+    "Section V-A는 Seq. 11을 눈에 띄는 실패로 꼽지만 Table IV에서는 네 extractor 중 세 가지에서 Seq. 7이 16.23-28.36%이다.",
+    "Section IV-D는 주요 하위 디렉터리가 두 개라고 설명하지만 Fig. 5 캡션은 주요 디렉터리를 세 개로 나열한다.",
+    "Fig. 2 캡션은 (A), (B), (C) 부분을 언급하지만 이미지에는 그런 글자가 없다. 이미지에는 본문이 전혀 언급하지 않는 Raspberry Pi 4b 인클로저도 표시되어 있다."
+  ]
+}

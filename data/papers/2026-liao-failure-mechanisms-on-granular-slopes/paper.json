@@ -20,10 +20,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "Measures why robots fail on sand slopes. ==new:The cause is delayed anchoring and backward slip, not excessive sinkage==. ==result:A phase diagram predicts the risk of sinkage and slip failure==.",
-    "ko": "모래 경사에서 로봇이 실패하는 원인을 힘으로 측정했다. ==new:원인은 과도한 침하가 아니라 고정 지연과 뒤로 미끄러짐==이다. ==result:침하와 미끄러짐 위험을 상 다이어그램으로 예측==한다."
+    "en": "Experiments with a small hexapod on a tiltable granular bed lead to ==new:a force-balance model that links the shear strength of sloped sand to anchoring time and step length==. ==result:Speed falls from 15.7 cm/s on level sand to 4.98 cm/s at 20 degrees==, and the authors attribute the loss to late anchoring and backward slip, not to deeper sinkage.",
+    "ko": "기울일 수 있는 입상체 베드 위에서 소형 hexapod로 실험해 ==new:경사진 모래의 전단 강도를 anchoring 시간과 보폭에 연결하는 힘 평형 모델==을 제시한다. ==result:속도는 평평한 모래의 15.7 cm/s에서 20도의 4.98 cm/s로 떨어지며==, 저자들은 이 손실의 원인을 더 깊은 침하가 아니라 늦은 anchoring과 뒤로 미끄러짐으로 해석한다."
   },
-  "hero": "hero.webp",
+  "koSource": "d60e97d8f9784cdf09617fecaad9442766ecdd60b869371acd0a3764744c9ccd",
+  "hero": "F3.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:51:50.691Z",
       "message": null
     }
   }

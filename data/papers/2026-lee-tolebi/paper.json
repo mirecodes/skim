@@ -18,13 +18,15 @@
   ],
   "tags": [
     "fault-tolerance",
-    "biped-humanoid"
+    "biped-humanoid",
+    "failure-detection"
   ],
   "tldr": {
-    "en": "A bipedal framework that trains with joint locking and power loss and ==new:estimates joint status online==. ==result:Validated on the real humanoid TOCABI==. ==caveat:The abstract gives no quantitative results==.",
-    "ko": "관절 잠김과 전원 상실을 넣어 학습하고 ==new:관절 상태를 실시간으로 추정하는 이족 보행 틀==이다. ==result:휴머노이드 TOCABI 실물에서 검증==했다. ==caveat:초록에는 정량 수치가 없다==."
+    "en": "TOLEBI trains a humanoid walking policy with simulated joint failures, ==new:a joint status estimator learned together with the policy==, and rewards that switch on when faults begin. In simulation, ==result:average success is 0.8127 with a locked joint and 0.5267 with power loss, against 0.0832 and 0.2227 for the baseline==.",
+    "ko": "TOLEBI는 시뮬레이션에서 관절 고장을 주입하고 ==new:정책과 함께 학습하는 관절 상태 추정기==와 고장 시작 시점에 켜지는 보상을 사용해 휴머노이드 보행 정책을 학습한다. 시뮬레이션에서 ==result:평균 성공률은 관절 잠김에서 0.8127, 동력 상실에서 0.5267이며 baseline은 각각 0.0832와 0.2227이다==."
   },
-  "hero": "hero.webp",
+  "koSource": "836750c870793ef8e4fa55de023514a4fa7883ea3a44ae755d15904ee8315dc5",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -35,10 +37,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:52:39.012Z",
       "message": null
     }
   }

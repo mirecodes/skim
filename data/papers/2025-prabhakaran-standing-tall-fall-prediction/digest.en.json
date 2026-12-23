@@ -1,0 +1,937 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "An existing 1D CNN fall predictor for the standing Digit humanoid is ==new:run online in simulation and on hardware, then fine-tuned for pushes from all sides==. After fine-tuning, ==result:the false positive rate on omnidirectional pushes drops from 0.08 to at most 0.003==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A humanoid needs warning before it falls, and it needs to know how much time is left to choose a recovery action. The authors' earlier predictor did both, but only offline and only for horizontal pushes on the center of the back.",
+    "proposal": "The authors ==new:run the predictor in real time next to the standing controller and hand over to a recovery controller when a fall is predicted==. They then test it on pushes at 16 body locations and fine-tune its three networks with a small amount of extra data.",
+    "validation": "In simulation, ==result:online predicted lead time is 1.14 s against 1.18 s offline, with a false positive rate of 0.0 in both==. ==caveat:The fine-tuned networks are evaluated offline only, and hardware false positives are unknown==."
+  },
+  "contributions": [
+    "==new:Online implementation of the fall predictor in simulation and on the Digit robot==, with an average runtime of 0.0045 s and 0.0061 s.",
+    "An extension of the authors' open dataset with angled and non-angled pushes at 16 locations in the sagittal and frontal planes.",
+    "An analysis of how each of the three networks degrades on pushes outside the training distribution.",
+    "==new:A fine-tuning recipe that uses pushes at only a few body locations== to cover all four sides of the robot."
+  ],
+  "terms": [
+    {
+      "term": "Critical fault",
+      "definition": "An unforeseen deviation in the robot's operational variables that leads to a fall. Here faults are produced by pushing forces."
+    },
+    {
+      "term": "Abrupt, incipient, intermittent",
+      "definition": "Sudden faults, gradually developing faults, and faults that occur sporadically. Simulation uses impulsive forces for abrupt faults and trapezoidal forces for incipient ones."
+    },
+    {
+      "term": "Lead time",
+      "definition": "Time between the prediction of a fall and the actual fall. Longer is better; the required minimum is 0.2 s."
+    },
+    {
+      "term": "Response time",
+      "definition": "Time between the start of a critical fault and the prediction of the fall. Shorter is better."
+    },
+    {
+      "term": "Recovery rate",
+      "definition": "Share of unsafe trajectories that are stabilized by switching to the recovery controller when a critical fault is detected."
+    },
+    {
+      "term": "Safe / unsafe",
+      "definition": "A trajectory or state is unsafe if it leads to a fall and safe if it does not."
+    },
+    {
+      "term": "Nominal algorithm",
+      "definition": "The original predictor from Mungai et al. (ICRA 2024), trained on pushes to region F at the back of the torso with features from the sagittal plane only."
+    },
+    {
+      "term": "In-distribution",
+      "definition": "Test trajectories from the original paper, generated in a similar way to the nominal training set."
+    },
+    {
+      "term": "Angled / non-angled fault",
+      "definition": "A push with a random angle in [-45°, 45°] relative to the robot's transverse plane, or a push without such an angle."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.113,
+        "y0": 0.066,
+        "x1": 0.464,
+        "y1": 0.254
+      },
+      "what": "The three-network cascade that detects a coming fall and estimates the time left.",
+      "howToRead": "Read top to bottom. Yellow boxes are networks and green boxes are the predicted lead time. The rounded frame groups the lead time predictor.",
+      "finding": "Lead time is estimated only after a critical fault is detected, and only the [0, 1] branch gives a continuous value.",
+      "originalCaption": "Fig. 2: The nominal fall prediction algorithm is comprised of three components: a critical fault classifier, a lead time classifier, and a lead time regressor. The green boxes depict the algorithm's predicted lead time.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.068,
+        "x1": 0.91,
+        "y1": 0.264
+      },
+      "what": "The same abrupt push in simulation with and without a switch to the recovery controller.",
+      "howToRead": "The top row keeps the nominal controller and the bottom row switches after detection. Columns are 14 s, 16 s and 18 s; the push comes at 15 s.",
+      "finding": "==result:With the switch the robot is still standing at 18 s, while without it the robot has fallen==.",
+      "originalCaption": "Fig. 4: Showcases the results of switching vs not switching to a recovery controller when the nominal fall prediction algorithm correctly detects a critical abrupt fault. The fault is introduced at 15s.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.068,
+        "x1": 0.489,
+        "y1": 0.21
+      },
+      "what": "A hardware trial in which Digit is pushed with a pole.",
+      "howToRead": "Three frames in time order, left to right. Look at the pole at the torso and the posture of the legs.",
+      "finding": "The predictor flags a gradual push online and the robot switches to the recovery controller.",
+      "originalCaption": "Fig. 5: The nominal fall prediction algorithm detects a critical incipient fault and switches to the recovery algorithm",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.549,
+        "y0": 0.069,
+        "x1": 0.875,
+        "y1": 0.232
+      },
+      "what": "The 16 push locations on the robot.",
+      "howToRead": "Four views: left side, right side, torso back and torso front. Letters mark the push points. F on the back is the only location in the nominal training data.",
+      "finding": "There are three points on each side and five on the front of the torso. The caption also counts five on the back, but the image shows six letters there (A to F).",
+      "originalCaption": "Fig. 6: Stickers in 16 positions indicating where faults were introduced. This includes (leftmost) 3 positions on the left side, (2nd from left) 3 positions on the right, (2nd from the right) 5 positions on the back of the torso, and (rightmost) 5 positions on the front of the torso.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.538,
+        "y0": 0.067,
+        "x1": 0.878,
+        "y1": 0.278
+      },
+      "what": "Accuracy of the nominal lead time classifier for each body region.",
+      "howToRead": "The x axis is the lead time interval and the y axis is accuracy. Colour is the body region; circles are non-angled and squares are angled pushes.",
+      "finding": "Side pushes score below torso pushes in the [0, 1] interval, and the left and right sides differ.",
+      "originalCaption": "Fig. 7: Lead time classifier accuracies when evaluated on non-angled and angled critical faults across various locations. The circles and squares indicate the non-angled and angled critical faults, respectively.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.538,
+        "y0": 0.355,
+        "x1": 0.884,
+        "y1": 0.553
+      },
+      "what": "Error of the nominal lead time regressor for each body region.",
+      "howToRead": "The x axis lists maximum, mean and median error (printed as \"Medium\"); the y axis is the error in seconds. Colours and markers are as in Fig. 7.",
+      "finding": "Non-angled pushes on the back give the smallest maximum error. The largest maxima come from side pushes.",
+      "originalCaption": "Fig. 8: Lead time Regressor results when evaluated on non-angled and angled critical faults across various locations. The circles and squares indicate the non-angled and angled critical faults, respectively.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Can a humanoid know in real time that it will fall, and when?",
+      "kind": "intro",
+      "lead": "Few fall predictors run online on full-sized humanoids, and fewer still estimate the time left before the fall. The paper takes the authors' offline predictor for Digit, runs it in real time and widens the range of pushes it can handle.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Controllers reduce the effect of disturbances but cannot prevent every fall, so a predictor should run beside them. A useful one leaves enough time to react. The needed time depends on the robot and the recovery method, which is why an estimate of lead time helps to pick the response.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I-B",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The review sorts earlier predictors by fault type, robot size and test setting:\n\n- Online tests on the 1.92 m WALK-MAN and the 1.6 m BHR-6 cover abrupt faults only.\n- Work that may cover all fault types is offline in simulation, uses the 0.57 m Nao, or has no online hardware test.\n- The authors' earlier 1D CNN for Digit covers all three fault types and estimates lead time, but was tested offline with pushes to the back only.",
+          "sources": [
+            {
+              "section": "I-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The goal is ==new:to move that predictor online and make it robust to pushes from the front, back and sides==. A robot counts as fallen when its center of mass is below 10 percent of its initial height. The minimum lead time is 0.2 s. Standing is studied as a first step toward dynamic motion.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Method: Nominal Fall Prediction Algorithm, Hardware Description",
+      "heading": "Three small networks: will it fall, roughly when, exactly when",
+      "kind": "method",
+      "lead": "The predictor is a cascade of 1D CNNs that first detects a critical fault and then estimates lead time. It gives a precise time only when the fall is at most one second away.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "The nominal algorithm"
+        },
+        {
+          "type": "text",
+          "md": "**Input.** Features are computed from the robot's state and the commanded torques. A sliding window of 10 data points, sampled at about 40 Hz, favours recent data. The features describe the sagittal plane only. The exact feature list is not reported here; it is in the earlier paper.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            },
+            {
+              "section": "III-A",
+              "page": 3
+            },
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Processing.** As Fig. 2 shows, a critical fault classifier labels the window as safe or as leading to a fall. If a fall is predicted, a lead time classifier picks one of three intervals: [0, 1], (1, 2] or (2, H]. A regressor refines the first interval.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The result is a fall warning and a predicted lead time. For the two later intervals the lower bound is used, which is a cautious estimate.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{t}_{lead}=\\begin{cases} r(w), & c(w)=[0,1] \\\\ 1, & c(w)=(1,2] \\\\ 2, & c(w)=(2,H] \\end{cases}",
+          "symbols": [
+            {
+              "symbol": "\\hat{t}_{lead}",
+              "meaning": "predicted lead time in seconds"
+            },
+            {
+              "symbol": "w",
+              "meaning": "window of 10 feature vectors flagged as a critical fault"
+            },
+            {
+              "symbol": "c(w)",
+              "meaning": "interval chosen by the lead time classifier"
+            },
+            {
+              "symbol": "r(w)",
+              "meaning": "output of the lead time regressor, between 0 and 1"
+            },
+            {
+              "symbol": "H",
+              "meaning": "upper end of the last interval; its value is not reported"
+            }
+          ],
+          "purpose": "Combines classifier and regressor into one lead time. The paper states this rule in words and in Fig. 2; the notation is added here."
+        },
+        {
+          "type": "text",
+          "md": "Network layers, feature normalization and training settings are not reported in this paper.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "The robot"
+        },
+        {
+          "type": "text",
+          "md": "Digit is about 1.6 m tall and weighs 48 kg. It has 30 degrees of freedom, 20 of them actuated.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Online Implementation and Evaluation of Nominal Fall Prediction Algorithm",
+      "heading": "Does the predictor keep its quality when it runs in real time?",
+      "kind": "experiment",
+      "lead": "In simulation the online version matches the offline one within a few hundredths of a second and lets the robot recover from almost all falls. On hardware it runs fast enough and gives a similar average lead time, but the evidence there is thin.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "How it runs online"
+        },
+        {
+          "type": "text",
+          "md": "Digit first stands under the nominal controller, which keeps the center of mass and zero moment point inside the support polygon. State and torque commands are read through ROS at 400 Hz, while the predictor runs at 40 Hz. Inference repeats until a fall is predicted, and then the recovery controller is switched on.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "One prediction takes about 0.0045 s in simulation: 0.004 s for the networks and 0.0005 s for the features.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Test setup"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Offline",
+              "definition": "Results of the nominal algorithm on recorded simulation data, taken from the earlier paper."
+            },
+            {
+              "name": "Online simulation",
+              "definition": "The same 200 abrupt and incipient tests repeated in Agility's MuJoCo-based simulator, with pushes to region F on the back. It runs on an Intel i9-7900x."
+            },
+            {
+              "name": "Online hardware",
+              "definition": "8 abrupt and 6 incipient pushes with a pole on region C of the back, on a robot held by a slack gantry cable. Predictor and controller run on an i9-12900H laptop. No retraining."
+            },
+            {
+              "name": "Recovery controller",
+              "definition": "Agility's base controller, which includes a fall prevention strategy. Designing a recovery controller is out of scope."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Predicted and true lead time, false positive rate, response time, and recovery rate. Recovery rate is reported in simulation only."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The robot has fallen when its center of mass is below 10 percent of the initial height."
+            }
+          ],
+          "source": {
+            "section": "III-B, III-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Simulation: offline against online"
+        },
+        {
+          "type": "results",
+          "title": "Nominal algorithm in simulation, averages",
+          "columns": [
+            "Operation",
+            "Predicted lead time (s)",
+            "True lead time (s)",
+            "False positive rate",
+            "Response time (s)",
+            "Recovery rate"
+          ],
+          "rows": [
+            [
+              "Offline",
+              "1.18",
+              "1.16",
+              "0.0",
+              "0.44",
+              "N/A"
+            ],
+            [
+              "Online",
+              "1.14",
+              "1.17",
+              "0.0",
+              "0.42",
+              "0.97"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 5,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The average true lead time is 1.17 s online against 1.16 s offline, with no false positives in either==. The average predicted and true lead times differ by 0.03 s online and 0.02 s offline. The authors blame communication delays, which sometimes push the loop below 40 Hz.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The recovery rate is 0.97 on unsafe trajectories. Fig. 4 shows one case with and without the switch. ==caveat:No recovery rate without the predictor is reported==, so the gain is shown only by this example.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Hardware"
+        },
+        {
+          "type": "text",
+          "md": "On the robot, 4 of 8 abrupt and 3 of 6 incipient pushes are flagged as critical; Fig. 5 shows one of them. ==caveat:Nobody knows how many alarms were false, because the recovery controller takes over at every alarm==. Response time could not be measured without force sensors.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The average predicted lead time is 1.04 s, which is 0.1 s below online simulation. The authors put this down to the small number of trials. Runtime is 0.0061 s, well within the 0.025 s sampling period.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Analysis of Nominal Fall Prediction Algorithm on Omnidirectional Faults",
+      "heading": "What breaks when pushes come from new places and angles?",
+      "kind": "experiment",
+      "lead": "All three networks get worse on pushes outside the training distribution, most of all on side pushes. The regressor suffers most, with errors larger than the one-second range it is meant to resolve.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Test data",
+              "definition": "Simulated pushes at 16 locations, with 100 abrupt and 100 incipient trajectories per location, using angled and non-angled forces."
+            },
+            {
+              "name": "Push strength",
+              "definition": "Chosen so that non-angled pushes cause a fall in about half of the trajectories."
+            },
+            {
+              "name": "Push angle",
+              "definition": "Uniform in [-45°, 45°] relative to the transverse plane. The range was found by pushing the real robot."
+            },
+            {
+              "name": "Background motion",
+              "definition": "Random impulsive forces make the robot sway slightly. Only windows during and after the fault are used."
+            },
+            {
+              "name": "In-distribution",
+              "definition": "The earlier paper's test set, similar to the nominal training data."
+            },
+            {
+              "name": "Evaluation",
+              "definition": "Offline and separately for each of the three networks."
+            }
+          ],
+          "source": {
+            "section": "IV, IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The locations are shown in Fig. 6. The authors argue that offline results are enough here because Section III found almost no gap between online and offline.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "Nominal networks on new pushes",
+          "columns": [
+            "Network and metric",
+            "Non-angled",
+            "Angled",
+            "In-distribution"
+          ],
+          "rows": [
+            [
+              "Fault classifier: false positive rate",
+              "0.08",
+              "0.08",
+              "0.0"
+            ],
+            [
+              "Fault classifier: lead time (s)",
+              "1.35",
+              "1.43",
+              "1.52"
+            ],
+            [
+              "Fault classifier: response time (s)",
+              "0.42",
+              "0.41",
+              "0.44"
+            ],
+            [
+              "Interval classifier: accuracy [0, 1]",
+              "0.82",
+              "0.84",
+              "1.0"
+            ],
+            [
+              "Interval classifier: accuracy (1, 2]",
+              "0.57",
+              "0.63",
+              "0.95"
+            ],
+            [
+              "Interval classifier: accuracy (2, H]",
+              "0.61",
+              "0.55",
+              "0.74"
+            ],
+            [
+              "Regressor: maximum error (s)",
+              "1.79",
+              "2.41",
+              "0.09"
+            ],
+            [
+              "Regressor: mean error (s)",
+              "0.23",
+              "0.25",
+              "0.01"
+            ],
+            [
+              "Regressor: median error (s)",
+              "0.07",
+              "0.11",
+              "0.01"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II, III, IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Critical fault classifier"
+        },
+        {
+          "type": "text",
+          "md": "Response time hardly changes, but false alarms appear. ==result:The false positive rate averages 0.13 for side pushes, against 0.02 (non-angled) and 0.04 (angled) for torso pushes==. This fits the training data, which covers mainly the sagittal plane.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "table": "II",
+              "page": 5
+            },
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Lead time classifier"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 splits accuracy by body region. Side pushes are again the weak point: the lowest value in the middle interval is ~0.31 (Fig. 7), for non-angled pushes on the left. The authors explain the left-right difference by random force magnitudes in the generated data.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Lead time regressor"
+        },
+        {
+          "type": "text",
+          "md": "==result:The maximum error grows from 0.09 s in-distribution to 1.79 s for non-angled and 2.41 s for angled pushes==. The authors call this unacceptable for a network that should resolve the [0, 1] interval. In Fig. 8, only non-angled pushes on the back stay comparatively accurate.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "table": "IV",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Robustifying Nominal Algorithm to Omnidirectional Faults",
+      "heading": "Is a little extra data enough to fix it?",
+      "kind": "experiment",
+      "lead": "Fine-tuning on pushes at a few locations nearly removes false alarms and cuts the regressor's worst error to a fraction of a second. The price is a later warning, and lower accuracy for falls more than two seconds away.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Nominal",
+              "definition": "The three networks as trained in the earlier paper."
+            },
+            {
+              "name": "Fine-tuned classifiers",
+              "definition": "Both classifiers are fine-tuned on 200 abrupt and 200 incipient non-angled pushes, applied to region B on the left and right sides."
+            },
+            {
+              "name": "Fine-tuned regressor",
+              "definition": "Fine-tuned on 200 abrupt and 200 incipient angled pushes, applied to regions B and C on both sides and region C on the torso front."
+            },
+            {
+              "name": "Test data and metrics",
+              "definition": "As in Section IV: non-angled, angled and in-distribution pushes, evaluated for each network."
+            }
+          ],
+          "source": {
+            "section": "V-A, V-B, V-C",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The authors fine-tune instead of retraining because pushes from other directions resemble the original task. They say a model trained from scratch performed comparably, but give no numbers. Region B is chosen because it is the midpoint of the possible pushing areas on the sides.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            },
+            {
+              "section": "V-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Nominal → fine-tuned networks",
+          "columns": [
+            "Network and metric",
+            "Non-angled",
+            "Angled",
+            "In-distribution"
+          ],
+          "rows": [
+            [
+              "Fault classifier: false positive rate",
+              "0.08 → 0.0",
+              "0.08 → 0.003",
+              "0.0 → 0.0"
+            ],
+            [
+              "Fault classifier: lead time (s)",
+              "1.35 → 1.18",
+              "1.43 → 1.26",
+              "1.52 → 1.18"
+            ],
+            [
+              "Fault classifier: response time (s)",
+              "0.42 → 0.59",
+              "0.41 → 0.59",
+              "0.44 → 0.62"
+            ],
+            [
+              "Interval classifier: accuracy [0, 1]",
+              "0.82 → 0.96",
+              "0.84 → 0.95",
+              "1.0 → 0.98"
+            ],
+            [
+              "Interval classifier: accuracy (1, 2]",
+              "0.57 → 0.84",
+              "0.63 → 0.80",
+              "0.95 → 0.82"
+            ],
+            [
+              "Interval classifier: accuracy (2, H]",
+              "0.61 → 0.30",
+              "0.55 → 0.27",
+              "0.74 → 0.44"
+            ],
+            [
+              "Regressor: maximum error (s)",
+              "1.79 → 0.23",
+              "2.41 → 0.32",
+              "0.09 → 0.18"
+            ],
+            [
+              "Regressor: mean error (s)",
+              "0.23 → 0.03",
+              "0.25 → 0.03",
+              "0.01 → 0.04"
+            ],
+            [
+              "Regressor: median error (s)",
+              "0.07 → 0.02",
+              "0.11 → 0.02",
+              "0.01 → 0.03"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II, III, IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Critical fault classifier"
+        },
+        {
+          "type": "text",
+          "md": "==result:False positives fall from 0.08 to 0.0 for non-angled and to 0.003 for angled pushes==, although no angled push was used for this network. ==caveat:The warning comes later: response time rises from about 0.4 s to 0.59 s==. Lead time stays well above the required 0.2 s.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "II",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Lead time classifier"
+        },
+        {
+          "type": "text",
+          "md": "Accuracy improves in the two intervals closest to the fall. ==caveat:For falls more than 2 s away it drops to 0.30 and 0.27==. The authors accept this because little data exists at long lead times, and because the prediction can still be corrected as the fall gets closer.",
+          "sources": [
+            {
+              "section": "V-B",
+              "table": "III",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Lead time regressor"
+        },
+        {
+          "type": "text",
+          "md": "The side data used for the classifiers was not enough here, so this network needed angled pushes from more regions. ==result:Its mean error falls to 0.03 s, from 0.23 s (non-angled) and 0.25 s (angled)==. The 0.32 s maximum occurs in only 1 percent of unsafe trajectories. In-distribution error rises slightly.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "IV",
+              "page": 7
+            },
+            {
+              "section": "V-C",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Real-time use works, and small extra data widens the coverage",
+      "kind": "conclusion",
+      "lead": "The authors conclude that offline simulation results are a good guide to online and hardware behaviour. They also conclude that fine-tuning makes the predictor suitable for a wide variety of pushes.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The main support is the match between online and offline runs, the 0.97 recovery rate in simulation, and similar runtimes on both platforms. ==caveat:The claim that the fine-tuned version suits real-time use rests on offline tests of its parts==. No specific future work is named.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The dataset is hosted at github.com/UMich-BipedLab/Digit_Fall_Prediction_Dataset. The paper says it will be extended with the new trajectories.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            },
+            {
+              "section": "References",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A cascade of small 1D CNNs is cheap enough to run beside a humanoid controller: about 5 ms per prediction in a 25 ms period.",
+    "A fall predictor trained on one push direction does not carry over to others. Side pushes raise false alarms and break the lead time estimate.",
+    "Fine-tuning on one mid-side location per side was enough for the classifiers, while the regressor needed angled pushes from more regions.",
+    "Fewer false alarms were bought with a slower response. Check the remaining lead time against what your recovery controller needs.",
+    "Lead time estimates are most reliable in the last one to two seconds before the fall."
+  ],
+  "limitations": [
+    {
+      "text": "Hardware false positive rate and response time could not be measured, and recovery rate is reported only for simulation.",
+      "by": "author"
+    },
+    {
+      "text": "The hardware tests are few and do not cover as broad a range of critical faults as the simulation.",
+      "by": "author"
+    },
+    {
+      "text": "Only standing is studied, and intermittent faults are not tested here; their detection is inferred from the results on abrupt and incipient faults.",
+      "by": "author"
+    },
+    {
+      "text": "The fine-tuned networks are tested offline and one by one. There is no online, hardware or full-cascade result, and no recovery rate for side pushes.",
+      "by": "reading"
+    },
+    {
+      "text": "No other fall predictor or simple threshold is compared, and the recovery rate has no reference without the predictor.",
+      "by": "reading"
+    },
+    {
+      "text": "The fine-tuning regions are also among the test locations. The paper does not say whether the test trajectories were kept separate, and gives no fine-tuned results per region.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section III-C reports 13 hardware runs but lists 8 abrupt and 6 incipient faults, which makes 14.",
+    "Section III-C says the algorithm is transferred zero-shot \"from hardware to simulation\"; the context suggests the opposite direction.",
+    "The abstract gives a 0.05 reduction in average false positive rate and a 1.19 s decrease in maximum lead time error. Tables II and IV show reductions of 0.08 and 0.077, and of 1.56 s and 2.09 s. The averaging behind the abstract is not explained.",
+    "The abstract's \"maximum lead time error\" of 0.03 s matches the difference between the average predicted and true lead times in simulation, not a maximum over trials.",
+    "Section V-A says lead time falls from 2.54 s and 2.41 s, while Table II lists 1.35 s and 1.43 s for the nominal model.",
+    "Section V-A gives response time increases of 0.16 s and 0.17 s; Table II implies 0.17 s and 0.18 s.",
+    "The nominal median regressor error for angled faults is 0.11 s in Table IV and Section IV-D but 0.08 s in Section V-C.",
+    "The conclusion calls the runtime difference 0.0061 s; that is the hardware runtime, and the difference in Section III-D is 0.0016 s.",
+    "The paper claims improvement across all metrics, but Tables II and III show shorter lead time, longer response time and lower accuracy in the (2, H] interval.",
+    "The last lead time interval is written (2, H] in the text but [2, H) in Table III and Fig. 7."
+  ]
+}

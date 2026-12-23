@@ -21,10 +21,11 @@
     "biped-humanoid"
   ],
   "tldr": {
-    "en": "==new:Runs a fall-prediction algorithm in real time== on the Digit robot. In simulation, ==result:zero false positives and a 0.97 recovery rate nearly match offline results==. ==caveat:Weak on push directions not seen in training==.",
-    "ko": "낙상 예측 알고리즘을 Digit 로봇에서 ==new:실시간으로 돌렸다==. 시뮬레이션에서 ==result:오경보 0, 회복률 0.97로 오프라인과 거의 같다==. ==caveat:학습하지 않은 방향의 밀침에는 약하다==."
+    "en": "An existing 1D CNN fall predictor for the standing Digit humanoid is ==new:run online in simulation and on hardware, then fine-tuned for pushes from all sides==. After fine-tuning, ==result:the false positive rate on omnidirectional pushes drops from 0.08 to at most 0.003==.",
+    "ko": "서 있는 Digit 휴머노이드를 위한 기존 1D CNN 낙상 예측기를 ==new:시뮬레이션과 하드웨어에서 온라인으로 구동하고 모든 방향의 밀기에 맞게 fine-tuning했다==. Fine-tuning 후 ==result:모든 방향 밀기에서 false positive rate가 0.08에서 최대 0.003으로 떨어진다==."
   },
-  "hero": "hero.webp",
+  "koSource": "01fd0ea8cceba299941752c7742ed23ed12b0bbafedcfe28a3f3289a98dfa752",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -35,10 +36,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:28:21.615Z",
       "message": null
     }
   }

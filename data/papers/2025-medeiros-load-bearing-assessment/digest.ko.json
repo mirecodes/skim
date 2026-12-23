@@ -1,0 +1,730 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "사족 로봇은 새 발디딤점을 누를 때 ==new:자신이 계획한 보폭이 그곳에서 필요로 할 지면 반력==을 사용하고, 지면이 무너지면 발을 거둬들인다. 실제 Aliengo에서 ==result:probing 없는 MPC는 다리가 끼는 기울어지는 판자를 건너며==, 평균 6.5분이 걸린다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "지면은 평평하고 안전해 보여도 하중을 받으면 무너질 수 있다. 카메라와 elevation map은 표면만 볼 수 있고, 기존 probing 방법은 대부분 로봇 팔이나 특수한 발 센서를 필요로 한다.",
+    "proposal": "각 걸음 전에 한 보폭 전체에 대한 trajectory optimization이 다음 발디딤점에 걸릴 지면 반력의 범위를 예측한다. ==new:로봇은 그 힘을 시험 하중으로 가하며, 지면을 판단할 때는 관절 토크와 위치 측정값만 사용한다==. MPC는 나머지 세 다리 위에서 몸체의 균형을 유지하고, state machine은 재시도를 처리한다.",
+    "validation": "시뮬레이션과 실제 Aliengo로 기울어지는 판자, 틈이 있는 판자, 느슨한 바위에서 시험한다. ==result:로봇은 지형 지도를 쓸 때와 쓰지 않을 때 모두 판자를 건너지만, MPC만 쓰는 baseline은 실패한다==. ==caveat:증거는 대부분 스냅샷이며 성공률은 보고되지 않는다==."
+  },
+  "contributions": [
+    "==new:probing 힘을 미리 고정하지 않고 trajectory optimization에서 도출하는== 계획 전략이며, 로봇 팔이나 발에 부착하는 센서가 필요 없다.",
+    "==new:support polygon 제약과 probing 힘 제약을 서로 절충하는== MPC 수식이며, 안정성을 우선한다.",
+    "바위 지형과 평평해 보이지만 무너지는 지형에서 지형 매핑을 쓸 때와 쓰지 않을 때를 모두 다룬 하드웨어 실험."
+  ],
+  "terms": [
+    {
+      "term": "GRF envelope",
+      "definition": "계획된 보폭이 stance 동안 발디딤점에 가하는 x, y, z 방향 지면 반력의 최댓값과 최솟값이다. probing의 시험 하중이 된다."
+    },
+    {
+      "term": "Probing",
+      "definition": "후보 발디딤점을 믿고 딛기 전에 선택한 힘으로 발을 눌러 지면이 버티는지 확인하는 것이다."
+    },
+    {
+      "term": "TO",
+      "definition": "Trajectory optimization이다. 각 probing 걸음 전에 한 보폭 전체에 대해 한 번 푼다."
+    },
+    {
+      "term": "MPC",
+      "definition": "Model predictive control이다. 1.0 s horizon에 걸쳐 비슷한 문제를 100 Hz로 푼다."
+    },
+    {
+      "term": "WBC",
+      "definition": "Whole-body controller이다. MPC 계획을 250 Hz로 관절 토크로 바꾼다."
+    },
+    {
+      "term": "VFA",
+      "definition": "Visual Foothold Adaptation이다. 기하 정보로 elevation map의 셀을 안전 또는 위험으로 표시하고, 원하는 발디딤점에 가장 가까운 안전한 점을 반환한다."
+    },
+    {
+      "term": "Support polygon",
+      "definition": "여기서는 네 발이 모두 지면에 닿아 있더라도 probing하지 않는 세 다리가 이루는 면적을 뜻한다."
+    },
+    {
+      "term": "Blind locomotion",
+      "definition": "VFA를 끈 채로 걷는 것이며, 발디딤점을 지형 지도에 맞춰 조정하지 않는다."
+    },
+    {
+      "term": "Relaxed log-barrier",
+      "definition": "제약을 soft 제약으로 바꾸는 페널티이다. 가중치 μ는 영향력을 정하고 δ는 허용되는 위반 정도를 정한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.742,
+        "x1": 0.924,
+        "y1": 0.923
+      },
+      "what": "보행 프레임워크의 블록 다이어그램이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 분홍색 영역은 state machine이며 발디딤점 소스, TO, collapse detection을 포함한다. 빨간 화살표는 probing 힘과 위치를 MPC로, 로봇 상태를 collapse detection으로 전달한다.",
+      "finding": "Collapse detection이 발디딤점 소스를 VFA에서 저장된 대안으로 바꾸고, 루프가 다시 실행된다.",
+      "originalCaption": "Fig. 2: A simplified overview of the proposed framework.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.077,
+        "y0": 0.691,
+        "x1": 0.493,
+        "y1": 0.835
+      },
+      "what": "시뮬레이션에서 최적화된 한 보폭과 그로부터 얻은 힘 envelope이다.",
+      "howToRead": "(a)에서 색깔 곡선은 발의 경로이고 주황색 화살표는 오른쪽 앞 목표점의 envelope 힘이다. (b)에서 각 그래프는 시간에 따른 힘 성분 하나이다. 세 그래프에 같은 세로선이 나타나며, 한 성분이 극값인 시점을 표시한다. 빨강은 x, 초록은 y, 파랑은 z이다.",
+      "finding": "Envelope은 x, y 또는 z 힘이 가장 크거나 작은 시점의 전체 힘 벡터를 모으므로, 크기뿐 아니라 방향도 시험한다.",
+      "originalCaption": "Fig. 4: Trajectory optimization: (a) the optimized feet trajectories are represented with colored lines: yellow, blue, purple, and orange. The probing leg is the right-front, and the GRF envelope is indicated by the orange force vectors on the target foot position; (b) the maximum and minimum forces are marked in red, green, and blue, for the x, y, and z-direction, respectively. These forces together compose the GRF envelope. To prevent slippage on the legs, all forces must be contained inside the friction cone, indicated in light red in (a).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.067,
+        "x1": 0.925,
+        "y1": 0.545
+      },
+      "what": "걸음과 probing을 실행하는 state machine이다.",
+      "howToRead": "IDLE에서 시작해 아래로 내려간다. PROBE 아래의 분기가 핵심이다. 지면이 버티면 왼쪽, 무너지면 오른쪽이다. attemptIdx는 시도한 발디딤점의 수를, probingLeg는 다리의 수를 센다.",
+      "finding": "해가 없는 경우, 접촉이 없는 경우, 붕괴 등 모든 실패는 다음 대안 발디딤점으로 이어진다. 대안을 모두 쓰면 다리는 마지막 안전 위치로 돌아간다.",
+      "originalCaption": "Fig. 6: State machine description for the stepping-probing strategy that enables legged locomotion in potentially collapsing terrain.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 6,
+      "crop": {
+        "x0": 0.507,
+        "y0": 0.816,
+        "x1": 0.923,
+        "y1": 0.898
+      },
+      "what": "기울어지는 판자로 이루어진 플랫폼과 그 elevation map이다.",
+      "howToRead": "왼쪽은 실제 플랫폼이고 오른쪽은 로봇이 그것으로 만든 지도이다. 지도에서 판자 사이의 틈을 찾아본다.",
+      "finding": "지도는 연속적이고 평평한 표면처럼 보이므로 시각만으로는 위험을 알 수 없다.",
+      "originalCaption": "Fig. 7: On the left, the custom-made collapsing terrain; on the right, the corresponding elevation map shows a seemingly stable and flat surface.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.077,
+        "y0": 0.721,
+        "x1": 0.493,
+        "y1": 0.886
+      },
+      "what": "실제 로봇의 기울어지는 판자 시험 스냅샷이다.",
+      "howToRead": "(a)행은 probing을 쓴 한 번의 횡단이며 시간순으로 번호가 붙어 있다. (b)는 판자 가장자리 근처 발디딤점 주변을 probing하는 모습이다. (c)는 probing 없는 baseline MPC이다.",
+      "finding": "==result:probing을 쓰면 로봇이 건너지만, MPC만 쓰면 다리가 판자 아래에 끼인다==.",
+      "originalCaption": "Fig. 8: (a) Snapshots of the robot successfully traversing the collapsing terrain with tilting planks; (b) Probing around strategy prevented the robot’s foot from being placed in a region too close to an edge; (c) Fail in traversal using the baseline MPC approach.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.067,
+        "x1": 0.925,
+        "y1": 0.211
+      },
+      "what": "support polygon 제약이 없을 때와 있을 때 probing 중의 힘 추종과 균형이다.",
+      "howToRead": "윗줄은 제약이 없는 경우이고 아랫줄은 있는 경우이다. 처음 세 열은 원하는 envelope(주황)와 MPC 힘(파랑)을 비교한다. 마지막 열은 CoM 투영(진한 빨강)을 probing하지 않는 다리의 polygon과 비교해 보여 준다.",
+      "finding": "제약이 없으면 힘은 일치하지만 CoM이 polygon 가장자리에 놓인다. 제약이 있으면 CoM이 안쪽으로 이동하고 힘은 envelope에 못 미친다.",
+      "originalCaption": "Fig. 9: Comparison plots between the optimized GRF envelope, in orange, and the optimized contact force generated by the MPC and provided as input to the WBC (in blue). On the right, the polygon formed by the non-probing legs (in dark blue) and the robot’s CoM projection (dark red dots). The first row shows the results without the support polygon constraint during probing, and the second row shows the results with it.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.322,
+        "x1": 0.925,
+        "y1": 0.402
+      },
+      "what": "실제 로봇의 원하는 probing 힘, 계획된 probing 힘, 실제 probing 힘이다.",
+      "howToRead": "그래프 하나가 시간에 따른 힘 성분 하나를 나타낸다. 노란 주황색 선은 envelope, 파란 선은 MPC 힘, 점선은 관절 토크로 계산한 힘이다.",
+      "finding": "점선은 probe 동안 파란 선을 따라가며, 하중을 가하기 전 x와 y에서 눈에 띄는 노이즈가 있다.",
+      "originalCaption": "Fig. 10: Comparison plots between the optimized GRF envelope, in orange, the optimized contact force by the MPC, in blue, and the actual force obtained from joint torque measurements from the real robot, in dashed red.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "지면을 눈으로 보는 것만으로 부족한 이유는 무엇인가?",
+      "kind": "intro",
+      "lead": "평평해 보이는 표면도 발 아래에서 무너질 수 있으므로 지면을 접촉으로 시험해야 한다. 이 논문은 팔이나 특수한 발 센서 없이 사족 로봇에서 이를 구현하는 것을 목표로 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "행성 표면, 건설 현장, 재난 지역에는 느슨하거나 무너지는 지면이 있다. 카메라는 조명 불량, 반사, 가림에 취약하다. 좋은 영상이라도 표면만 보여 주므로 안정성은 겉모습으로 추측해야 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구에는 다음과 같은 빈틈이 있다.\n\n- Proprioception을 더한 traversability 방법도 여전히 표면 기하에 집중하며 평평한 지면은 견고하다고 가정한다.\n- Probing 방법은 흔히 로봇 팔이나 발에 장착한 force/torque 센서와 IMU를 필요로 한다.\n- Haddeler et al. (2022)은 digital double로 붕괴를 예측하지만 로봇은 이에 반응하지 않는다.\n- Tennakoon et al. (2020)은 매 걸음 전에 probing하지만 육지 면에 더 많은 다리를 두는 hexapod에서 수행한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "사족 로봇은 네 번째 다리가 probing하는 동안 지지에 쓸 다리가 세 개뿐이다. ==new:이 논문은 동작 계획에서 얻은 probing 힘과 이 작은 support polygon을 보호하는 MPC를 결합한다==.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Locomotion Framework for Load-bearing Assessment in Collapsing Terrain",
+      "heading": "보폭을 계획하고 그 힘으로 누르며 지면이 움직이면 물러난다",
+      "kind": "method",
+      "lead": "로봇은 다음 보폭이 발디딤점에서 필요로 하는 힘을 계산해 그곳에 가하고, 발이 가라앉지 않을 때만 확정한다. 로봇이 언제든 다리를 거둘 수 있도록 정확한 probing 힘보다 안정성이 우선한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 데이터 흐름을 보여 준다. State machine이 후보 발디딤점을 고르고 TO를 호출한다. TO는 probing 위치와 힘을 100 Hz로 동작하는 MPC에 보낸다. 250 Hz의 whole-body controller가 그 결과를 관절 토크로 바꾸며, momentum observer가 추정한 외란을 보상한다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            },
+            {
+              "section": "III-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "입력: 선택적 지형 지도"
+        },
+        {
+          "type": "text",
+          "md": "2.5D elevation map이 있으면 VFA는 각 목표 발디딤점 주변의 15×15 패치에서 거칠기, 다리 충돌, 지도 불확실성을 검사한다. 그리고 가장 가까운 안전한 점과 안전한 지면의 convex polygon을 반환하며, 최적화는 이를 제약으로 사용한다. Blind 모드에서는 목표를 그대로 쓴다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-A",
+              "page": 3
+            },
+            {
+              "section": "II-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Trajectory optimization: 얼마나 세게 누를 것인가"
+        },
+        {
+          "type": "text",
+          "md": "각 probing 걸음 전에 TO는 한 번에 한 다리만 움직이는 4.0 s의 전체 crawl 보폭을 계획한다. 여기에는 probing 다리와 뒤따르는 세 다리가 포함되는데, 모두 새 발디딤점의 하중을 바꾸기 때문이다. 로봇은 centroidal dynamics 모델로 기술한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\min_{u(t)}\\;&\\int_{t_i}^{t_f} L(x,u,t)\\,dt\\quad\\text{s.t.}\\;\\; x(t_i)=x_i,\\;\\dot{x}=f(x,u,t),\\;g(x,u,t)=0,\\;h(x,u,t)\\ge 0\\\\ L=\\;&\\tfrac12\\|x-x_d\\|_Q^2+\\tfrac12\\|u-u_d\\|_R^2+\\tfrac12\\|p_i-p_{i,ref}\\|_{W_p}^2+\\tfrac12\\|v_i-v_{i,ref}\\|_{W_v}^2\\end{aligned}",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "상태: centroidal momentum, 베이스 자세, 관절 위치이며 x_d는 그 reference이다"
+            },
+            {
+              "symbol": "u",
+              "meaning": "입력: 접촉력과 관절 속도이며 u_d는 그 reference이다"
+            },
+            {
+              "symbol": "x_i",
+              "meaning": "시작 시각의 로봇 상태"
+            },
+            {
+              "symbol": "t_i, t_f",
+              "meaning": "시작 시각과 종료 시각"
+            },
+            {
+              "symbol": "f",
+              "meaning": "centroidal dynamics"
+            },
+            {
+              "symbol": "g, h",
+              "meaning": "등식 제약과 부등식 제약: 접촉, friction cone, 발 배치, 관절 한계와 힘 한계"
+            },
+            {
+              "symbol": "p_i, v_i",
+              "meaning": "발 i의 위치와 속도이며 reference는 p_{i,ref}와 v_{i,ref}이다"
+            },
+            {
+              "symbol": "Q, R, W_p, W_v",
+              "meaning": "양의 정부호 가중치 행렬"
+            }
+          ],
+          "purpose": "한 보폭 동안의 몸체 운동과 접촉력을 구한다. MPC는 같은 문제에 제약 두 개를 추가해 푼다."
+        },
+        {
+          "type": "text",
+          "md": "Stance 발은 움직이면 안 되고 그 힘은 가정한 계수 0.5의 friction cone 안에 있어야 한다. Swing 발에는 힘이 걸리지 않는다. VFA가 안전한 polygon을 제공하면 각 발은 그 안에 착지해야 한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "3-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "출력은 Fig. 4의 GRF envelope이며, stance 동안 x, y 또는 z 성분이 최댓값이나 최솟값에 이르는 시점의 힘이다. ==new:따라서 시험 하중은 고정값이 아니라 로봇이 실제로 가할 하중과 크기와 방향이 일치한다==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "II-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "MPC: 균형을 잃지 않고 누르기"
+        },
+        {
+          "type": "text",
+          "md": "MPC는 같은 문제를 1.0 s horizon에 걸쳐 풀며 Grandia et al. (2023)의 perceptive MPC를 기반으로 한다. Envelope의 각 힘은 100 ms 동안 유지된다. Probing을 위해 제약 두 개를 추가한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "A_s(q_j)\\cdot r_b^{x,y}+b_s-\\alpha\\ge 0",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "A_s, b_s",
+              "meaning": "probing하지 않는 다리가 이루는 support polygon의 변"
+            },
+            {
+              "symbol": "q_j",
+              "meaning": "관절 위치이며 발 위치를 결정한다"
+            },
+            {
+              "symbol": "r_b^{x,y}",
+              "meaning": "무게중심을 중력 방향으로 투영한 2D 점"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "polygon을 줄이는 안전 마진이며 값은 보고되지 않았다"
+            }
+          ],
+          "purpose": "Probing 다리가 떨어지는 순간부터 probing이 끝날 때까지 로봇이 세 다리로 정적으로 안정하도록 유지한다."
+        },
+        {
+          "type": "equation",
+          "tex": "f_i=f_i^{p},\\quad \\text{if } i\\in\\mathcal{C}",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "f_i",
+              "meaning": "probing 발의 접촉력"
+            },
+            {
+              "symbol": "f_i^{p}",
+              "meaning": "envelope에서 가져온 원하는 probing 힘"
+            },
+            {
+              "symbol": "\\mathcal{C}",
+              "meaning": "접촉 중인 다리의 집합"
+            }
+          ],
+          "purpose": "Probing 발이 시험 하중을 가하게 한다. 그 발이 stance에 있는 동안에만 활성화된다."
+        },
+        {
+          "type": "text",
+          "md": "두 제약은 충돌한다. 세게 누르려면 몸체를 발 쪽으로 옮겨야 하는데 support polygon이 이를 금지한다. 그래서 둘 다 soft 제약으로 두고 안정성에 가중치를 둔다. μ는 polygon에 100.0, probing 힘에 0.7이고 δ는 각각 0.02와 0.7이다. ==caveat:따라서 실제로 가해지는 probing 힘은 필요한 값보다 약간 낮을 수 있다==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "State machine: probe, 반응, 재시도"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 각 다리의 전체 순서를 보여 준다.\n\n1. **PRE_OPT**: 몸체 목표를 10 cm 앞에 설정하고 reference 발디딤점을 정의한다.\n2. **SEND, OPT**: VFA에서 안전 영역을 받은 뒤 probing 위치와 envelope를 계산한다. 현재 발디딤점은 안전한 점으로 저장하며, probing 위치 앞쪽에 7.5 cm 간격으로 대안 세 개도 함께 저장한다.\n3. **MOVE, DETECT_CONTACT**: 나머지 세 다리 위로 몸체를 옮기고 발을 휘두른 뒤 접촉이 감지될 때까지 발을 내린다.\n4. **PROBE**: envelope 힘을 가한다.\n5. **PROBE_AROUND**: 지면이 버티면 발바닥 크기인 2.5 cm 반경의 점 네 개를 추가로 probing한다.\n6. **LEG_UP**: 무너지면 다리를 들어 올리고 다음 대안을 시도한다.\n7. **RETURN_SAFE**: 모두 실패하면 마지막 안전한 발디딤점으로 돌아가 새 방향을 기다린다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "6",
+              "page": 5
+            },
+            {
+              "section": "II-D",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "접촉과 붕괴는 모두 관절 데이터로 판단한다. 수직항력이 연속 세 번의 측정에서 임계값을 넘으면 발이 접촉한 것으로 본다. 임계값은 보고되지 않았다. Probing 중 발이 최초 접촉점에서 3 cm보다 많이 움직이면 붕괴로 판정한다. 저자들은 이 값을 폼, 종이, 움직이는 바위 시험에서 정했다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "f_i=-\\left(J_i^{T}(q_i)\\right)^{-1}\\left(\\tau_i-h_i(q_i,\\dot{q}_i,g)\\right)",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "f_i",
+              "meaning": "다리 i의 추정 접촉력"
+            },
+            {
+              "symbol": "J_i",
+              "meaning": "다리 i의 Jacobian"
+            },
+            {
+              "symbol": "q_i, \\dot{q}_i",
+              "meaning": "다리 i의 관절 위치와 속도"
+            },
+            {
+              "symbol": "\\tau_i",
+              "meaning": "다리 i의 관절 토크"
+            },
+            {
+              "symbol": "h_i",
+              "meaning": "원심력, Coriolis, 중력 토크"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력"
+            }
+          ],
+          "purpose": "관절 토크로 발의 힘을 추정하므로 발 센서가 필요 없다. 준정적 운동을 가정한다."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results",
+      "heading": "Probing이 로봇을 건너게 하는가, 그 대가는 무엇인가?",
+      "kind": "experiment",
+      "lead": "실제 로봇은 기울어지는 판자, 틈이 있는 판자, 느슨한 바위를 건너지만 probing 없는 MPC는 판자에서 실패한다. 대가는 속도이며 판자 플랫폼을 건너는 데 몇 분이 걸린다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "Probing을 포함한 전체 프레임워크이며 blind로 또는 VFA와 elevation map을 함께 사용해 실행한다."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Probing 제약이 없는 MPC 단독이다. 기울어지는 판자에서만 보여 준다."
+            },
+            {
+              "name": "Tilting planks",
+              "definition": "중앙 보 위에 놓인 200×250 mm 나무 판자이며 4열, 전체 길이 1 m이다. 각 판자 끝의 스프링 때문에 하중을 받으면 지렛대처럼 기울어진다."
+            },
+            {
+              "name": "Missing planks",
+              "definition": "같은 플랫폼에서 판자 몇 개를 제거해 지도에 실제 구멍이 나타나게 한 것이다."
+            },
+            {
+              "name": "Loose rocks",
+              "definition": "느슨한 돌과 벽돌이며 blind로 건넌다."
+            },
+            {
+              "name": "Measures",
+              "definition": "로봇이 건너는지 여부, 횡단 시간, GRF envelope 추종, support polygon에 대한 CoM 위치이다. 성공률이나 감지율은 정의되어 있지 않다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "보고되지 않았다. 실제 접촉력은 외부 힘 센서가 아니라 관절 토크로 계산한다."
+            }
+          ],
+          "source": {
+            "section": "III-B",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "소프트웨어는 C++, ROS, OCS2 solver를 사용한다. TO는 전체 동작에 평균 100 ms가 걸린다. MPC는 horizon을 0.015 s마다 샘플링한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "판자가 매우 가깝게 놓여 있어 Fig. 7의 elevation map에는 평평하고 단단한 표면으로 보인다. 여기서는 VFA가 도움이 되지 않으므로 이 지형은 probing 자체를 시험한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "지형별 결과",
+          "columns": [
+            "지형",
+            "방법",
+            "지형 지도",
+            "결과"
+          ],
+          "rows": [
+            [
+              "Tilting planks",
+              "Proposed",
+              "사용 및 미사용",
+              "건넘, 완전 횡단 5회 평균 6.5분"
+            ],
+            [
+              "Tilting planks",
+              "MPC only",
+              "보고되지 않음",
+              "실패, 다리가 판자 아래에 끼임"
+            ],
+            [
+              "Missing planks",
+              "Proposed",
+              "사용",
+              "건넘, VFA가 발디딤점을 구멍에서 멀리 유도함"
+            ],
+            [
+              "Loose rocks",
+              "Proposed",
+              "미사용",
+              "여러 위치를 probing한 뒤 건넘"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "III-B",
+            "figure": "8, 11, 12",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8은 판자 위에서의 반응을 보여 준다. 판자가 기울면 로봇은 즉시 발을 들어 올리고 몸체를 안정하게 유지한다. 안전한 발디딤점은 대부분 보 위에 있다. 한 경우에는 중심점은 버텼지만 그 앞의 점을 probing하자 붕괴가 일어나, 로봇은 판자 가장자리 근처의 발디딤점을 피했다. ==result:MPC만 쓰는 baseline은 다리가 판자 아래에 끼기 때문에 건너지 못한다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9는 단단한 지면에서 누르기와 균형 사이의 trade-off를 보여 준다. Support polygon 제약이 없으면 MPC는 envelope를 완전히 따르지만 CoM이 polygon을 벗어날 수 있다. ==result:제약이 있으면 없을 때와 달리 CoM이 polygon 안에 머문다==. ==caveat:대가는 더 큰 힘 오차이다==. x 방향 힘은 envelope가 요구하는 ~24 N(Fig. 9)에 비해 ~20 N(Fig. 9)에 이른다. 저자들은 가해진 힘이 붕괴를 감지하기에 여전히 충분하다고 밝힌다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 10에서 보듯 실제 로봇에서 whole-body controller는 MPC 힘을 잘 따라간다. 오차 값은 보고되지 않았다. 저자들은 envelope 오차를 줄이기 위해 probing 중 베이스 자세 gain을 낮추는 방법도 시도했다. 그 결과로 생긴 가속도는 이 로봇에 너무 큰 모터 전류와 전력을 요구했다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        },
+        {
+          "type": "text",
+          "md": "판자를 일부 제거하면 VFA는 구멍을 위험한 곳으로 표시하고 발디딤점을 남은 판자로 옮긴다. 그 판자도 기울 수 있으므로 여전히 probing이 필요하다. 느슨한 바위에서는 로봇이 blind로 걸으며 하나가 버틸 때까지 여러 위치를 시험한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "11",
+              "page": 8
+            },
+            {
+              "section": "III-B",
+              "figure": "12",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusions",
+      "heading": "Probing은 하드웨어에서 작동하며 속도가 남은 과제이다",
+      "kind": "conclusion",
+      "lead": "이 프레임워크는 사족 로봇이 표준 관절 센싱만으로 무너지는 지면을 시험하고 건너게 한다. 모든 발디딤점을 probing하면 느리므로 다음 단계는 probing이 가치 있는 곳을 판단하는 것이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 이 방법을 더 빠른 보행으로 확장하고, 바위, 모래, 식생 같은 시각적 semantics를 활용해 불필요한 probe를 건너뛸 계획이다. 시각으로 강도를 확인할 수 없는 바위 지형이나 평평해 보이는 지면에서는 probing이 계속 필요할 것으로 예상한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Probing 힘을 계획된 보폭에서 가져온다. 그러면 방향을 포함해 발디딤점이 견뎌야 할 하중과 일치한다.",
+    "하중을 받을 때 발의 변위는 간단한 붕괴 신호이다. 최초 접촉에서 3 cm이며 발 센서가 필요 없다.",
+    "세게 누르기와 세 다리로 균형 유지하기는 충돌한다. 가중치가 크게 다른 soft 제약은 이를 균형에 유리하게 해결한다.",
+    "발디딤점 주변의 점을 시험하면 단일 probe가 놓치는 가장자리를 잡아낸다.",
+    "지도는 발디딤점 선택을 빠르게 하지만 평평해 보이는 지면에서 접촉을 대체하지는 못한다."
+  ],
+  "limitations": [
+    {
+      "text": "모든 발디딤점을 probing하면 로봇이 훨씬 느려진다. 저자들은 지면이 의심스러운 곳만 probing하는 편을 선호한다.",
+      "by": "author"
+    },
+    {
+      "text": "Support polygon 제약은 probing 힘을 envelope 아래로 낮추며, 모터 전류와 전력 한계 때문에 시도한 개선 방법 하나가 막혔다.",
+      "by": "author"
+    },
+    {
+      "text": "붕괴 임계값은 경험적으로 정했고 대안 발디딤점의 간격은 로봇 크기에 따라 달라지므로 다른 로봇에서는 재조정이 필요할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "성공률, 실패한 시도의 수, 붕괴 감지의 누락률과 오탐률이 제시되지 않는다. 평균 6.5분은 완전 횡단 5회만을 대상으로 한다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 baseline은 probing 없는 MPC이다. 고정 힘 probing이나 Tennakoon et al.의 hexapod 방법과의 비교가 없으므로 적응형 힘의 이점이 분리되어 드러나지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "안정성 제약과 힘 추정은 준정적 운동을 가정하며, 늦게 무너지거나 반복 하중 후에 무너지는 지면은 시험하지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section I은 기존 연구보다 속도와 안정성이 낫다고 주장하고 Section II는 에너지 소비가 낮다고 주장하지만, 다른 probing 방법과 비교해 이를 측정한 실험은 없다.",
+    "Fig. 2는 collapse detection과 대안 발디딤점을 Section II-D-4로 참조하지만, 본문은 이를 II-D-5와 II-D-3에서 설명한다.",
+    "Probing 힘 제약은 등식(Eq. 6)으로 소개되지만 Table I에서는 부등식 제약 항목에 나열되어 있다.",
+    "Eq. 6은 접촉 중인 모든 다리에 대해 쓰여 있지만 본문은 이를 probing 발에만 적용한다.",
+    "Fig. 2는 T265를 상태 추정기의 입력으로 나열하지만 본문은 이를 설명하지 않는다."
+  ]
+}

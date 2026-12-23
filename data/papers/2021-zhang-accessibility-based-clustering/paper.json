@@ -20,10 +20,11 @@
     "fall-recovery"
   ],
   "tldr": {
-    "en": "==new:K-Access clusters initial poses by how hard it is to move between them==. ==result:Training drops from 1600 to 1200 episodes, and 99.4% of test poses stand up within 3 s==.",
-    "ko": "==new:자세 사이의 전이 난이도로 초기 자세를 묶는 K-Access==를 제안했다. ==result:학습량이 1600에서 1200 에피소드로 줄고 테스트 자세의 99.4%에서 3초 안에 일어섰다==."
+    "en": "K-Access clusters static robot poses by ==new:how quickly one pose can be reached from another==, and the cluster centers become the initial states for reinforcement learning of fall recovery. In simulation, ==result:99.4% of test falls are recovered within 3 s after 1200 episodes, against at most 94.6% after 1600 for the baselines==.",
+    "ko": "K-Access는 정적 로봇 자세를 ==new:한 자세에서 다른 자세에 얼마나 빨리 도달할 수 있는지==를 기준으로 군집화하고, 군집 중심을 넘어짐 복구 강화학습의 초기 상태로 쓴다. 시뮬레이션에서 ==result:테스트 넘어짐의 99.4%를 1200 에피소드 후 3초 안에 복구했고, 베이스라인은 1600 에피소드 후에도 최대 94.6%였다==."
   },
-  "hero": "hero.webp",
+  "koSource": "44d16f096f13e0e249cac178fba0da80f337b53f040f8425cd8e767b3f40389b",
+  "hero": "F4.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +35,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:04:13.597Z",
       "message": null
     }
   }

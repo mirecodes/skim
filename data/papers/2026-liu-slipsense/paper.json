@@ -5,12 +5,13 @@
   "authors": [
     "Iris Szu-Yao Liu",
     "Chien Chern Cheah",
-    "Meng Yee (Michael) Chuah"
+    "Meng Yee Michael Chuah"
   ],
-  "venue": "arXiv",
+  "venue": "ICRA 2026",
   "date": "2026-06",
   "links": {
-    "arxiv": "2606.24350"
+    "arxiv": "2606.24350",
+    "doi": "10.1109/ICRA57385.2026.11696041"
   },
   "projects": [
     "rsl"
@@ -20,10 +21,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:A foot sensor with eight piezoresistive cells and an IMU== is paired with anomaly detection. On a Go1 it reaches ==result:85.9% accuracy against 69.3% for the baseline==.",
-    "ko": "==new:압저항 센서 8개와 IMU를 넣은 발바닥 센서==에 이상 탐지를 결합했다. Go1에서 ==result:정확도 85.9%로 기존 방법의 69.3%보다 높다==."
+    "en": "A 65 g sensorized foot measures pressure and inertia, and ==new:an autoencoder trained only on stable steps flags slip as an anomaly==. On a Unitree Go1, ==result:accuracy is 85.9%, against 69.3% for a foot-velocity threshold==.",
+    "ko": "무게 65 g의 센서 내장 발이 압력과 관성을 측정하며, ==new:안정적인 걸음으로만 학습한 autoencoder가 slip을 이상(anomaly)으로 탐지한다==. Unitree Go1 실험에서 ==result:정확도는 85.9%로 발 속도 임계값 방식의 69.3%를 앞선다==."
   },
-  "hero": "hero.webp",
+  "koSource": "17c3a1d7135803b42691d4e79ecc39c696efeff1a892d2fe28c395540169ff3a",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,10 +36,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:53:44.783Z",
       "message": null
     }
   }

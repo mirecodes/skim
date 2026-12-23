@@ -22,10 +22,11 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:Detects slip from foot velocity and position in the body frame only==, which avoids state-estimation drift. On the real HyQ it ==result:detects slip without the baseline's false positives==. ==caveat:No quantitative metrics reported==.",
-    "ko": "==new:몸통 좌표계의 발 속도와 위치만으로 슬립을 판단==해 상태 추정 오차를 피한다. HyQ 실물에서 ==result:기존 방법과 달리 오검출 없이 감지==했다. ==caveat:정량 지표는 없다==."
+    "en": "A stance foot is flagged as slipping when both its velocity error and its position error exceed a threshold, ==new:using only desired and measured foot motion in the body frame==. On the 90 kg HyQ robot crawling over a soapy patch, ==result:it raises no false alarm, while the earlier kinematic detector flags a leg that did not slip==.",
+    "ko": "지지 발은 속도 오차와 위치 오차가 모두 임계값을 넘으면 미끄러지는 것으로 판정하며 ==new:몸체 프레임에서 목표 발 운동과 측정된 발 운동만 사용한다==. 비누를 뿌린 구간을 기어가는 90 kg HyQ 로봇에서 ==result:제안 방법은 오경보를 내지 않았지만 기존 운동학 검출기는 미끄러지지 않은 다리를 미끄러졌다고 판정했다==."
   },
-  "hero": "hero.webp",
+  "koSource": "b0403688a948a1e666ffa9eeeba58ae203309632de0b49ec2b1e99d79a7ccd88",
+  "hero": "F13.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -34,12 +35,12 @@
     "pdfFile": "2022 Nisticò - On Slip Detection.pdf",
     "pdfSha256": "be045e95c6ef861c656c4f3546f74c769bf3dbdccd39150a494a2d8f15016b6b",
     "readingStatus": "unset",
-    "license": null,
+    "license": "https://creativecommons.org/licenses/by/4.0/",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:08:01.066Z",
       "message": null
     }
   }

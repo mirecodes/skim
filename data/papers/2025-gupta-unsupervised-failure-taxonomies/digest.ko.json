@@ -1,0 +1,1171 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "비전-언어 모델이 기록된 로봇 실패마다 원인을 글로 설명하고, 언어 모델이 이 설명들을 ==new:레이블 없이 이름 붙은 실패 모드로 묶는다==. 이 모드로 새 학습 데이터를 고르면 ==result:내비게이션 정책의 실패율이 46%에서 18%로 줄어든다. 균일하게 수집했을 때는 34%이다==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "현장에 배치된 로봇은 많은 실패를 기록하지만 어떤 유형이 반복되는지 알려면 사람이 로그를 직접 봐야 한다. 기존 언어 기반 방법은 에피소드 하나씩 설명할 뿐 전체 로그 모음의 구조를 보여 주지 못한다.",
+    "proposal": "각 실패 주변의 프레임을 솎아 내고 VLM이 실패 원인을 쓰면 LLM이 모든 원인을 클러스터링한다. 표현을 바꾼 프롬프트로 얻은 여러 클러스터링 결과를 하나의 분류 체계로 합친 뒤 각 궤적을 모드에 배정한다.",
+    "validation": "RoboFail 매니퓰레이션 데이터에서 전문가 레이블과 분류 체계를 비교하고 자동차 충돌 영상과 시뮬레이션 실내 내비게이션에서는 결과를 직접 살펴본다. ==result:전문가가 정의한 여덟 가지 모드를 모두 포괄한다(coverage 1.000이며 가장 좋은 baseline은 0.875이다)==. ==caveat:전문가 레이블은 매니퓰레이션에만 있고 나머지 두 분류 체계는 눈으로 판단한다==."
+  },
+  "contributions": [
+    "==new:사전에 정의된 레이블 없이 로그 전체에 대한 실패 분류 체계를 찾는 문제==를 제시한다. 기존 방법은 개별 에피소드를 설명하는 데 그친다.",
+    "유사도 기반 프레임 선택, VLM 실패 추론, LLM 앙상블 클러스터링, 궤적 배정으로 이어지는 파이프라인을 제안한다.",
+    "발견된 모드를 프롬프트에 넣은 런타임 모니터와 이 모드를 겨냥한 데이터 수집이라는 두 가지 후속 시연을 보인다."
+  ],
+  "terms": [
+    {
+      "term": "Failure taxonomy",
+      "definition": "실패 모드의 집합이다. 각 모드는 이름, 짧은 설명, 키워드, 배정된 궤적, 빈도를 가진다."
+    },
+    {
+      "term": "Failure-centered sequence",
+      "definition": "실패 프레임이 알려진 관측 궤적으로 그 프레임과 앞뒤 프레임을 포함한다."
+    },
+    {
+      "term": "VLM / LLM",
+      "definition": "비전-언어 모델과 대규모 언어 모델이다. 설명은 Gemini 2.5 Pro가 쓰고 클러스터링, 배정, 모니터링, LLM 기반 평가는 OpenAI o4-mini가 맡는다."
+    },
+    {
+      "term": "CS, ROUGE-L, LLM-J",
+      "definition": "생성된 실패 원인과 전문가의 실패 원인이 얼마나 일치하는지 나타낸다. 텍스트 임베딩의 코사인 유사도, 최장 공통 단어 부분열, LLM의 예/아니오 판정이다."
+    },
+    {
+      "term": "CP, TC, SAS",
+      "definition": "Cluster Precision(각 클러스터가 전문가 모드와 맞는가), Taxonomy Coverage(각 전문가 모드가 발견되었는가), 그리고 둘의 조화평균인 Semantic Alignment Score이다."
+    },
+    {
+      "term": "BERTopic",
+      "definition": "트랜스포머 임베딩을 클러스터링하고 키워드를 추출하는 토픽 모델링 방법이다. BERTopic-LLM은 각 클러스터를 요약하는 언어 모델을 더한 것이다."
+    },
+    {
+      "term": "In-D / OOD",
+      "definition": "분포 내(in-distribution) 테스트 데이터와 분포 밖(out-of-distribution) 테스트 데이터이다. OOD는 주행에서는 별도의 충돌 데이터셋이고 내비게이션에서는 다른 건물이다."
+    },
+    {
+      "term": "Lead time",
+      "definition": "모니터가 실패를 미리 감지하는 평균 시간이다. 높을수록 좋다."
+    },
+    {
+      "term": "NoContext",
+      "definition": "프롬프트에서 실패 모드를 뺀 저자들의 런타임 모니터이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.16,
+        "x1": 0.914,
+        "y1": 0.425
+      },
+      "what": "배치 로그에서 분류 체계를 만들고 두 가지로 활용하는 전체 파이프라인이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 로그는 왼쪽으로 들어가고 파란색 가운데 부분이 실패 추론, 클러스터링, 배정을 담으며 오른쪽 열은 정책 개선(위)과 런타임 모니터(아래)를 보여 준다.",
+      "finding": "클러스터링은 이미지가 아니라 텍스트 설명 위에서 이루어진다. 여러 후보 분류 체계가 하나의 통합본으로 합쳐진다.",
+      "originalCaption": "Fig. 1: A framework for unsupervised failure taxonomy discovery from deployment logs. Given failure-centered multimodal trajectories, our method first infers structured failure explanations and then aggregates them in a semantic reasoning space to identify recurring failure modes, forming a taxonomy. This resulting failure taxonomy enables closed-loop safety improvements, including targeted data collection and context-aware runtime failure monitoring.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.618,
+        "x1": 0.49,
+        "y1": 0.823
+      },
+      "what": "매니퓰레이션 에피소드 하나에 대한 실패 추론 예시이다.",
+      "howToRead": "윗줄은 선택된 프레임이며 실패 프레임은 빨간색이다. 아래에는 프롬프트(파랑), 모델의 답(주황), 전문가 레이블(초록)이 있다.",
+      "finding": "모델은 싱크대에서 가스레인지로 옮기는 도중 냄비를 떨어뜨렸다고 답하며 이는 전문가 레이블 \"Dropped Pot\"과 일치한다.",
+      "originalCaption": "Fig. 2: A failure explanation example where the robot dropped a pot. The red-bordered frame shows failure event, blue box shows prompt, orange box shows LLM's response, and green box shows expert-labeled failure reason.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.374,
+        "x1": 0.488,
+        "y1": 0.605
+      },
+      "what": "RoboFail에서 발견된 일곱 가지 실패 모드이다.",
+      "howToRead": "각 그룹에는 모드 이름, 키워드, 괄호 안의 빈도, 예시 프레임이 있다. 마지막 모드에는 예시가 없다.",
+      "finding": "빈도는 10%에서 18%까지 고르게 퍼져 있다. 계획 오류는 네 개의 별도 모드로 나뉜다.",
+      "originalCaption": "Fig. 3: Manipulation failure clusters with keywords and frequencies (under each cluster name) and examples.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.092,
+        "y0": 0.068,
+        "x1": 0.914,
+        "y1": 0.248
+      },
+      "what": "발견된 클러스터와 전문가가 정의한 여덟 가지 실패 모드 사이의 유사도이다.",
+      "howToRead": "행은 발견된 클러스터이고 열은 전문가 모드이다. 패널은 제안 방법(왼쪽), BERTopic(가운데), BERTopic-LLM(오른쪽)이다. 어두울수록 유사하다. 좋은 분류 체계는 행마다 어두운 칸이 하나이고 빈 열이 없다.",
+      "finding": "제안 방법은 모든 열에서 완벽하게 대응하는 반면 ==result:두 BERTopic 변형은 \"Missing actions\" 열이 0으로 남는다==.",
+      "originalCaption": "Fig. 4: Heatmaps showing semantic similarity between the RoboFail expert-defined failure modes (columns) and the discovered clusters (rows) for our method (left), BERTopic (middle), and BERTopic-LLM (right). A sharper, diagonally dominant structure indicates stronger one-to-one alignment and better recovery of failure categories.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.732,
+        "x1": 0.49,
+        "y1": 0.908
+      },
+      "what": "블랙박스 충돌 영상에서 발견된 여덟 가지 실패 모드이다.",
+      "howToRead": "각 그룹에는 모드 이름, 키워드, 빈도, 예시 프레임이 있다.",
+      "finding": "추돌(35%), 통행권 위반(25%), 위험한 끼어들기(18%)가 대부분을 차지한다. 두 모드는 각각 1%뿐이다.",
+      "originalCaption": "Fig. 5: Real-world car crash failure clusters with examples.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.43,
+        "x1": 0.902,
+        "y1": 0.658
+      },
+      "what": "실내 내비게이션 충돌에서 발견된 일곱 가지 실패 모드이다.",
+      "howToRead": "각 그룹에는 모드 이름, 키워드, 빈도, 전방 카메라 프레임이 있다.",
+      "finding": "가늘게 튀어나온 물체가 가장 큰 모드(42%)이고 특징 없는 표면(23%)과 좁은 틈(18%)이 뒤를 잇는다.",
+      "originalCaption": "Fig. 6: Indoor navigation clusters with examples.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.509,
+        "y0": 0.351,
+        "x1": 0.915,
+        "y1": 0.433
+      },
+      "what": "유리문 근처에서 모니터가 안전장치를 작동시키는 폐루프 실행 한 건이다.",
+      "howToRead": "지도에서 기본 경로는 빨간색이고 안전장치가 적용된 경로는 파란색이다. 카메라 프레임에서 빨간 테두리는 모니터가 위험으로 예측했다는 뜻이고 초록 테두리는 안전이라는 뜻이다.",
+      "finding": "기본 정책은 유리문에서 실패한다. 안전장치가 있으면 로봇이 방향을 틀고 예측이 다시 안전으로 돌아온다.",
+      "originalCaption": "Fig. 7: Robot failing under nominal policy (red) due to misidentifying glass door as traversible, but succeeding under safeguard policy (blue). Red and green borders around FPV images indicate unsafe and safe predictions, respectively.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "왜 로그 전체에 걸쳐 실패 유형을 찾아야 하는가?",
+      "kind": "intro",
+      "lead": "배치 중에 생기는 실패에는 시뮬레이션이나 통제된 테스트가 놓치는 정보가 있지만 수작업 검토는 규모를 감당하지 못한다. 이 논문은 반복되는 실패 유형이 로그에서 자동으로 드러나기를 바란다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "열린 환경의 로봇은 검증 단계에서 다루지 못한 드문 상황을 만난다. 로그에는 각 실패에 이르게 된 경위가 담겨 있지만 자율주행 등에서 전문가들은 여전히 이를 손으로 분류한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 새로운 과제를 정의한다. 원시 실패 기록에서 ==new:사전 정의된 레이블 없이 전체 로그에 대한 이름 붙은 실패 모드의 집합을 만들어 낸다==. 핵심 선택은 시각적 유사도 대신 추론된 설명을 클러스터링하는 것이며 이렇게 하면 에피소드가 원인별로 묶인다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "두 가지 용도가 제안된다. 모드는 개발자에게 어디서 데이터를 더 모아야 하는지 알려 줄 수 있고 런타임 모니터에게는 알려진 약점에 대한 맥락을 제공할 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Works",
+      "heading": "기존 방법들은 무엇을 남겨 두었는가?",
+      "kind": "related",
+      "lead": "기존 연구는 이미지나 텍스트를 클러스터링하거나 시뮬레이션에서 실패를 찾거나 개별 에피소드를 설명한다. 어느 갈래도 로봇 로그 전체에 걸쳐 실패 원인을 정리하지 못한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **VLM을 이용한 이미지 클러스터링**은 정지 이미지를 묶을 뿐 시간에 따른 실패 궤적은 다루지 않는다.\n- **토픽 모델링**은 독립된 문서에서 추상적인 주제를 찾는다. BERTopic은 뒤에서 baseline으로 쓰이는 예이다.\n- **Falsification**은 미리 정한 파라미터를 조정해 시뮬레이션에서 실패를 유발하며 원인 파악은 여전히 사람의 몫이다.\n- **언어 기반 실패 추론**은 한 번에 에피소드 하나를 설명하거나 수정한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 자신들의 연구가 에피소드 단위 추론과 직교한다고 본다. ==new:분석 단위가 개별 실패가 아니라 로그 모음이다==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Problem Formulation",
+      "heading": "입력은 실패 중심 시퀀스이고 출력은 설명이 붙은 실패 모드이다",
+      "kind": "background",
+      "lead": "입력은 실패 프레임이 알려진 관측 시퀀스의 집합이다. 출력은 이름, 설명, 키워드, 구성원, 빈도를 가진 실패 모드의 집합이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "데이터셋은 N개의 시퀀스로 이루어진다. 각 시퀀스에는 실패 이전의 프레임과 실패 자체와 그 결과가 담겨 있다. ==caveat:실패 시점 인덱스가 입력에 포함되므로== 이 방법은 표시되지 않은 로그에서 실패를 찾아내지는 못한다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "H:\\mathcal{D}\\mapsto\\{C_l=(s_l,d_l,\\kappa_l,\\mathcal{D}_l,f_l)\\}_{l=1}^{L},\\qquad f_l=\\frac{|\\mathcal{D}_l|}{|\\mathcal{D}|}",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{D}",
+              "meaning": "N개의 실패 중심 관측 시퀀스 집합"
+            },
+            {
+              "symbol": "H",
+              "meaning": "찾아야 하는 매핑으로 로그에서 분류 체계로 가는 함수"
+            },
+            {
+              "symbol": "C_l",
+              "meaning": "실패 모드 l"
+            },
+            {
+              "symbol": "L",
+              "meaning": "실패 모드의 수이며 미리 정하지 않는다"
+            },
+            {
+              "symbol": "s_l",
+              "meaning": "자연어로 된 이름"
+            },
+            {
+              "symbol": "d_l",
+              "meaning": "짧은 설명"
+            },
+            {
+              "symbol": "\\kappa_l",
+              "meaning": "대표 키워드"
+            },
+            {
+              "symbol": "\\mathcal{D}_l",
+              "meaning": "해당 모드에 배정된 시퀀스"
+            },
+            {
+              "symbol": "f_l",
+              "meaning": "모드의 빈도"
+            }
+          ],
+          "purpose": "분류 체계가 무엇이며 방법이 무엇을 반환해야 하는지 정의한다."
+        },
+        {
+          "type": "text",
+          "md": "모드는 어떤 기록이 비슷해 보이는지만이 아니라 실패가 왜 일어나는지를 말해야 한다. 논문의 예시는 \"Rear-End Collisions: Insufficient Following Distance\"이다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Method",
+      "heading": "프레임을 고르고 실패마다 설명하고 설명을 클러스터링한 뒤 배정한다",
+      "kind": "method",
+      "lead": "각 실패 시퀀스는 하나의 텍스트 설명이 되고 모든 설명은 프롬프팅을 통해 LLM이 클러스터링한다. 표현을 바꾼 프롬프트로 클러스터링을 반복해 결과를 합치면 분류 체계가 문구에 덜 의존하게 된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 1은 파이프라인을 보여 준다. 학습하는 모델은 없으며 모든 추론 단계는 사전학습 모델에 대한 프롬프트이다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-1",
+          "text": "의미 기반 관측 다운샘플링"
+        },
+        {
+          "type": "text",
+          "md": "먼저 실패 프레임 주변에서 앞뒤로 정해진 수의 프레임을 창으로 잡는다. 실패 프레임에서 출발해 뒤로 그리고 앞으로 이동하며 ==new:마지막으로 유지한 프레임과의 CLIP 유사도가 임계값 아래로 떨어질 때만 프레임을 유지한다==. 유지된 프레임은 시간 순서대로 합친다. 창의 길이와 임계값은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{sim}(i,j)=\\frac{\\phi(o_i^n)^\\top\\phi(o_j^n)}{\\|\\phi(o_i^n)\\|\\,\\|\\phi(o_j^n)\\|}",
+          "symbols": [
+            {
+              "symbol": "o_i^n",
+              "meaning": "실패 시퀀스 n의 프레임 i"
+            },
+            {
+              "symbol": "\\phi",
+              "meaning": "CLIP 임베딩 함수"
+            }
+          ],
+          "purpose": "두 프레임이 의미상 얼마나 비슷한지 측정한다."
+        },
+        {
+          "type": "equation",
+          "tex": "i^{(b)}_{m+1}=\\max\\{j<i^{(b)}_m\\mid \\mathrm{sim}(j,i^{(b)}_m)<\\tau\\},\\qquad i^{(f)}_{m+1}=\\min\\{j>i^{(f)}_m\\mid \\mathrm{sim}(j,i^{(f)}_m)<\\tau\\}",
+          "symbols": [
+            {
+              "symbol": "i^{(b)}_m",
+              "meaning": "시간을 거슬러 가며 선택한 m번째 프레임 인덱스"
+            },
+            {
+              "symbol": "i^{(f)}_m",
+              "meaning": "시간을 따라 가며 선택한 m번째 프레임 인덱스"
+            },
+            {
+              "symbol": "j",
+              "meaning": "창 안의 후보 프레임 인덱스"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "유사도 임계값"
+            }
+          ],
+          "purpose": "마지막으로 선택된 프레임과 충분히 다른 가장 가까운 프레임을 고른다. 두 방향 모두 실패 프레임에서 시작하며 후보가 남지 않으면 멈춘다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-2",
+          "text": "실패 추론"
+        },
+        {
+          "type": "text",
+          "md": "선택된 프레임은 구조화된 프롬프트와 함께 VLM에 전달된다. 모델은 chain-of-thought를 사용해 먼저 장면과 행동을 묘사한 다음 그럴듯한 원인을 서술한다. 결과는 시퀀스당 하나의 실패 원인이다.",
+          "sources": [
+            {
+              "section": "IV-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-3",
+          "text": "분류 체계 발견"
+        },
+        {
+          "type": "text",
+          "md": "LLM은 모든 원인을 입력받아 이름, 설명, 키워드를 가진 클러스터를 반환한다. 프롬프트는 응집력 있는 클러스터, 적은 중복, 완전한 포괄을 요구한다. 클러스터 수는 모델이 스스로 정한다.",
+          "sources": [
+            {
+              "section": "IV-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "클러스터링 한 번은 프롬프트의 표현 방식에 좌우된다. 그래서 LLM이 프롬프트를 여러 번 다시 쓰고 각 버전이 후보 분류 체계를 만든다. 마지막 프롬프트가 겹치는 모드를 합치고 이름을 통일해 후보들을 조정한다.",
+          "sources": [
+            {
+              "section": "IV-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-4",
+          "text": "배정"
+        },
+        {
+          "type": "text",
+          "md": "LLM은 모드의 이름, 설명, 키워드를 바탕으로 각 원인을 가장 잘 맞는 모드에 대응시킨다. 어디에도 맞지 않는 원인은 이상치로 표시되며 이후 분류 체계를 고치는 데 참고할 수 있다.",
+          "sources": [
+            {
+              "section": "IV-4",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "발견된 실패 모드는 전문가가 나열할 모드와 일치하는가?",
+      "kind": "experiment",
+      "lead": "매니퓰레이션 데이터에서 합쳐진 분류 체계는 전문가의 여덟 모드를 모두 포괄하며 토픽 모델링보다 낫다. 주행과 내비게이션에서는 모드가 그럴듯하고 알려진 범주와 맞지만 이는 수치로 측정되지 않았다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RoboFail (매니퓰레이션)",
+              "definition": "열 가지 주방 작업에 걸친 시뮬레이션 영상 100개와 일곱 가지 작업에 걸친 실제 UR5 시연 30개이다. 모델은 작업 맥락과 실행된 행동 계획도 함께 받는다."
+            },
+            {
+              "name": "Nexar (주행)",
+              "definition": "사람이 운전하는 차량의 충돌 또는 아차 사고를 담은 약 40초 길이 블랙박스 영상 1,500개로 1280×720 해상도에 30 fps이다."
+            },
+            {
+              "name": "실내 내비게이션",
+              "definition": "시뮬레이션된 Stanford 사무실 환경에서 CNN 기반 정책을 실행한 롤아웃이다. 충돌 궤적이 실패 집합을 이루며 그 크기는 보고되지 않았다."
+            },
+            {
+              "name": "모델",
+              "definition": "설명에는 Gemini 2.5 Pro를 쓰고 클러스터링, 배정, LLM 기반 평가에는 OpenAI o4-mini를 쓴다."
+            },
+            {
+              "name": "정답 데이터",
+              "definition": "전문가의 실패 원인과 여덟 모드로 된 전문가 분류 체계이며 RoboFail에만 있다."
+            },
+            {
+              "name": "설명 지표",
+              "definition": "CS(임베딩 유사도), ROUGE-L(단어 중복), LLM-J(LLM이 판정한 예/아니오 일치)이다. 높을수록 좋다."
+            },
+            {
+              "name": "분류 체계 지표",
+              "definition": "CP, TC, 그리고 둘의 조화평균인 SAS이며 LLM이 부여한 유사도 점수로 계산한다."
+            },
+            {
+              "name": "분류 체계 baseline",
+              "definition": "같은 실패 설명에 적용한 BERTopic과 BERTopic-LLM이다. Single Run은 병합 없이 제안 클러스터링을 독립적으로 네 번 실행한 평균이다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "로봇 매니퓰레이션: 설명은 맞는가?"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 전형적인 사례를 보여 준다. 모델은 전문가와 마찬가지로 로봇이 냄비를 떨어뜨렸다고 판단한다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "모델별 실패 추론",
+          "columns": [
+            "모델",
+            "Sim CS",
+            "Sim ROUGE-L",
+            "Sim LLM-J",
+            "Real CS",
+            "Real ROUGE-L",
+            "Real LLM-J"
+          ],
+          "rows": [
+            [
+              "LLaVA-NeXT",
+              "0.4846",
+              "0.2017",
+              "0.10",
+              "0.6305",
+              "0.2657",
+              "0.103"
+            ],
+            [
+              "Qwen2.5-VL-7B",
+              "0.5200",
+              "0.2273",
+              "0.26",
+              "0.6890",
+              "0.3570",
+              "0.333"
+            ],
+            [
+              "OpenAI o4-mini",
+              "0.5557",
+              "0.2422",
+              "0.46",
+              "0.6770",
+              "0.3640",
+              "0.370"
+            ],
+            [
+              "Cosmos-Reason1-7B",
+              "0.5324",
+              "0.1541",
+              "0.20",
+              "0.6930",
+              "0.2290",
+              "0.133"
+            ],
+            [
+              "Gemini 2.5 Pro",
+              "0.6003",
+              "0.2589",
+              "0.76",
+              "0.6280",
+              "0.3420",
+              "0.567"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Gemini 2.5 Pro는 시뮬레이션 사례의 0.76에서 전문가와 일치하며 그다음 모델은 0.46이다==. ==caveat:실제 영상에서는 일치도가 0.567로 떨어지고== 그 부분에서는 CS와 ROUGE-L 점수가 더 높은 모델도 있다. 저자들은 나머지 두 지표가 비슷한 표현에 보상을 준다는 이유로 LLM-J를 더 의미 있는 지표로 본다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "프레임 선택과 고정 프레임 레이트 비교",
+          "columns": [
+            "샘플링",
+            "Sim CS",
+            "Sim ROUGE-L",
+            "Sim LLM-J",
+            "Real CS",
+            "Real ROUGE-L",
+            "Real LLM-J"
+          ],
+          "rows": [
+            [
+              "1 fps",
+              "0.5927",
+              "0.2545",
+              "0.66",
+              "0.6141",
+              "0.2971",
+              "0.4166"
+            ],
+            [
+              "0.5 fps",
+              "0.5885",
+              "0.2582",
+              "0.68",
+              "0.6362",
+              "0.3286",
+              "0.4332"
+            ],
+            [
+              "0.25 fps",
+              "0.5917",
+              "0.2512",
+              "0.69",
+              "0.6581",
+              "0.3405",
+              "0.4333"
+            ],
+            [
+              "제안 방법",
+              "0.6003",
+              "0.2589",
+              "0.76",
+              "0.6280",
+              "0.3420",
+              "0.5667"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 6,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "유사도 기반 프레임 선택은 실제 영상에서 가장 큰 효과를 내며 ==result:LLM-J가 0.5667로 가장 좋은 고정 레이트의 0.4333을 앞선다==. CS와 ROUGE-L의 향상은 작고 실제 데이터에서는 0.25 fps의 CS가 더 높다.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "범용 모델과 미세조정된 실패 모델 비교 (RoboFail real)",
+          "columns": [
+            "모델",
+            "CS",
+            "ROUGE-L",
+            "LLM-J"
+          ],
+          "rows": [
+            [
+              "AHA-13B",
+              "0.471",
+              "0.280",
+              "0.465"
+            ],
+            [
+              "RoboFAC-7B",
+              "0.452",
+              "0.137",
+              "0.133"
+            ],
+            [
+              "Gemini 2.5 Pro",
+              "0.628",
+              "0.342",
+              "0.550"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "매니퓰레이션 실패에 맞게 미세조정된 두 VLM은 처음 보는 이 데이터셋에서 성능이 더 나쁘다. 저자들은 일반화가 약하고 설명을 지어낸다고 보고한다. 여기서 LLM-J는 AHA-13B의 판정 설정을 쓰므로 첫 번째 표와는 약간 다르다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "로봇 매니퓰레이션: 분류 체계는 맞는가?"
+        },
+        {
+          "type": "text",
+          "md": "이 방법은 Fig. 3에 나온 일곱 모드를 반환한다. 모드는 제어 오류, 인식 오류, 환경 문제, 그리고 네 종류의 계획 오류로 나뉜다. BERTopic-LLM은 \"Robot planning failures\"와 \"Flawed robot plans\" 같은 넓은 그룹 네 개를 반환하며 이들은 서로 겹친다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{CP}=\\frac{1}{L}\\sum_i\\max_j S_{ij},\\qquad \\mathrm{TC}=\\frac{1}{N}\\sum_j\\max_i S_{ij},\\qquad \\mathrm{SAS}=\\frac{2\\,\\mathrm{CP}\\,\\mathrm{TC}}{\\mathrm{CP}+\\mathrm{TC}}",
+          "symbols": [
+            {
+              "symbol": "S_{ij}",
+              "meaning": "발견된 클러스터 i와 전문가 모드 j 사이의 LLM이 매긴 유사도이며 0에서 1 사이이다"
+            },
+            {
+              "symbol": "L",
+              "meaning": "발견된 클러스터의 수"
+            },
+            {
+              "symbol": "N",
+              "meaning": "전문가 모드의 수이며 여기서는 8이다"
+            },
+            {
+              "symbol": "\\mathrm{CP}",
+              "meaning": "Cluster Precision"
+            },
+            {
+              "symbol": "\\mathrm{TC}",
+              "meaning": "Taxonomy Coverage"
+            },
+            {
+              "symbol": "\\mathrm{SAS}",
+              "meaning": "Semantic Alignment Score이며 논문은 CP와 TC의 조화평균이라고 설명한다"
+            }
+          ],
+          "purpose": "분류 체계를 전문가 분류 체계와 비교해 점수를 매긴다. CP는 모호한 클러스터에 불이익을 주고 TC는 놓친 전문가 모드에 불이익을 준다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 이 점수의 바탕이 되는 유사도 행렬을 보여 준다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "RoboFail에서의 분류 체계 품질",
+          "columns": [
+            "방법",
+            "CP",
+            "TC",
+            "SAS"
+          ],
+          "rows": [
+            [
+              "BERTopic",
+              "0.785",
+              "0.625",
+              "0.696"
+            ],
+            [
+              "BERTopic-LLM",
+              "0.875",
+              "0.875",
+              "0.875"
+            ],
+            [
+              "제안 방법, 단일 실행",
+              "0.818",
+              "0.900",
+              "0.849"
+            ],
+            [
+              "제안 방법, 통합",
+              "0.920",
+              "1.000",
+              "0.958"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:병합하면 SAS가 0.958에 이르며 BERTopic-LLM은 0.875이다==. ==caveat:병합하지 않으면 평균 실행의 점수는 0.849로 BERTopic-LLM보다 낮다==. 따라서 이 방법이 앞서는 것은 앙상블 단계 덕분이다.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "에피소드를 모드에 배정한 결과는 ==result:weighted F1이 85.53%이며 임베딩 유사도가 가장 높은 클러스터를 고르는 방식은 32.41%이다==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "실제 자동차 충돌 영상"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 Nexar 영상에서 발견된 여덟 모드를 나열한다. 저자들은 이 모드가 미국 DoT Volpe Center의 충돌 전 유형 분류와 거의 일치한다고 말한다. ==caveat:이 일치에 대한 점수는 제시되지 않으며== 영상은 자율주행 차량 대신 사람 운전자를 보여 준다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "비전 기반 실내 내비게이션"
+        },
+        {
+          "type": "text",
+          "md": "정책은 RGB 이미지, 자신의 속도, 목표 위치를 입력받아 가속도 명령을 출력한다. Fig. 6은 일곱 가지 충돌 모드를 보여 준다. 튀어나온 모서리, 유리문, 특징 없는 벽은 이전 연구가 손으로 찾아낸 실패 유형과 일치한다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Downstream Safety Improvement",
+      "heading": "실패 모드를 알면 로봇이 더 안전해지는가?",
+      "kind": "experiment",
+      "lead": "모니터의 프롬프트에 모드를 추가하면 두 영역 모두에서 알려진 데이터와 새로운 데이터 양쪽의 F1 점수가 오른다. 모드가 나타나는 곳에서 데이터를 모으면 균일하게 수집할 때보다 실패율이 더 많이 줄어든다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "제안 모니터",
+              "definition": "최근 관측과 발견된 실패 모드를 보고 가능한 안전 위반을 추론하는 VLM이다."
+            },
+            {
+              "name": "NoContext",
+              "definition": "실패 모드가 없는 같은 모니터이다. 실패 모드의 효과를 분리해서 보여 준다."
+            },
+            {
+              "name": "LLM-AD",
+              "definition": "장면 설명을 바탕으로 한 LLM 이상 탐지이며 사람이 쓴 정상 및 이상 예시를 사용한다."
+            },
+            {
+              "name": "VideoMAE-BC, ENet-BC",
+              "definition": "주행과 내비게이션을 위한 지도학습 이진 실패 분류기이다. VideoMAE-BC는 Nexar 챌린지의 최고 모델이었다."
+            },
+            {
+              "name": "테스트 데이터",
+              "definition": "주행은 In-D 영상 200개와 OOD 영상 200개이다. 내비게이션은 In-D 궤적 326개와 다른 건물의 OOD 궤적 300개이다."
+            },
+            {
+              "name": "지표",
+              "definition": "퍼센트 ���위의 F1과 평균 lead time이다. 정밀도, 재현율, 오경보율은 보고되지 않았다."
+            },
+            {
+              "name": "데이터 수집 실험",
+              "definition": "내비게이션 정책을 40K개의 추가 샘플로 미세조정하며 샘플은 실패 모드에서 고르거나 균일하게 고른다. 지표는 샘플링한 궤적에서의 실패율이다."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "런타임 실패 모니터링"
+        },
+        {
+          "type": "results",
+          "title": "주행: 충돌 영상에서의 실패 탐지",
+          "columns": [
+            "방법",
+            "In-D F1 (%)",
+            "OOD F1 (%)",
+            "Lead time"
+          ],
+          "rows": [
+            [
+              "VideoMAE-BC",
+              "65.3",
+              "25.2",
+              "506.6 ms"
+            ],
+            [
+              "LLM-AD",
+              "12.3",
+              "49.7",
+              "166.6 ms"
+            ],
+            [
+              "NoContext",
+              "54.1",
+              "69.6",
+              "473.3 ms"
+            ],
+            [
+              "제안 방법",
+              "71.4",
+              "77.9",
+              "610 ms"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "주행에서는 제안 모니터가 세 지표 모두에서 가장 좋다. ==result:실패 모드를 넣으면 같은 모니터에서 모드를 뺐을 때보다 In-D F1이 올라간다(71.4 대 54.1)==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "실내 내비게이션: 실패 탐지",
+          "columns": [
+            "방법",
+            "In-D F1 (%)",
+            "OOD F1 (%)",
+            "Lead time"
+          ],
+          "rows": [
+            [
+              "ENet-BC",
+              "78.8",
+              "22.4",
+              "1.01 sec"
+            ],
+            [
+              "LLM-AD",
+              "40.0",
+              "27.2",
+              "1.38 sec"
+            ],
+            [
+              "NoContext",
+              "67.4",
+              "40.5",
+              "0.76 sec"
+            ],
+            [
+              "제안 방법",
+              "77.2",
+              "50.0",
+              "1.21 sec"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "내비게이션에서는 학습된 분류기가 알려진 데이터에서 근소하게 더 낫지만(78.8 대 77.2) 새로운 건물에서는 무너진다. ==result:그 건물에서 제안 모니터는 F1 50.0을 유지하며 ENet-BC는 22.4이다==. ==caveat:안전 모니터로서는 F1 50.0도 여전히 낮다==. 또 LLM-AD의 lead time이 더 길다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "모니터는 제어기를 전환하는 데도 쓸 수 있다. Fig. 7에서 기본 정책은 유리문을 빈 공간으로 착각한다. 모니터가 이를 위험으로 표시하고 기하 기반 플래너로 넘기며 플래너는 충돌을 피한다. ==caveat:이는 성공률 없이 시나리오 하나만 보여 준 것이다==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "목표 지향 데이터 수집"
+        },
+        {
+          "type": "text",
+          "md": "발견된 모드는 특징 없는 벽이나 가는 물체처럼 위험한 영역을 가리킨다. 그곳에서 추가 시연을 수집해 정책을 미세조정한다. ==result:실패율은 46%에서 18%로 떨어지며 같은 양의 균일한 데이터를 쓰면 34%이다==. 평가 궤적의 수는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "쓸모 있는 구조이지만 원인의 증명은 아니다",
+      "kind": "conclusion",
+      "lead": "이 분류 체계는 레이블 없이도 안전 작업이 실제로 활용할 구체적인 대상을 준다. 그 바탕이 되는 설명은 여전히 틀릴 수 있으며 방법을 매우 큰 로그로 확장하는 일도 아직 남아 있다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 두 가지 미해결 사항을 든다. 데이터셋에 대한 유일하게 올바른 분류 체계는 없으며 ==caveat:VLM의 설명은 그럴듯하지만 틀릴 수 있다==.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "계획된 후속 연구에는 인과 검증, 시뮬레이션 검사, STPA나 FRAM 같은 형식적 안전 분석이 있다. 지속적 메모리를 갖춘 계층적이고 반복적인 클러스터링으로 더 긴 로그를 다룰 수 있을 것이다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "실패에 대한 텍스트 설명을 클러스터링하면 에피소드가 원인별로 묶이며 시각적 유사도는 이를 목표로 하지 않는다.",
+    "표현을 바꾼 프롬프트에서 얻은 여러 클러스터링을 합쳐야 한다. 단일 실행은 평균적으로 BERTopic-LLM보다 낮은 점수를 받았다.",
+    "영상을 VLM에 보내기 전에 실패 프레임에서 출발해 CLIP 유사도의 변화로 프레임을 선택한다.",
+    "알려진 실패 모드를 모니터의 프롬프트에 나열하는 것은 저렴한 변경이며 시험한 두 영역 모두에서 F1을 높였다.",
+    "발견된 모드를 겨냥한 데이터 수집은 같은 양의 균일한 데이터보다 실패를 더 많이 줄였다."
+  ],
+  "limitations": [
+    {
+      "text": "표준이 되는 단일 분류 체계는 없다. 다른 클러스터링이나 추론 전략은 같은 데이터에 대해 서로 보완적인 다른 관점을 줄 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "VLM은 그럴듯하지만 틀린 설명을 만들 수 있으며 원인은 검증되지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "전문가 레이블은 RoboFail에만 있으며 시뮬레이션 영상 100개와 실제 영상 30개로 이루어진다. 주행과 내비게이션의 분류 체계는 정성적으로만 평가된다.",
+      "by": "reading"
+    },
+    {
+      "text": "설명과 분류 체계를 모두 LLM이 채점하며 o4-mini는 클러스터링과 LLM 기반 평가에 함께 쓰인다. 판정자에 대한 사람의 검증은 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "실제 영상의 설명은 0.567의 경우에서만 전문가와 일치하므로 클러스터링의 입력 중 상당수가 틀렸을 수 있다. 이것이 분류 체계에 미치는 영향은 연구되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "내비게이션 롤아웃은 시뮬레이션이며 46%에서 18%로의 감소에 대한 분산이나 시행 횟수는 제시되지 않았다. VLM 모니터의 비용과 지연 시간도 보고되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "본문은 프레임 선택이 고정 프레임 레이트보다 일관되게 우수하다고 하지만 Table II에서 0.25 fps baseline의 실제 영상 CS가 더 높다(0.6581 대 0.6280).",
+    "Fig. 6의 내비게이션 빈도는 합이 115%인 반면 Fig. 3의 빈도는 합이 100%이다. 논문은 하나의 궤적이 여러 모드에 속할 수 있는지 밝히지 않는다.",
+    "본문은 통합이 어떤 단일 실행보다 낫다고 하지만 Table IV는 네 번 실행의 평균만 보고한다.",
+    "본문은 모니터가 분포 내 내비게이션 데이터에서 ENet-BC와 대등하다고 하지만 Table V에서는 근소하게 낮다(77.2 대 78.8).",
+    "주행에서는 네 모니터 중 셋이 분포 내 데이터보다 OOD에서 더 높은 점수를 받으며(Table V) 논문은 그 이유를 설명하지 않는다."
+  ]
+}

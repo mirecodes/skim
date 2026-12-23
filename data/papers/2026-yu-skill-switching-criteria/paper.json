@@ -24,10 +24,11 @@
     "fall-recovery"
   ],
   "tldr": {
-    "en": "A hierarchical policy that ==new:finds the criteria for switching between skills by optimization==. A real quadruped ==result:moves between trot, bound and gallop and resumes after failures==.",
-    "ko": "==new:기술을 바꾸는 기준을 최적화로 찾아 여러 보행을 잇는 계층 정책==이다. 실물 로봇이 ==result:trot과 bound, gallop을 오가고 넘어져도 회복해 계속 움직였다==."
+    "en": "A gating network blends five pre-trained skill policies, while ==new:an outer CMA-ES loop tunes the goal distances at which the gait should change==. On a real Unitree A1, ==result:one policy trots, bounds, gallops and recovers from a fall, where manual switching fails at bound-to-gallop==.",
+    "ko": "게이팅 네트워크가 사전 학습된 다섯 가지 스킬 정책을 혼합하고 ==new:바깥쪽 CMA-ES 루프가 보행을 바꿀 목표 거리를 조정한다==. 실제 Unitree A1에서 ==result:하나의 정책이 trot, bound, gallop을 수행하고 넘어짐에서 회복하는 반면 수동 전환은 bound에서 gallop으로 넘어갈 때 실패한다==."
   },
-  "hero": "hero.webp",
+  "koSource": "63189e18865b6aa9db8608042a0fc6609fa38ee2f61bdfceb467ef20ff58b4ae",
+  "hero": "F2.webp",
   "starred": false,
   "visibility": "active",
   "trashedAt": null,
@@ -36,12 +37,12 @@
     "pdfFile": "2026 Yu - Skill-Switching Criteria.pdf",
     "pdfSha256": "96fc4eb0368bab110f213a32e7be0fbfa0795995eb5a290935da3333de2ee45f",
     "readingStatus": "unset",
-    "license": null,
+    "license": "https://creativecommons.org/licenses/by/4.0/",
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T12:57:21.560Z",
       "message": null
     }
   }

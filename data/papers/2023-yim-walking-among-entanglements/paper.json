@@ -23,11 +23,12 @@
     "failure-detection"
   ],
   "tldr": {
-    "en": "==new:Senses small snagging forces on a leg from proprioception alone==, then retracts and extends the leg to break free. ==result:14 of 16 lab trials succeeded==.",
-    "ko": "==new:다리에 걸린 작은 힘을 고유감각만으로 감지==하고 다리를 접었다 뻗어 빠져나온다. ==result:실험실에서 16번 중 14번 성공==했다."
+    "en": "A quadruped senses cords and vines on its swing legs with a ==new:momentum-based observer that is reset at the start of every swing==, then retracts the leg and steps over. On a Spirit 40 robot it ==result:clears four bungee cords in 3/3 trials, where the default gait succeeds in 0/3==, and it passes 14 of 16 trials over varied obstacles.",
+    "ko": "네발 로봇은 ==new:매 스윙이 시작될 때마다 초기화되는 momentum 기반 observer==로 스윙 다리에 걸린 줄과 덩굴을 감지한 뒤 다리를 접어 장애물을 넘는다. Spirit 40 로봇에서 ==result:기본 보행은 0/3회 성공한 반면 이 방법은 번지 코드 4개를 3/3회 모두 통과하며==, 다양한 장애물 시험 16회 중 14회를 통과한다."
   },
-  "hero": "hero.webp",
-  "starred": false,
+  "koSource": "dda133c2fc5f9bbc809db027f11bdd061fe23994aaf43a4bcd73a95987a6f9cc",
+  "hero": "F4.webp",
+  "starred": true,
   "visibility": "active",
   "trashedAt": null,
   "addedAt": "2026-12-22T22:45:00Z",
@@ -37,10 +38,10 @@
     "readingStatus": "unset",
     "license": null,
     "analysis": {
-      "state": "none",
-      "model": null,
-      "effort": null,
-      "finishedAt": null,
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T03:14:10.721Z",
       "message": null
     }
   }
