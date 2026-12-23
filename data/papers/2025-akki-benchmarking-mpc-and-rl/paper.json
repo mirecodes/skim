@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-akki-benchmarking-mpc-and-rl",
+  "title": "Benchmarking Model Predictive Control and Reinforcement Learning Based Control for Legged Robot Locomotion in MuJoCo Simulation",
+  "authors": [
+    "Shivayogi Akki",
+    "Tan Chen"
+  ],
+  "venue": "arXiv",
+  "date": "2025-01",
+  "links": {
+    "arxiv": "2501.16590"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Compares MPC and RL directly== on a Go1 under the same conditions. ==result:RL settles 0.25 to 0.33 s faster, while MPC recovers better from large disturbances==. ==caveat:MuJoCo, walking straight at 0.5 m/s==.",
+    "ko": "Go1을 같은 조건에서 걷게 하며 ==new:MPC와 RL을 직접 비교==했다. ==result:RL은 안정화가 0.25~0.33초 빠르고 MPC는 큰 외란 뒤의 복구에서 앞선다==. ==caveat:MuJoCo에서 0.5m/s로 직진한 결과==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Akki - Benchmarking MPC and RL.pdf",
+    "pdfSha256": "4838eea34450ff72bdf29cd8237ba1a7fde1c9fea15cb814e8a92a3b6ce7b75c",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

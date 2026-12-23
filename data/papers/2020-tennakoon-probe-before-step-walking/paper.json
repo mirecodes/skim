@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2020-tennakoon-probe-before-step-walking",
+  "title": "Probe-before-step walking strategy for multi-legged robots on terrain with risk of collapse",
+  "authors": [
+    "Eranda Tennakoon",
+    "Thierry Peynot",
+    "Jonathan Roberts",
+    "Navinda Kottege"
+  ],
+  "venue": "ICRA",
+  "date": "2020-05",
+  "links": {
+    "doi": "10.1109/ICRA40945.2020.9197154"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "pitfall-collapse"
+  ],
+  "tldr": {
+    "en": "A hexapod ==new:tests footholds with its two front legs, and the other legs reuse the safe spots==. It ==result:crossed the polystyrene terrain in 5 of 5 trials==. ==caveat:Only 1 of 5 succeeded when the probe narrowly missed the collapsing area==.",
+    "ko": "육족 로봇의 ==new:앞다리 두 개로 발판을 시험하고 나머지 다리가 그 자리를 밟는다==. ==result:스티로폼 지형을 5번 모두 횡단==했다. ==caveat:발이 붕괴 영역을 살짝 비껴가면 5번 중 1번만 성공==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2020 Tennakoon - Probe-before-step Walking.pdf",
+    "pdfSha256": "a1ee86f3243bf5e295ff1059bf55077f8187109fceb52100eddac88fea06d012",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

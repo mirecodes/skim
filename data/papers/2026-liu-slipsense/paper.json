@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-liu-slipsense",
+  "title": "SlipSense: Multimodal Sensing for Online Slip Detection in Legged Robots",
+  "authors": [
+    "Iris Szu-Yao Liu",
+    "Chien Chern Cheah",
+    "Meng Yee (Michael) Chuah"
+  ],
+  "venue": "arXiv",
+  "date": "2026-06",
+  "links": {
+    "arxiv": "2606.24350"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "slip"
+  ],
+  "tldr": {
+    "en": "==new:A foot sensor with eight piezoresistive cells and an IMU== is paired with anomaly detection. On a Go1 it reaches ==result:85.9% accuracy against 69.3% for the baseline==.",
+    "ko": "==new:압저항 센서 8개와 IMU를 넣은 발바닥 센서==에 이상 탐지를 결합했다. Go1에서 ==result:정확도 85.9%로 기존 방법의 69.3%보다 높다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Liu - SlipSense.pdf",
+    "pdfSha256": "46dd875081b2224843a35d3b7811f327bf92bc314bd5678b87e944128a6550be",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

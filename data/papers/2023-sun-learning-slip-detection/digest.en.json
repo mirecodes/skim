@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A 1D CNN reads a 150-step window of proprioception and ==new:classifies all 16 slip combinations of the four feet at once==. In Webots, ==result:accuracy is 0.9503 to 0.9789 across five scenarios, against 0.7907 to 0.8416 for the baseline==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "At high speed several feet of a quadruped can slip together. Added foot sensors break easily, and model-based methods that use only proprioception struggle to tell which foot is slipping because the body and all four legs influence each other.",
+    "proposal": "The authors treat slip detection as classification. ==new:A convolutional network maps recent joint, IMU, foot and terrain data to one of 16 slip states==, one bit per foot, with no contact information as input.",
+    "validation": "The network is trained on 10,267,472 simulated samples and run inside the control loop in Webots. ==result:Recall is 0.8610 to 0.9376, while the re-implemented baseline stays at or below 0.0191==. ==caveat:Everything is tested in simulation; there is no hardware experiment==."
+  },
+  "contributions": [
+    "Slip detection for each foot as a single 16-class problem, which ==new:covers several feet slipping at the same time==.",
+    "An input vector of 77 values with foot position, foot velocity and torque ==new:normalized by leg length, body height and mass==, intended to make transfer to other robots easier.",
+    "A simulated slip dataset of 10,267,472 samples with randomized speed, gait, swing height and friction."
+  ],
+  "terms": [
+    {
+      "term": "Slip state",
+      "definition": "Four bits, one per foot (RF, LF, RH, LH). 1 means the foot is in stance and has moved from where it landed; 0 means no slip or swing. Written as one hexadecimal digit."
+    },
+    {
+      "term": "Proprioception",
+      "definition": "Signals from the robot's own body: joint encoders, joint drivers and IMU, plus quantities computed from them."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The threshold method of Nisticò et al. (2022), re-implemented by the authors. It compares desired and measured foot velocity and position in the body frame, and it is given the contact state."
+    },
+    {
+      "term": "Accuracy, recall, precision",
+      "definition": "Accuracy counts all correct samples. Recall is the share of real slips that are detected. Precision is the share of detections that are real slips."
+    },
+    {
+      "term": "Ground truth",
+      "definition": "A foot counts as slipping when the simulator's foot force and foot velocity are both above zero."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.066,
+        "x1": 0.89,
+        "y1": 0.18
+      },
+      "what": "The network that turns proprioception into a slip state.",
+      "howToRead": "Read left to right. The orange box is the input, the two blue and green groups are convolution blocks with pooling, the grey column is three fully connected layers, and the last box is the slip state.",
+      "finding": "Two convolution blocks extract the features and three fully connected layers map them to 16 classes.",
+      "originalCaption": "Fig. 2. The architecture of the convolutional neural network.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.255,
+        "x1": 0.92,
+        "y1": 0.396
+      },
+      "what": "The six Webots scenes used to collect data.",
+      "howToRead": "Each panel is one scene, named at its top. Compare the ground, not the robot.",
+      "finding": "The scenes differ in slope, roughness and friction. The negative slope appears in the dataset but not in the results table.",
+      "originalCaption": "Fig. 5. Simulation scenarios in Webots.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.52,
+        "y0": 0.572,
+        "x1": 0.9,
+        "y1": 0.708
+      },
+      "what": "Detected and real slip for each leg over time on rough terrain.",
+      "howToRead": "One row per leg. Grey is stance, blue is real slip, red is the proposed detector and green is the baseline. A red level of 2 means slip was predicted while the foot was in the air.",
+      "finding": "The red line follows the blue areas on all four legs, with a delay of a few milliseconds.",
+      "originalCaption": "Fig. 7. Slip state of the quadruped robot on rough terrain.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is slip hard to detect when a robot moves fast?",
+      "kind": "intro",
+      "lead": "Fast motion makes several feet slip together, and existing methods were shown mainly for one slipping leg at low speed. The paper proposes to learn the mapping from body signals to slip instead of modeling it.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The faster a robot runs, the more traction it needs, and the more often that need exceeds what the ground can give. Small slips do little harm. Large ones deform the posture and can tip the robot over, so the controller has to know about them quickly.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier work falls into two groups:\n\n- Added sensors on the feet are fast and accurate, but they are exposed to every impact.\n- Methods based on proprioception avoid that hardware and compare foot motion with a threshold or a probabilistic model. They were tested at low, nearly constant speed.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The gap is the case where several legs slip at once. The states of body and legs are then so coupled that ==new:the authors learn the relation from data instead of deriving it==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Design of Deep Learning Framework for Slip Detection",
+      "heading": "One network, one input window, 16 slip states",
+      "kind": "method",
+      "lead": "The detector is a small 1D CNN that classifies the slip state of all four feet from the last 150 time steps. Size-dependent inputs are normalized so that they do not depend on the robot's leg length or mass.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Network"
+        },
+        {
+          "type": "text",
+          "md": "The input passes through two convolution blocks and three fully connected layers, as shown in Fig. 2. Each block has two 1D convolutions and one max pooling layer, with 128 channels in the first block and 256 in the second. Dropout is used in the second block against overfitting.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Output: one code for four feet"
+        },
+        {
+          "type": "text",
+          "md": "Each foot has a slip bit, which gives 16 combinations. ==new:Coding them as one class lets the network answer for all feet in one step==. For example, 0x9 stands for [1 0 0 1]: the right front and left hind feet slip.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Input: 77 values over 150 steps"
+        },
+        {
+          "type": "text",
+          "md": "At every step the robot's joint positions and velocities, acceleration, angular velocity, foot positions and velocities, joint torques, body and terrain angles, leg phases and body velocity form a vector of 77 values. The last 150 vectors are stacked into one input array. The measured contact state is not part of it.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Foot position, foot velocity and torque depend on the size and weight of the robot, so ==new:they are divided by the reachable step length, the body height or the mass==.",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "10-13",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p^{f_x}_{norm}=\\frac{{}^{hip}p^{f_x}}{\\sqrt{l^2-h^2}},\\qquad p^{f_z}_{norm}=\\frac{-{}^{hip}p^{f_z}}{h},\\qquad \\tau_{norm}=\\frac{\\tau}{m}",
+          "number": "10-13",
+          "symbols": [
+            {
+              "symbol": "p^{f}",
+              "meaning": "foot position relative to the hip"
+            },
+            {
+              "symbol": "l",
+              "meaning": "maximum nominal leg length"
+            },
+            {
+              "symbol": "h",
+              "meaning": "height of the body above the ground"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "measured joint torque"
+            },
+            {
+              "symbol": "m",
+              "meaning": "total mass of the robot"
+            }
+          ],
+          "purpose": "Makes the inputs independent of robot size and mass. The y direction and the foot velocities are scaled in the same way."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Creation of Slip Dataset",
+      "heading": "How were ten million labeled samples made?",
+      "kind": "method",
+      "lead": "All data come from Webots, where an MPC and whole-body controller walks the robot under random commands. Labels are taken from the simulator, so no manual annotation is needed.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Speed commands change every second, and swing height, gait cycle and friction are drawn at random. The scenes in Fig. 5 cover flat, rough, sloped and slippery ground.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "5",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "A leg is labeled as slipping when it is in stance and its foot has left the point where it landed. The 10,267,472 samples are split 8:1:1 into training, validation and test sets. ==caveat:Rough terrain alone supplies 4,925,108 of them, almost half==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results and Discussion",
+      "heading": "Does it find real slips, and what does accuracy hide?",
+      "kind": "experiment",
+      "lead": "The detector finds most slips in every tested scenario and runs in under half a millisecond. The baseline misses nearly all of them, yet its accuracy still looks high, so recall is the number to read.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "The trained network running in the control loop. It receives no contact information."
+            },
+            {
+              "name": "Baseline",
+              "definition": "The authors' re-implementation of Nisticò et al. (2022). It receives the contact state."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "Five Webots scenes with about 30,000 samples each: normal flat, alternating, slippery flat, 20 degree upward slope and rough terrain."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Slip when the simulator's foot force and foot velocity are both above zero."
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "On the held-out test set the network reaches an accuracy of 0.9706. One inference takes 0.3976 ms on average, which is shorter than the control cycle.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Slip detection in the control loop",
+          "columns": [
+            "Scenario",
+            "Accuracy",
+            "Recall",
+            "Precision",
+            "Baseline accuracy",
+            "Baseline recall"
+          ],
+          "rows": [
+            [
+              "Normal flat ground",
+              "0.9585",
+              "0.8610",
+              "0.9328",
+              "0.7907",
+              "0.000"
+            ],
+            [
+              "Alternating areas",
+              "0.9722",
+              "0.8868",
+              "0.9305",
+              "0.8416",
+              "0.0028"
+            ],
+            [
+              "Slippery flat ground",
+              "0.9789",
+              "0.9376",
+              "0.9372",
+              "0.8282",
+              "0.0020"
+            ],
+            [
+              "20 degree upward slope",
+              "0.9503",
+              "0.9260",
+              "0.8138",
+              "0.8413",
+              "0.0000"
+            ],
+            [
+              "Rough terrain",
+              "0.9740",
+              "0.9201",
+              "0.9523",
+              "0.7998",
+              "0.0191"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Recall is at least 0.8610 in all five scenarios, against at most 0.0191 for the baseline==. The baseline still scores about 0.8 in accuracy because most samples contain no slip. ==caveat:Precision drops to 0.8138 on the slope==, so roughly one in five alarms there is false.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 shows the detector over time on rough terrain. It reacts a few milliseconds late because it looks at a window of past data, and it rarely mistakes swing for slip.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions and Future Work",
+      "heading": "A detector that works in simulation, with control still to come",
+      "kind": "conclusion",
+      "lead": "The paper shows that a small network can detect slip on every foot during fast motion in simulation. Using the signal to prevent or exploit slip is left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors plan to test the method on a prototype, and to build a state estimator and a controller that use the detected slip state.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Coding all feet as one class handles simultaneous slips without a separate model per leg.",
+    "When most samples contain no slip, accuracy alone is misleading. Compare recall and precision.",
+    "A window of past data costs a few milliseconds of delay but removes the need for contact sensing.",
+    "Normalizing by leg length, height and mass is a cheap step toward reuse on another robot, though the paper does not test it."
+  ],
+  "limitations": [
+    {
+      "text": "The method has not been used on a real robot; the authors name a prototype as future work.",
+      "by": "author"
+    },
+    {
+      "text": "The detector is not yet used by a controller, so its effect on stability is unknown.",
+      "by": "author"
+    },
+    {
+      "text": "A baseline recall near zero suggests that its thresholds may not suit these fast gaits, so the gap may overstate the advantage.",
+      "by": "reading"
+    },
+    {
+      "text": "The negative slope is in the dataset but missing from the results table.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The input window is given as 150 steps in Section II-D and as 150 ms in Section IV-B; both hold only at a 1 kHz sampling rate, which the paper does not state.",
+    "Section III labels slip by foot displacement, while Section IV defines real slip by foot velocity."
+  ]
+}

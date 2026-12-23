@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-yu-skill-switching-criteria",
+  "title": "Discovery of skill-switching criteria for learning agile quadruped locomotion",
+  "authors": [
+    "Wanming Yu",
+    "Fernando Acero",
+    "Vassil Atanassov",
+    "Chuanyu Yang",
+    "Ioannis Havoutis",
+    "Dimitrios Kanoulas",
+    "Zhibin Li"
+  ],
+  "venue": "Frontiers in Robotics and AI",
+  "date": "2026-02",
+  "links": {
+    "doi": "10.3389/frobt.2026.1697159"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion",
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "A hierarchical policy that ==new:finds the criteria for switching between skills by optimization==. A real quadruped ==result:moves between trot, bound and gallop and resumes after failures==.",
+    "ko": "==new:기술을 바꾸는 기준을 최적화로 찾아 여러 보행을 잇는 계층 정책==이다. 실물 로봇이 ==result:trot과 bound, gallop을 오가고 넘어져도 회복해 계속 움직였다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Yu - Skill-Switching Criteria.pdf",
+    "pdfSha256": "96fc4eb0368bab110f213a32e7be0fbfa0795995eb5a290935da3333de2ee45f",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

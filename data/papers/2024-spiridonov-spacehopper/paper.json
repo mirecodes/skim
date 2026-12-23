@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "id": "2024-spiridonov-spacehopper",
+  "title": "SpaceHopper: A Small-Scale Legged Robot for Exploring Low-Gravity Celestial Bodies",
+  "authors": [
+    "Alexander Spiridonov",
+    "Fabio Buehler",
+    "Moriz Berclaz",
+    "Valerio Schelbert",
+    "Jorit Geurts",
+    "Elena Krasnova",
+    "Emma Steinke",
+    "Jonas Toma",
+    "Joschua Wuethrich",
+    "Recep Polat",
+    "Wim Zimmermann",
+    "Philip Arm",
+    "Nikita Rudin",
+    "Hendrik Kolvenbach",
+    "Marco Hutter"
+  ],
+  "venue": "arXiv",
+  "date": "2024-03",
+  "links": {
+    "arxiv": "2403.02831"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "low-gravity",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "A 5.2 kg three-legged robot for asteroids. ==new:It reorients in flight with its legs alone, without gyroscopes or flywheels==. In a gimbal test, ==result:it reached a safe landing orientation within 9.7 degrees==.",
+    "ko": "소행성 탐사용 5.2kg 세 발 로봇이다. ==new:자이로 장치 없이 다리만 움직여 공중 자세를 바꾼다==. 회전 짐벌 실험에서 ==result:착지 자세를 9.7도 이내로 맞췄다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2024 Spiridonov - SpaceHopper.pdf",
+    "pdfSha256": "429ece5572b33a86d3e531007e1daec4bd20a4d842a668c564f18f22d4b90973",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

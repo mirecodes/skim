@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2019-orsolino-feasible-region",
+  "title": "Feasible Region: an Actuation-Aware Extension of the Support Region",
+  "authors": [
+    "Romeo Orsolino",
+    "Michele Focchi",
+    "Stéphane Caron",
+    "Gennaro Raiola",
+    "Victor Barasuol",
+    "Claudio Semini"
+  ],
+  "venue": "IEEE T-RO",
+  "date": "2019-03",
+  "links": {
+    "arxiv": "1903.07999",
+    "code": "https://github.com/orsoromeo/jet-leg"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "recoverability"
+  ],
+  "tldr": {
+    "en": "==new:Defines the center-of-mass region that satisfies both friction and joint-torque limits==. On HyQ, ==result:the minimum torque margin rises from 21 to 29 Nm==.",
+    "ko": "==new:마찰과 관절 토크 한계를 모두 만족하는 무게중심 영역==을 정의했다. HyQ에서 ==result:최소 토크 여유를 21Nm에서 29Nm로 높였다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2019 Orsolino - Feasible Region.pdf",
+    "pdfSha256": "73b36205e4d3972bf6711afe15fcf76a19d1f8e6d3ac5492ba83351fdbbd6260",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

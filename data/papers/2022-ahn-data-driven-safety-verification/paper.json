@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2022-ahn-data-driven-safety-verification",
+  "title": "Data-Driven Safety Verification for Legged Robots",
+  "authors": [
+    "Junhyeok Ahn",
+    "Seung Hyeon Bang",
+    "Carlos Gonzalez",
+    "Yuanchen Yuan",
+    "Luis Sentis"
+  ],
+  "venue": "arXiv",
+  "date": "2022-02",
+  "links": {
+    "arxiv": "2202.12399"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "recoverability"
+  ],
+  "tldr": {
+    "en": "==new:Learns a safety probability from the current state and target, and triggers a recovery step below 0.6==. On an Atlas reaching task it ==result:classifies 95.2% of safe and 98.7% of unsafe targets correctly==.",
+    "ko": "현재 상태와 목표 궤적으로 ==new:안전 확률을 학습하고 0.6 아래면 복구 스텝을 켠다==. Atlas 도달 과제에서 ==result:안전 표적의 95.2%, 불안전 표적의 98.7%를 맞혔다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2022 Ahn - Data-Driven Safety Verification.pdf",
+    "pdfSha256": "1db5420e4ea6043c66e1f639a778e2f50f47866df7c10cca6ee9feec619c4b60",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

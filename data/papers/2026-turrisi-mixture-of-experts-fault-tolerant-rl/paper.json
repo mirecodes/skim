@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-turrisi-mixture-of-experts-fault-tolerant-rl",
+  "title": "Mixture-of-Experts RL for Fault-Tolerant Legged Locomotion",
+  "authors": [
+    "Giulio Turrisi",
+    "Ozan Pali",
+    "Luca Oneto",
+    "Claudio Semini"
+  ],
+  "venue": "arXiv",
+  "date": "2026-06",
+  "links": {
+    "arxiv": "2606.25965",
+    "code": "https://github.com/iit-DLSLab/fault-locomotion-isaaclab"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "==new:A fault detector picks one expert policy per fault condition==. In simulation, ==result:cumulative reward beats a monolithic PPO policy in every fault scenario==. ==caveat:Shown only in plots, without numbers==.",
+    "ko": "==new:고장 검출 결과로 전문가 정책 하나를 골라 쓴다==. 시뮬레이션의 ==result:모든 고장 시나리오에서 단일 PPO보다 누적 보상이 높다==. ==caveat:수치 없이 그래프로만 제시==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Turrisi - Mixture-of-Experts Fault-Tolerant RL.pdf",
+    "pdfSha256": "cd9e194e22c4fb75339804e5c715c47337d7d9c0e23bc5994066df0723ca9306",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

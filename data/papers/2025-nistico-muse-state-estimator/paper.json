@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-nistico-muse-state-estimator",
+  "title": "MUSE: A Real-Time Multi-Sensor State Estimator for Quadruped Robots",
+  "authors": [
+    "Ylenia Nisticò",
+    "João Carlos Virgolino Soares",
+    "Lorenzo Amatucci",
+    "Geoff Fink",
+    "Claudio Semini"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2025-03",
+  "links": {
+    "arxiv": "2503.12101",
+    "doi": "10.1109/LRA.2025.3553047",
+    "code": "https://github.com/iit-DLSLab/muse"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "state-estimation",
+    "slip"
+  ],
+  "tldr": {
+    "en": "Fuses several sensors and ==new:reduces the influence of slipping legs==. On the FSC dataset, ==result:translational RPE is 67.6% below Pronto and 26.7% below VILENS==.",
+    "ko": "여러 센서를 융합하면서 ==new:미끄러지는 다리의 영향을 줄인다==. FSC 데이터셋에서 ==result:병진 RPE가 Pronto보다 67.6%, VILENS보다 26.7% 작다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Nisticò - MUSE State Estimator.pdf",
+    "pdfSha256": "3a18b3b542afad6e72cddad7c1db0c7f237436e0d8d72dac364feeab42287795",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.cache/
+.env*
+.DS_Store
+skim.local.json
+test-results/
+playwright-report/
+
+# Specs, prompts, seed data and reference screens stay local (backed up with npm run backup:docs)
+docs/
+prompts/
+*.pdf
+
+# data/ is tracked (summaries, metadata, figures), except private or machine-specific parts
+data/settings.json
+data/trash/
+data/papers/*/notes.md

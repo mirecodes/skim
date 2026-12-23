@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-roscia-reactive-landing-controller",
+  "title": "Reactive Landing Controller for Quadruped Robots",
+  "authors": [
+    "Francesco Roscia",
+    "Michele Focchi",
+    "Andrea Del Prete",
+    "Darwin G. Caldwell",
+    "Claudio Semini"
+  ],
+  "venue": "arXiv",
+  "date": "2023-05",
+  "links": {
+    "arxiv": "2305.07748"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Recomputes the best landing point at every control cycle during the fall==. It ==result:handles higher horizontal speeds than fixed feet, up to 3.0 m/s==. ==caveat:Simulation figures==.",
+    "ko": "==new:떨어지는 동안 최적 착지점을 제어 주기마다 다시 계산==한다. ==result:발을 고정하는 방식보다 빠른 수평 속도(최대 3.0m/s)를 견뎠다==. ==caveat:시뮬레이션 수치==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Roscia - Reactive Landing Controller.pdf",
+    "pdfSha256": "53d52cd47bc6e2afeaec12eff008b2490d5ef8eca492f4711b79fb2f8910f251",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

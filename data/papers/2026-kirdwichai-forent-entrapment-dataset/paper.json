@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-kirdwichai-forent-entrapment-dataset",
+  "title": "ForEnt: A Multi-Modal Dataset for Characterizing Quadruped Robot Entrapments in Forest Environments",
+  "authors": [
+    "Natapat Kirdwichai",
+    "Danesh Tarapore"
+  ],
+  "venue": "arXiv",
+  "date": "2026-06",
+  "links": {
+    "arxiv": "2606.19675",
+    "data": "https://zenodo.org/records/18824718"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "stumble"
+  ],
+  "tldr": {
+    "en": "==new:A dataset of quadruped leg entrapments in forests==. About 1.7 km of walking gives ==result:69 entrapments labeled by type and severity==. ==caveat:The existing MBO detector finds only 16.81% of them==.",
+    "ko": "==new:숲에서 로봇 다리가 걸리는 상황을 모은 데이터셋==이다. 약 1.7km를 주행해 ==result:걸림 69건을 유형과 심각도로 분류==했다. ==caveat:기존 감지법 MBO의 검출률은 16.81%==에 그쳤다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Kirdwichai - ForEnt Entrapment Dataset.pdf",
+    "pdfSha256": "1c0090c1f01ae8d98eb408b34161eb17123bf855e8ab2af1f0224b6996bb6e26",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

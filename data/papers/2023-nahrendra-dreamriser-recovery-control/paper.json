@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-nahrendra-dreamriser-recovery-control",
+  "title": "Robust Recovery Motion Control for Quadrupedal Robots via Learned Terrain Imagination",
+  "authors": [
+    "I Made Aswin Nahrendra",
+    "Minho Oh",
+    "Byeongho Yu",
+    "Hyungtae Lim",
+    "Hyun Myung"
+  ],
+  "venue": "arXiv",
+  "date": "2023-06",
+  "links": {
+    "arxiv": "2306.12712",
+    "project": "https://sites.google.com/view/dreamriser"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "==new:A recovery policy that uses learned terrain imagination to stand up on stairs and slopes==. Tested on several terrains in simulation and on hardware. ==caveat:The abstract gives no quantitative results==.",
+    "ko": "==new:학습한 지형 상상을 이용해 계단과 경사에서도 일어나는 회복 정책==이다. 시뮬레이션과 실물의 여러 지형에서 시험했다. ==caveat:초록에는 정량 수치가 없다==."
+  },
+  "koSource": null,
+  "hero": "F3.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Nahrendra - DreamRiser Recovery Control.pdf",
+    "pdfSha256": "d5ccb03800400acbf27658c1bd57b0f48533723a56ace749e9aefd74cb529a44",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "needs-review",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T00:12:39.742Z",
+      "message": "6 problems to review"
+    }
+  }
+}

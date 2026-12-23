@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-shete-hierarchical-tip-over-prediction",
+  "title": "Hierarchical Multi-Channel Tip-Over Prediction via Isolated Temporal Models for Planetary Rover Safety",
+  "authors": [
+    "Siddhant Shete",
+    "Raúl Domínguez",
+    "Frank Kirchner"
+  ],
+  "venue": "arXiv",
+  "date": "2026-11",
+  "links": {
+    "arxiv": "2611.12261"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection"
+  ],
+  "tldr": {
+    "en": "Predicts rover tip-over from IMU data alone. ==new:Slow instability and abnormal dynamics are learned by two separate models== and merged only at the decision stage. ==result:121 of 124 tip-overs predicted, median 1.82 s ahead==.",
+    "ko": "IMU만으로 로버의 전복을 예측한다. ==new:느린 불안정과 이상 동역학을 두 모델로 따로 학습==하고 결정 단계에서만 합친다. ==result:전복 124건 중 121건을 중앙값 1.82초 앞서 예측==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Shete - Hierarchical Tip-Over Prediction.pdf",
+    "pdfSha256": "57678c665ba926ac3d0b45d289125d2ec5cb4dae2b0637b257f71f5d4b374534",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

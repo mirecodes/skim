@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-liu-locoformer",
+  "title": "LocoFormer: Generalist Locomotion via Long-context Adaptation",
+  "authors": [
+    "Min Liu",
+    "Deepak Pathak",
+    "Ananye Agarwal"
+  ],
+  "venue": "CoRL",
+  "date": "2025-09",
+  "links": {
+    "arxiv": "2509.23745",
+    "project": "https://generalist-locomotion.github.io/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Trains on procedurally generated robots with a long memory that spans trials==. On ten unseen robots, ==result:normalized displacement is 0.96, close to the expert's 0.99==.",
+    "ko": "==new:절차적으로 만든 로봇들로 학습하고 시도를 넘나드는 긴 이력을 기억==한다. 처음 보는 로봇 10종에서 ==result:정규화 변위 0.96으로 전용 정책의 0.99에 근접==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Liu - LocoFormer.pdf",
+    "pdfSha256": "248ba53b1feb2ede28fa1b50deee0c75d4e8e76e548097a2d37e042f418b07ca",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

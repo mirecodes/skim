@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-long-humanoid-safe-stop",
+  "title": "Humanoid Safe Stop via Learned Stoppability Value",
+  "authors": [
+    "Junfeng Long",
+    "Pieter Abbeel",
+    "Koushil Sreenath",
+    "Roberto Horowitz",
+    "Guanya Shi",
+    "C. Karen Liu"
+  ],
+  "venue": "arXiv",
+  "date": "2026-09",
+  "links": {
+    "arxiv": "2609.02358",
+    "project": "https://junfeng-long.github.io/safestop"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "recoverability"
+  ],
+  "tldr": {
+    "en": "==new:Two separate estimators judge whether stopping is safe, and both must agree==. ==result:3.89% false-positive rate and 99.78% precision==. ==caveat:Measured in-distribution only==.",
+    "ko": "멈춰도 안전한지를 ==new:두 추정기로 따로 판단하고 둘 다 통과할 때만 정지==한다. ==result:오탐률 3.89%, 정밀도 99.78%==를 얻었다. ==caveat:학습 분포 안에서 잰 값==이다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Long - Humanoid Safe Stop.pdf",
+    "pdfSha256": "e5e2bc9b1d2b89acf171e72fa9426dedb3a789c2192fa93ef719718cff407bdc",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

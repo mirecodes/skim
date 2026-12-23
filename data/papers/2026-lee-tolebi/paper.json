@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-lee-tolebi",
+  "title": "TOLEBI: Learning Fault-Tolerant Bipedal Locomotion via Online Status Estimation and Fallibility Rewards",
+  "authors": [
+    "Hokyun Lee",
+    "Woo-Jeong Baek",
+    "Junhyeok Cha",
+    "Jaeheung Park"
+  ],
+  "venue": "arXiv",
+  "date": "2026-02",
+  "links": {
+    "arxiv": "2602.05596"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "A bipedal framework that trains with joint locking and power loss and ==new:estimates joint status online==. ==result:Validated on the real humanoid TOCABI==. ==caveat:The abstract gives no quantitative results==.",
+    "ko": "관절 잠김과 전원 상실을 넣어 학습하고 ==new:관절 상태를 실시간으로 추정하는 이족 보행 틀==이다. ==result:휴머노이드 TOCABI 실물에서 검증==했다. ==caveat:초록에는 정량 수치가 없다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Lee - TOLEBI.pdf",
+    "pdfSha256": "f0b1899ad49ee2c0ed4a36ecb2cc525dedbab0424afde1c282adbdc3fdff40b4",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

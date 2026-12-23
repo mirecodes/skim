@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2020-yang-mela-multi-expert-learning",
+  "title": "Multi-expert learning of adaptive legged locomotion",
+  "authors": [
+    "Chuanyu Yang",
+    "Kai Yuan",
+    "Qiuguo Zhu",
+    "Wanming Yu",
+    "Zhibin Li"
+  ],
+  "venue": "Science Robotics",
+  "date": "2020-12",
+  "links": {
+    "doi": "10.1126/scirobotics.abb2174"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion",
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "==new:Blends the weights of expert networks in real time instead of their outputs==. A 40 kg Jueying ==result:regains balance within 1 s after tripping==.",
+    "ko": "전문가 정책의 출력이 아니라 ==new:네트워크 가중치를 실시간으로 섞어 새 정책을 만든다==. 40kg Jueying이 ==result:걸려 넘어진 뒤 1초 안에 균형을 되찾았다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2020 Yang - MELA Multi-expert Learning.pdf",
+    "pdfSha256": "2002ce8bd296ef6780caf8d7e05967229e2bdfe563eaa034005b58502d5ee898",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2021-lin-inekf-with-learned-contact",
+  "title": "Legged Robot State Estimation using Invariant Kalman Filtering and Learned Contact Events",
+  "authors": [
+    "Tzu-Yuan Lin",
+    "Ray Zhang",
+    "Justin Yu",
+    "Maani Ghaffari"
+  ],
+  "venue": "CoRL",
+  "date": "2021-06",
+  "links": {
+    "arxiv": "2106.15713",
+    "code": "https://github.com/UMich-CURLY/deep-contact-estimator",
+    "video": "https://youtu.be/oVbP-Y8xT_E"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "state-estimation"
+  ],
+  "tldr": {
+    "en": "==new:Estimates foot contact from encoders and IMU, with no contact sensor, and feeds it to an InEKF==. ==result:Mean per-leg contact accuracy is 97.82%==.",
+    "ko": "접촉 센서 없이 ==new:엔코더와 IMU로 발의 접촉을 추정해 InEKF에 넣는다==. ==result:다리 평균 접촉 정확도는 97.82%==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2021 Lin - InEKF with Learned Contact.pdf",
+    "pdfSha256": "82ba99fb755d1a0ee74e1e40cedc8eaf0140b8726607197e9fc4d63690d6e1af",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

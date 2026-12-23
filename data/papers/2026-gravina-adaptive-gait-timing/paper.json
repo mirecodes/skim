@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-gravina-adaptive-gait-timing",
+  "title": "Learning Fault-Tolerant Locomotion with Adaptive Gait Timing",
+  "authors": [
+    "Giovanbattista Gravina",
+    "Luca Rossini",
+    "Carlo Rizzardo",
+    "Arturo Laurenzi",
+    "Nikos Tsagarakis"
+  ],
+  "venue": "arXiv",
+  "date": "2026-08",
+  "links": {
+    "arxiv": "2608.07328",
+    "project": "https://gianni0907.github.io/fault_tolerant_locomotion/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "==new:Makes gait frequency part of the action so the policy retimes its steps after a fault==. ==result:Validated on a real 68 kg quadruped==. ==caveat:Hardware tests were on flat ground only==.",
+    "ko": "==new:보행 주기를 행동에 넣어 고장에 맞춰 스스로 조절==한다. ==result:68kg 사족 로봇 실물에서 검증==했다. ==caveat:실물 실험은 평지에서만 했다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Gravina - Adaptive Gait Timing.pdf",
+    "pdfSha256": "d6eeef5a2b4c30c39e0d3c488cc16dacb57fcd158920fd60ae26482be28b0bbb",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

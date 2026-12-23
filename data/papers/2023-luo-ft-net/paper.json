@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-luo-ft-net",
+  "title": "FT-Net: Learning Failure Recovery and Fault-Tolerant Locomotion for Quadruped Robots",
+  "authors": [
+    "Zeren Luo",
+    "Erdong Xiao",
+    "Peng Lu"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2023-12",
+  "links": {
+    "doi": "10.1109/LRA.2023.3329766"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault",
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "==new:Identifies motor faults implicitly from proprioceptive history, without locating them==. A Go1 ==result:switches from four-legged to three-legged walking on its own after a full motor failure==.",
+    "ko": "==new:고장 위치를 따로 찾지 않고 고유감각 이력으로 암묵적으로 파악==한다. Go1에서 ==result:모터가 완전히 고장 나면 네 발에서 세 발 보행으로 자동 전환==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Luo - FT-Net.pdf",
+    "pdfSha256": "d7df92568e823f89cf393dd7d425737a851da57e0b0660299a78a7f2b254f864",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

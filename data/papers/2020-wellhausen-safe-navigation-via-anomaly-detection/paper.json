@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2020-wellhausen-safe-navigation-via-anomaly-detection",
+  "title": "Safe Robot Navigation via Multi-Modal Anomaly Detection",
+  "authors": [
+    "Lorenz Wellhausen",
+    "René Ranftl",
+    "Marco Hutter"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2020-01",
+  "links": {
+    "arxiv": "2001.07934",
+    "code": "https://github.com/leggedrobotics/anomaly"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection"
+  ],
+  "tldr": {
+    "en": "==new:Trains only on terrain the robot has actually walked over== and treats anything outside that distribution as unsafe. RGB, depth and surface normals together reach ==result:over 95% AUROC==.",
+    "ko": "==new:로봇이 실제로 밟고 지나간 지형만 학습==하고 분포를 벗어나면 위험으로 본다. RGB와 깊이, 표면 법선을 함께 쓴 조합이 ==result:AUROC 95% 이상==을 냈다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2020 Wellhausen - Safe Navigation via Anomaly Detection.pdf",
+    "pdfSha256": "c2b9f08a3e026e0a4d576617cdb2735b30147b3065565d2e6b555561ae5a0279",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-prabhakaran-standing-tall-fall-prediction",
+  "title": "Standing Tall: Sim to Real Fall Classification and Lead Time Prediction for Bipedal Robots",
+  "authors": [
+    "Gokul Prabhakaran",
+    "Jessy W. Grizzle",
+    "M. Eva Mungai"
+  ],
+  "venue": "arXiv",
+  "date": "2025-06",
+  "links": {
+    "arxiv": "2506.01141",
+    "data": "https://github.com/UMich-BipedLab/Digit_Fall_Prediction_Dataset"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection"
+  ],
+  "tldr": {
+    "en": "==new:Runs a fall-prediction algorithm in real time== on the Digit robot. In simulation, ==result:zero false positives and a 0.97 recovery rate nearly match offline results==. ==caveat:Weak on push directions not seen in training==.",
+    "ko": "낙상 예측 알고리즘을 Digit 로봇에서 ==new:실시간으로 돌렸다==. 시뮬레이션에서 ==result:오경보 0, 회복률 0.97로 오프라인과 거의 같다==. ==caveat:학습하지 않은 방향의 밀침에는 약하다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Prabhakaran - Standing Tall Fall Prediction.pdf",
+    "pdfSha256": "dd77a0c0c720fc67d269cabd5259dfac9298bcdb4dcbf5bc6db31f69c19bed34",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

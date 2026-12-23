@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2024-wang-cts-concurrent-teacher-student",
+  "title": "CTS: Concurrent Teacher-Student Reinforcement Learning for Legged Locomotion",
+  "authors": [
+    "Hongxi Wang",
+    "Haoxiang Luo",
+    "Wei Zhang",
+    "Hua Chen"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2024-05",
+  "links": {
+    "arxiv": "2405.10830",
+    "project": "https://clearlab-sustech.github.io/concurrentTS/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Teacher and student share one policy network and are trained with RL at the same time==. Velocity tracking error is ==result:7.9 to 21.85% lower than two-stage students==, depending on terrain.",
+    "ko": "==new:teacher와 student를 한 정책망으로 동시에 강화학습==한다. 두 단계로 학습한 student보다 ==result:속도 추종 오차가 지형별로 7.9~21.85% 작다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2024 Wang - CTS Concurrent Teacher-Student.pdf",
+    "pdfSha256": "babc1afa78928e62b71ec20fef0eeeca70bbade714c6ff8671143ca3278b87e2",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

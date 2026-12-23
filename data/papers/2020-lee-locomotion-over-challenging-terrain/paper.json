@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "2020-lee-locomotion-over-challenging-terrain",
+  "title": "Learning Quadrupedal Locomotion over Challenging Terrain",
+  "authors": [
+    "Joonho Lee",
+    "Jemin Hwangbo",
+    "Lorenz Wellhausen",
+    "Vladlen Koltun",
+    "Marco Hutter"
+  ],
+  "venue": "Science Robotics",
+  "date": "2020-10",
+  "links": {
+    "arxiv": "2010.11251",
+    "doi": "10.1126/scirobotics.abc5986",
+    "code": "https://github.com/leggedrobotics/learning_quadrupedal_locomotion_over_challenging_terrain_supplementary",
+    "video": "https://www.youtube.com/watch?v=tQsLauQWp8M"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion",
+    "stumble"
+  ],
+  "tldr": {
+    "en": "==new:A policy that sees only joint-encoder and IMU history==, trained with teacher-student learning and an adaptive terrain curriculum. The authors report ==result:no failures in forest tests and DARPA missions==.",
+    "ko": "==new:관절 엔코더와 IMU의 이력만 보는 정책==을 teacher-student 방식과 적응형 지형 커리큘럼으로 학습했다. ==result:숲 실험과 DARPA 임무에서 실패가 없었다==고 보고한다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2020 Lee - Locomotion over Challenging Terrain.pdf",
+    "pdfSha256": "07c5607c708ffe0b33e9c02792c699b7084895bac0e296c6895e31b18da83af3",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

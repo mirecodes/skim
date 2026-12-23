@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2021-kumar-rma-rapid-motor-adaptation",
+  "title": "RMA: Rapid Motor Adaptation for Legged Robots",
+  "authors": [
+    "Ashish Kumar",
+    "Zipeng Fu",
+    "Deepak Pathak",
+    "Jitendra Malik"
+  ],
+  "venue": "arXiv",
+  "date": "2021-07",
+  "links": {
+    "arxiv": "2107.04034",
+    "project": "https://ashish-kmr.github.io/rma-legged-robots/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:An adaptation module infers the environment from the last 0.5 s of history==. In simulation, ==result:success is 73.5% against 62.4% for the strongest baseline==.",
+    "ko": "==new:직전 0.5초의 이력으로 환경 정보를 추정하는 적응 모듈==을 쓴다. 시뮬레이션 성공률은 ==result:73.5%로 가장 강한 비교 방법의 62.4%보다 높다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2021 Kumar - RMA Rapid Motor Adaptation.pdf",
+    "pdfSha256": "d8660da881851756287efab24d85f5c629ba97878f70297eb429a8e8a9a57846",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

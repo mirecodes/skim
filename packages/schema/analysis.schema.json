@@ -1,0 +1,635 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "authors": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "venue": {
+          "type": "string"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d{4}(-\\d{2})?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "arxiv": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "doi": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projectPage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "video": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "title",
+        "authors",
+        "venue",
+        "date",
+        "arxiv",
+        "doi",
+        "projectPage",
+        "code",
+        "video"
+      ]
+    },
+    "shortTitle": {
+      "type": "string",
+      "maxLength": 60,
+      "description": "For the PDF file name; letters, digits, spaces and hyphens"
+    },
+    "suggestedTags": {
+      "maxItems": 3,
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Only names from the given tag list"
+    },
+    "digest": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "en",
+            "ko"
+          ]
+        },
+        "tldr": {
+          "type": "string",
+          "description": "Two sentences: what, how, and one result"
+        },
+        "heroFigure": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^F\\d+[a-z]?$",
+              "description": "Figure number in the paper, for example \"F2\""
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overview": {
+          "type": "object",
+          "properties": {
+            "problem": {
+              "type": "string"
+            },
+            "proposal": {
+              "type": "string"
+            },
+            "validation": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "problem",
+            "proposal",
+            "validation"
+          ]
+        },
+        "contributions": {
+          "minItems": 1,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "terms": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": "string"
+              },
+              "definition": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "term",
+              "definition"
+            ]
+          }
+        },
+        "figures": {
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "pattern": "^F\\d+[a-z]?$",
+                "description": "Figure number in the paper, for example \"F2\""
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "overview",
+                  "mechanism",
+                  "setup",
+                  "result",
+                  "scene"
+                ]
+              },
+              "page": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "crop": {
+                "type": "object",
+                "properties": {
+                  "x0": {
+                    "type": "number"
+                  },
+                  "y0": {
+                    "type": "number"
+                  },
+                  "x1": {
+                    "type": "number"
+                  },
+                  "y1": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x0",
+                  "y0",
+                  "x1",
+                  "y1"
+                ],
+                "description": "Fractions of the page, origin top left, figure only, without its caption"
+              },
+              "what": {
+                "type": "string",
+                "description": "What the figure is, one sentence"
+              },
+              "howToRead": {
+                "type": "string",
+                "description": "Axes, colours, panels and what to compare"
+              },
+              "finding": {
+                "type": "string",
+                "description": "What it shows; may carry one highlight"
+              },
+              "originalCaption": {
+                "type": "string"
+              },
+              "captionCheck": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "match",
+                  "mismatch"
+                ],
+                "description": "Always \"pending\" when first written"
+              }
+            },
+            "required": [
+              "key",
+              "role",
+              "page",
+              "crop",
+              "what",
+              "howToRead",
+              "finding",
+              "originalCaption",
+              "captionCheck"
+            ]
+          }
+        },
+        "chapters": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "string",
+                "description": "Exactly as in the paper: \"II\", \"3\", or \"\" when unnumbered"
+              },
+              "originalHeading": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "string",
+                "description": "The section's question or conclusion, one line"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "intro",
+                  "related",
+                  "background",
+                  "method",
+                  "experiment",
+                  "conclusion",
+                  "appendix"
+                ]
+              },
+              "lead": {
+                "type": "string",
+                "description": "Two sentences that give the chapter's conclusion"
+              },
+              "blocks": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "subheading"
+                        },
+                        "number": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "text"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "text"
+                        },
+                        "md": {
+                          "type": "string",
+                          "description": "One paragraph or one list"
+                        },
+                        "sources": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "section": {
+                                "description": "Paper's own numbering, for example \"IV-B\"",
+                                "type": "string"
+                              },
+                              "figure": {
+                                "type": "string"
+                              },
+                              "table": {
+                                "type": "string"
+                              },
+                              "equation": {
+                                "type": "string"
+                              },
+                              "page": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "md"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "figure"
+                        },
+                        "key": {
+                          "type": "string",
+                          "pattern": "^F\\d+[a-z]?$",
+                          "description": "Figure number in the paper, for example \"F2\""
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "key"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "equation"
+                        },
+                        "tex": {
+                          "type": "string"
+                        },
+                        "number": {
+                          "description": "Equation number in the paper",
+                          "type": "string"
+                        },
+                        "symbols": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "symbol": {
+                                "type": "string"
+                              },
+                              "meaning": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "symbol",
+                              "meaning"
+                            ]
+                          }
+                        },
+                        "purpose": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "tex",
+                        "symbols",
+                        "purpose"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "conditions"
+                        },
+                        "rows": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "definition": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "name",
+                              "definition"
+                            ]
+                          }
+                        },
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "section": {
+                              "description": "Paper's own numbering, for example \"IV-B\"",
+                              "type": "string"
+                            },
+                            "figure": {
+                              "type": "string"
+                            },
+                            "table": {
+                              "type": "string"
+                            },
+                            "equation": {
+                              "type": "string"
+                            },
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "rows"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "results"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "columns": {
+                          "minItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "rows": {
+                          "minItems": 1,
+                          "type": "array",
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "marks": {
+                          "maxItems": 2,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "row": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "col": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "new",
+                                  "result",
+                                  "caveat"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "row",
+                              "col",
+                              "kind"
+                            ]
+                          }
+                        },
+                        "source": {
+                          "type": "object",
+                          "properties": {
+                            "section": {
+                              "description": "Paper's own numbering, for example \"IV-B\"",
+                              "type": "string"
+                            },
+                            "figure": {
+                              "type": "string"
+                            },
+                            "table": {
+                              "type": "string"
+                            },
+                            "equation": {
+                              "type": "string"
+                            },
+                            "page": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "type",
+                        "title",
+                        "columns",
+                        "rows",
+                        "source"
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "required": [
+              "number",
+              "originalHeading",
+              "heading",
+              "kind",
+              "lead",
+              "blocks"
+            ]
+          }
+        },
+        "takeaways": {
+          "minItems": 1,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "author",
+                  "reading"
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "by"
+            ]
+          }
+        },
+        "paperIssues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Inconsistencies found inside the paper itself; empty if none"
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "lang",
+        "tldr",
+        "heroFigure",
+        "overview",
+        "contributions",
+        "terms",
+        "figures",
+        "chapters",
+        "takeaways",
+        "limitations",
+        "paperIssues"
+      ]
+    }
+  },
+  "required": [
+    "metadata",
+    "shortTitle",
+    "suggestedTags",
+    "digest"
+  ]
+}

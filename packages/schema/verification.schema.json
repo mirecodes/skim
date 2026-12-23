@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "figures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^F\\d+[a-z]?$",
+            "description": "Figure number in the paper, for example \"F2\""
+          },
+          "captionCheck": {
+            "type": "string",
+            "enum": [
+              "match",
+              "mismatch"
+            ]
+          },
+          "cropOk": {
+            "type": "boolean"
+          },
+          "betterCrop": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "x0": {
+                    "type": "number"
+                  },
+                  "y0": {
+                    "type": "number"
+                  },
+                  "x1": {
+                    "type": "number"
+                  },
+                  "y1": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "x0",
+                  "y0",
+                  "x1",
+                  "y1"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "captionCheck",
+          "cropOk",
+          "betterCrop",
+          "note"
+        ]
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where the claim is, for example \"chapters[3].blocks[2]\""
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "wrong",
+              "not-found"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "description": "Page and a short reference to where it is stated"
+          },
+          "fix": {
+            "description": "Corrected full text of that string, or null",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "verdict",
+          "evidence",
+          "fix"
+        ]
+      }
+    },
+    "overall": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "needs-review"
+      ]
+    }
+  },
+  "required": [
+    "figures",
+    "claims",
+    "overall"
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2019-lee-robust-recovery-controller",
+  "title": "Robust Recovery Controller for a Quadrupedal Robot using Deep Reinforcement Learning",
+  "authors": [
+    "Joonho Lee",
+    "Jemin Hwangbo",
+    "Marco Hutter"
+  ],
+  "venue": "arXiv",
+  "date": "2019-01",
+  "links": {
+    "arxiv": "1901.07517",
+    "video": "https://youtu.be/tf7IEVTDjng"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "==new:Self-righting, standing and walking are separate policies, and a learned selector picks among them==. On ANYmal, ==result:over 97% success across more than 100 real falls==.",
+    "ko": "==new:뒤집기와 일어서기, 보행 정책을 따로 학습하고 선택기가 고른다==. ANYmal의 ==result:실제 낙상 100회 이상에서 성공률 97%를 넘겼다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2019 Lee - Robust Recovery Controller.pdf",
+    "pdfSha256": "cfa81592b818e87de72f0b130d7093759c2048196b704426cba8a2f4295b3c01",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

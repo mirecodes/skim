@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-yim-walking-among-entanglements",
+  "title": "Proprioception and reaction for walking among entanglements",
+  "authors": [
+    "Justin K. Yim",
+    "Jiming Ren",
+    "David Ologan",
+    "Selvin Garcia Gonzalez",
+    "Aaron M. Johnson"
+  ],
+  "venue": "arXiv",
+  "date": "2023-04",
+  "links": {
+    "arxiv": "2304.02129",
+    "code": "https://github.com/robomechanics/quad-sdk"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "stumble"
+  ],
+  "tldr": {
+    "en": "==new:Senses small snagging forces on a leg from proprioception alone==, then retracts and extends the leg to break free. ==result:14 of 16 lab trials succeeded==.",
+    "ko": "==new:다리에 걸린 작은 힘을 고유감각만으로 감지==하고 다리를 접었다 뻗어 빠져나온다. ==result:실험실에서 16번 중 14번 성공==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Yim - Walking among Entanglements.pdf",
+    "pdfSha256": "53930096f54c94bd438a3a23c3ba5fa8ec449d73a81bef199da01800cdca5721",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

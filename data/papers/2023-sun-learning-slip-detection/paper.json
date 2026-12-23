@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-sun-learning-slip-detection",
+  "title": "Learning Slip Detection for Agile Locomotion of Quadruped Robots",
+  "authors": [
+    "Peng Sun",
+    "Junjie Qiang",
+    "Letian Qian",
+    "Xin Luo"
+  ],
+  "venue": "ROBIO",
+  "date": "2023-12",
+  "links": {
+    "doi": "10.1109/ROBIO58561.2023.10354530"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "slip"
+  ],
+  "tldr": {
+    "en": "A 1D CNN reads 150 ms of proprioception and ==new:classifies all 16 slip combinations of the four feet at once==. ==result:Accuracy exceeds 95% in every test scenario==. ==caveat:Webots simulation only==.",
+    "ko": "150ms 분량의 고유감각 신호를 1D CNN에 넣어 ==new:네 발의 슬립 조합 16가지를 한 번에 분류==한다. ==result:모든 평가 시나리오에서 정확도 95%를 넘겼다==. ==caveat:Webots 시뮬레이션 결과==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Sun - Learning Slip Detection.pdf",
+    "pdfSha256": "e9fd03352ee88035c0b1b08a560525dd66ad072fcdd85f74ee544e573e129ca4",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "ready",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": "Imported example digest"
+    }
+  }
+}

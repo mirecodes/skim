@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2004-forner-cordero-recovery-from-stumbling",
+  "title": "Mechanical model of the recovery from stumbling",
+  "authors": [
+    "Arturo Forner Cordero",
+    "H. J. F. M. Koopman",
+    "F. C. T. van der Helm"
+  ],
+  "venue": "Biological Cybernetics",
+  "date": "2004-09",
+  "links": {
+    "doi": "10.1007/s00422-004-0508-0"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "stumble",
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "Models human recovery from stumbling with three links. ==new:Foot placement sets the limit on the torque available to the trunk==. Recovery is concluded to depend on the ability to take fast steps.",
+    "ko": "사람이 걸려 넘어질 뻔할 때의 회복을 3-링크 모델로 분석했다. ==new:발을 딛는 위치가 몸통에 낼 토크의 한계를 정한다==. 회복은 빠르게 다음 발을 내딛는 능력에 달려 있다고 본다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2004 Forner Cordero - Recovery from Stumbling.pdf",
+    "pdfSha256": "dc1a1a8dc037fef0483d3ebb426be84a5794562ba9d7629239c160ca3fae95ea",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2021-okamoto-adaptive-curriculum-dynamics-randomization",
+  "title": "Reinforcement Learning with Adaptive Curriculum Dynamics Randomization for Fault-Tolerant Robot Control",
+  "authors": [
+    "Wataru Okamoto",
+    "Hiroshi Kera",
+    "Kazuhiko Kawamoto"
+  ],
+  "venue": "arXiv",
+  "date": "2021-11",
+  "links": {
+    "arxiv": "2111.10005"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "Uses ==new:a curriculum that shifts the fault-sampling range with performance==. ==result:Going from hard to easy gives the best reward and walking distance==. ==caveat:MuJoCo Ant simulation only==.",
+    "ko": "고장 계수의 ==new:샘플링 구간을 성능에 따라 옮기는 커리큘럼==을 쓴다. ==result:어려운 조건에서 쉬운 조건으로 가는 순서가 보상과 거리 모두 가장 좋았다==. ==caveat:MuJoCo Ant 시뮬레이션 결과==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2021 Okamoto - Adaptive Curriculum Dynamics Randomization.pdf",
+    "pdfSha256": "24cb965c8b7a60f61da571b70cd7ec456e5a2d78b5694d0595dc3eeeff9a4a13",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

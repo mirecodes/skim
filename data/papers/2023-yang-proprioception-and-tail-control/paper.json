@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-yang-proprioception-and-tail-control",
+  "title": "Proprioception and Tail Control Enable Extreme Terrain Traversal by Quadruped Robots",
+  "authors": [
+    "Yanhao Yang",
+    "Joseph Norby",
+    "Justin K. Yim",
+    "Aaron M. Johnson"
+  ],
+  "venue": "arXiv",
+  "date": "2023-03",
+  "links": {
+    "arxiv": "2303.04781"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "pitfall-collapse",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Per-leg contact sensing corrects the gait schedule online while a 2-DoF tail stabilizes the body==. ==result:Over 95% success on drops up to 1.5 leg lengths==. ==caveat:Simulation only==.",
+    "ko": "==new:다리별 접촉 감지로 보행 스케줄을 고치고 2자유도 꼬리로 자세를 잡는다==. ==result:다리 길이 1.5배 낙차까지 성공률 95%를 넘겼다==. ==caveat:시뮬레이션 결과==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Yang - Proprioception and Tail Control.pdf",
+    "pdfSha256": "87dbed377039ff7c84e23c5787ad622ee652c2e17f31b689d2c671a3c062aeb9",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

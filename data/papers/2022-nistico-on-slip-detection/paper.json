@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2022-nistico-on-slip-detection",
+  "title": "On Slip Detection for Quadruped Robots",
+  "authors": [
+    "Ylenia Nisticò",
+    "Shamel Fahmi",
+    "Lucia Pallottino",
+    "Claudio Semini",
+    "Geoff Fink"
+  ],
+  "venue": "Sensors",
+  "date": "2022-04",
+  "links": {
+    "doi": "10.3390/s22082967"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "slip"
+  ],
+  "tldr": {
+    "en": "==new:Detects slip from foot velocity and position in the body frame only==, which avoids state-estimation drift. On the real HyQ it ==result:detects slip without the baseline's false positives==. ==caveat:No quantitative metrics reported==.",
+    "ko": "==new:몸통 좌표계의 발 속도와 위치만으로 슬립을 판단==해 상태 추정 오차를 피한다. HyQ 실물에서 ==result:기존 방법과 달리 오검출 없이 감지==했다. ==caveat:정량 지표는 없다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2022 Nisticò - On Slip Detection.pdf",
+    "pdfSha256": "be045e95c6ef861c656c4f3546f74c769bf3dbdccd39150a494a2d8f15016b6b",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

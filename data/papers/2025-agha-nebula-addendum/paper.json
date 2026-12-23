@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-agha-nebula-addendum",
+  "title": "An Addendum to NeBula: Towards Extending TEAM CoSTAR's Solution to Larger Scale Environments",
+  "authors": [
+    "Ali Agha",
+    "Kyohei Otsu",
+    "Benjamin Morrell",
+    "et al."
+  ],
+  "venue": "arXiv",
+  "date": "2025-04",
+  "links": {
+    "arxiv": "2504.13461"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "state-estimation"
+  ],
+  "tldr": {
+    "en": "==new:Extends the NeBula autonomy system to larger underground environments==. It reports ==result:under 2 m of error on trajectories up to 2.2 km==.",
+    "ko": "지하 탐사용 ==new:NeBula 자율 시스템을 넓은 환경으로 확장==했다. ==result:최대 2.2km 궤적에서 오차 2m 미만==을 보고했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Agha - NeBula Addendum.pdf",
+    "pdfSha256": "38fb4e3f6f2821cde94d303f5d999fe08e829eb10d635fc71fd0af7894fd88fd",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

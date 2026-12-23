@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "2023-mungai-lead-time-in-fall-detection",
+  "title": "Optimizing Lead Time in Fall Detection for a Planar Bipedal Robot",
+  "authors": [
+    "M. Eva Mungai",
+    "Jessy Grizzle"
+  ],
+  "venue": "ICECCME",
+  "date": "2023-03",
+  "links": {
+    "arxiv": "2303.15620"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection"
+  ],
+  "tldr": {
+    "en": "Introduces ==new:a training lead time that sets how early before a fall data is labeled faulty==. ==result:Average lead time is 0.50 s for nearest neighbor and 0.65 s for SVM==. ==caveat:Limited to a standing planar biped==.",
+    "ko": "낙상 직전 ==new:어느 구간까지 이상으로 표시할지 정하는 학습 리드타임==을 제안했다. ==result:평균 리드타임은 최근접 이웃 0.50초, SVM 0.65초==다. ==caveat:서 있는 평면 이족 로봇에 한정==된다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2023 Mungai - Lead Time in Fall Detection.pdf",
+    "pdfSha256": "6f240c0f4894b6549f5fcda8ff8df1a48516c41539a262e567f76b973b0bd053",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

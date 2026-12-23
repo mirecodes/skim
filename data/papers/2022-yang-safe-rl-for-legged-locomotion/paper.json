@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2022-yang-safe-rl-for-legged-locomotion",
+  "title": "Safe Reinforcement Learning for Legged Locomotion",
+  "authors": [
+    "Tsung-Yen Yang",
+    "Tingnan Zhang",
+    "Linda Luu",
+    "Sehoon Ha",
+    "Jie Tan",
+    "Wenhao Yu"
+  ],
+  "venue": "arXiv",
+  "date": "2022-03",
+  "links": {
+    "arxiv": "2203.02638",
+    "project": "https://sites.google.com/view/saferlleggedlocomotion/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "recoverability"
+  ],
+  "tldr": {
+    "en": "==new:Switches to a recovery policy near danger and predicts when control can be handed back==. ==result:Falls drop by 48.6% on average==. ==caveat:Simulation figures==.",
+    "ko": "==new:위험해지면 복구 정책으로 바꾸고, 돌려줘도 되는 시점을 예측해 제어권을 넘긴다==. ==result:낙상이 평균 48.6% 적었다==. ==caveat:시뮬레이션 수치==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2022 Yang - Safe RL for Legged Locomotion.pdf",
+    "pdfSha256": "e3e10840d5da7ca30118d0bfcd4ba15343ffe886ce3db5941a9eeb0c897340c9",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

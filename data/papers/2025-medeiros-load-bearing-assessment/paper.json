@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-medeiros-load-bearing-assessment",
+  "title": "Load-bearing Assessment for Safe Locomotion of Quadruped Robots on Collapsing Terrain",
+  "authors": [
+    "Vivian S. Medeiros",
+    "Giovanni B. Dessy",
+    "Thiago Boaventura",
+    "Marcelo Becker",
+    "Claudio Semini",
+    "Victor Barasuol"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2025-10",
+  "links": {
+    "arxiv": "2510.21369",
+    "video": "https://www.youtube.com/watch?v=uTiwrigGOVU"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "pitfall-collapse"
+  ],
+  "tldr": {
+    "en": "The robot ==new:presses each foothold with a planned load and rejects it if the foot sinks more than 3 cm==. It ==result:crosses collapsing planks and rocks== without special sensors.",
+    "ko": "궤적 최적화로 구한 힘만큼 ==new:발로 지형을 눌러 보고 3cm 넘게 밀리면 그 발판을 버린다==. 특수 센서 없이 ==result:무너지는 판자와 암석 지형을 횡단==했다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Medeiros - Load-bearing Assessment.pdf",
+    "pdfSha256": "9044f1ea2c19871a7c3549d0adfc18ae5f332b9d5b91412fbde207db67de80a0",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

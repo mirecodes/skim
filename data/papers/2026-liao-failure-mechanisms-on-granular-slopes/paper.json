@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-liao-failure-mechanisms-on-granular-slopes",
+  "title": "Failure Mechanisms and Risk Estimation for Legged Robot Locomotion on Granular Slopes",
+  "authors": [
+    "Xingjue Liao",
+    "Feifei Qian"
+  ],
+  "venue": "arXiv",
+  "date": "2026-03",
+  "links": {
+    "arxiv": "2603.06928"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "slip"
+  ],
+  "tldr": {
+    "en": "Measures why robots fail on sand slopes. ==new:The cause is delayed anchoring and backward slip, not excessive sinkage==. ==result:A phase diagram predicts the risk of sinkage and slip failure==.",
+    "ko": "모래 경사에서 로봇이 실패하는 원인을 힘으로 측정했다. ==new:원인은 과도한 침하가 아니라 고정 지연과 뒤로 미끄러짐==이다. ==result:침하와 미끄러짐 위험을 상 다이어그램으로 예측==한다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2026 Liao - Failure Mechanisms on Granular Slopes.pdf",
+    "pdfSha256": "0572349e16bd38ac703207f7a6874a749d7d5bec48d96627bc6d0d44a96b5822",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

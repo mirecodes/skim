@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "projects": [
+    {
+      "id": "rsl",
+      "name": "RSL",
+      "order": 1
+    }
+  ],
+  "tags": [
+    {
+      "id": "failure-detection",
+      "name": "failure-detection"
+    },
+    {
+      "id": "slip",
+      "name": "slip"
+    },
+    {
+      "id": "stumble",
+      "name": "stumble"
+    },
+    {
+      "id": "pitfall-collapse",
+      "name": "pitfall-collapse"
+    },
+    {
+      "id": "actuator-fault",
+      "name": "actuator-fault"
+    },
+    {
+      "id": "fault-tolerance",
+      "name": "fault-tolerance"
+    },
+    {
+      "id": "fall-recovery",
+      "name": "fall-recovery"
+    },
+    {
+      "id": "recoverability",
+      "name": "recoverability"
+    },
+    {
+      "id": "state-estimation",
+      "name": "state-estimation"
+    },
+    {
+      "id": "locomotion",
+      "name": "locomotion"
+    },
+    {
+      "id": "low-gravity",
+      "name": "low-gravity"
+    }
+  ]
+}

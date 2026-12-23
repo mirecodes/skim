@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2021-zhang-accessibility-based-clustering",
+  "title": "Accessibility-Based Clustering for Efficient Learning of Locomotion Skills",
+  "authors": [
+    "Chong Zhang",
+    "Wanming Yu",
+    "Zhibin Li"
+  ],
+  "venue": "arXiv",
+  "date": "2021-09",
+  "links": {
+    "arxiv": "2109.11191",
+    "video": "https://youtu.be/7cZMThUn0rU"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fall-recovery",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:K-Access clusters initial poses by how hard it is to move between them==. ==result:Training drops from 1600 to 1200 episodes, and 99.4% of test poses stand up within 3 s==.",
+    "ko": "==new:자세 사이의 전이 난이도로 초기 자세를 묶는 K-Access==를 제안했다. ==result:학습량이 1600에서 1200 에피소드로 줄고 테스트 자세의 99.4%에서 3초 안에 일어섰다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2021 Zhang - Accessibility-Based Clustering.pdf",
+    "pdfSha256": "3da1fe8e132836a0b111948ccabc8ede5b81ba882d1187bba7431acb58376811",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

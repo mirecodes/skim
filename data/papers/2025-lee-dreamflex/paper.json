@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-lee-dreamflex",
+  "title": "DreamFLEX: Learning Fault-Aware Quadrupedal Locomotion Controller for Anomaly Situation in Rough Terrains",
+  "authors": [
+    "Seunghyun Lee",
+    "I Made Aswin Nahrendra",
+    "Dongkyu Lee",
+    "Byeongho Yu",
+    "Minho Oh",
+    "Hyun Myung"
+  ],
+  "venue": "arXiv",
+  "date": "2025-02",
+  "links": {
+    "arxiv": "2502.05817",
+    "project": "https://dreamflex.github.io/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "Adds ==new:a network that explicitly estimates the joint-fault vector and adapts the gait to it==. The authors report better results than existing methods on rough terrain. ==caveat:The abstract gives no quantitative results==.",
+    "ko": "==new:관절 고장 벡터를 직접 추정해 보행 패턴을 바꾸는 네트워크==를 넣었다. 시뮬레이션과 실물의 거친 지형에서 기존 방법보다 낫다고 보고한다. ==caveat:초록에는 정량 수치가 없다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Lee - DreamFLEX.pdf",
+    "pdfSha256": "15b1d404f791cc4dd8275bf9df2e5b51dcbc573aba85eb51bcda5a0f49f38505",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

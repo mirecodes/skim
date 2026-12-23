@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-xu-acl-action-learner",
+  "title": "AcL: Action Learner for Fault-Tolerant Quadruped Locomotion Control",
+  "authors": [
+    "Tianyu Xu",
+    "Yaoyu Cheng",
+    "Pinxi Shen",
+    "Lin Zhao"
+  ],
+  "venue": "arXiv",
+  "date": "2025-03",
+  "links": {
+    "arxiv": "2503.21401",
+    "code": "https://github.com/ACT-legmotion/ACL-ActionLearner"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "A single policy that ==new:uses fault-specific teachers as a style reward instead of strict imitation==. A Go2 ==result:walks with one or two failed joints==. ==caveat:No quantitative metrics reported==.",
+    "ko": "고장별 teacher의 동작을 ==new:강제로 모방하지 않고 스타일 보상으로 쓰는 단일 정책==이다. Go2에서 ==result:관절 하나나 둘이 고장 나도 걷는 모습==을 보였다. ==caveat:정량 지표는 없다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Xu - AcL Action Learner.pdf",
+    "pdfSha256": "70efb32d0d2e30fa833385287bd21ee46a4e5e5d1837d72232251d86b24944f3",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

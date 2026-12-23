@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2022-wu-daydreamer",
+  "title": "DayDreamer: World Models for Physical Robot Learning",
+  "authors": [
+    "Philipp Wu",
+    "Alejandro Escontrela",
+    "Danijar Hafner",
+    "Ken Goldberg",
+    "Pieter Abbeel"
+  ],
+  "venue": "arXiv",
+  "date": "2022-06",
+  "links": {
+    "arxiv": "2206.14176",
+    "project": "https://danijar.com/daydreamer"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Learns directly on physical robots with a world model and no simulator==. A quadruped ==result:learns to roll over, stand and walk in about one hour==.",
+    "ko": "==new:시뮬레이터 없이 실제 로봇에서 월드 모델로 바로 학습==한다. 사족 로봇이 ==result:약 1시간 만에 뒤집기와 일어서기, 걷기를 익혔다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2022 Wu - DayDreamer.pdf",
+    "pdfSha256": "2ee10ae0961bef97ca522bb7ee5b7514e7a918a637dedad569b572b18bccb35e",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2014-cully-robots-that-can-adapt-like-animals",
+  "title": "Robots that can adapt like animals",
+  "authors": [
+    "Antoine Cully",
+    "Jeff Clune",
+    "Danesh Tarapore",
+    "Jean-Baptiste Mouret"
+  ],
+  "venue": "Nature",
+  "date": "2014-07",
+  "links": {
+    "arxiv": "1407.3501",
+    "doi": "10.1038/nature14422",
+    "code": "https://github.com/jbmouret/limbo",
+    "video": "https://youtu.be/T-c17RKh3uE"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance"
+  ],
+  "tldr": {
+    "en": "==new:Uses a behavior-performance map built in simulation to search for a new gait after damage==. A hexapod finds one ==result:3 to 7 times faster than the reference gait in a median of 66 s and 8 trials==.",
+    "ko": "==new:시뮬레이션으로 만든 행동-성능 지도를 이용해 손상된 뒤의 걸음을 찾는다==. 육각 로봇이 ==result:중앙값 66초, 8번 시도 만에 기준보다 3~7배 빠른 보행==을 찾았다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2014 Cully - Robots that can adapt like animals.pdf",
+    "pdfSha256": "ff088dfdb1a7d96a2edc85aa2ab8e4995498a025289be947582c057c3b22a99b",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

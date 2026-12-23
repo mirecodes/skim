@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "2024-duan-aha-failure-vlm",
+  "title": "AHA: A Vision-Language-Model for Detecting and Reasoning Over Failures in Robotic Manipulation",
+  "authors": [
+    "Jiafei Duan",
+    "Wilbert Pumacay",
+    "Nishanth Kumar",
+    "Yi Ru Wang",
+    "Shulin Tian",
+    "Wentao Yuan",
+    "Ranjay Krishna",
+    "Dieter Fox",
+    "Ajay Mandlekar",
+    "Yijie Guo"
+  ],
+  "venue": "ICLR",
+  "date": "2024-10",
+  "links": {
+    "arxiv": "2410.00371",
+    "project": "https://aha-vlm.github.io/"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection"
+  ],
+  "tldr": {
+    "en": "Trains a VLM on ==new:failure data made by deliberately perturbing successful simulated trajectories==. Across three applications, ==result:task success is 21.4% higher than with GPT-4 models==.",
+    "ko": "==new:성공한 시뮬레이션 궤적을 일부러 망가뜨려 만든 실패 데이터==로 VLM을 학습시켰다. 세 응용에서 ==result:평균 과제 성공률이 GPT-4 모델보다 21.4% 높았다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2024 Duan - AHA Failure VLM.pdf",
+    "pdfSha256": "18eab192793d9a59416b8d521bc845f852bbd42d58da61f6ed518d1af1ecd0be",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

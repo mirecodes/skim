@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-wu-vocaloco",
+  "title": "VOCALoco: Viability-Optimized Cost-aware Adaptive Locomotion",
+  "authors": [
+    "Stanley Wu",
+    "Mohamad H. Danesh",
+    "Simon Li",
+    "Hanna Yurchyk",
+    "Amin Abyaneh",
+    "Anas El Houssaini",
+    "David Meger",
+    "Hsiu-Chin Lin"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2025-10",
+  "links": {
+    "arxiv": "2510.23997",
+    "project": "https://sites.google.com/view/vocaloco"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "recoverability",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Predicts each policy's viability and energy cost from the terrain, then picks the cheapest safe one==. On ANYmal-D stairs, the authors report ==result:better robustness and safety than a single end-to-end policy==.",
+    "ko": "==new:지형만 보고 정책별 안전성과 이동 비용을 예측해 알맞은 정책을 고른다==. ANYmal-D의 계단 보행에서 ==result:단일 end-to-end 정책보다 강건하고 안전했다==고 보고한다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Wu - VOCALoco.pdf",
+    "pdfSha256": "a05788b8e112e9b949571f723b40bf4fc2d3107fd21bf1e8b4f9c70e837f8eee",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

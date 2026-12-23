@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-lu-fr-net-fall-recovery",
+  "title": "FR-Net: Learning Robust Quadrupedal Fall Recovery on Challenging Terrains through Mass-Contact Prediction",
+  "authors": [
+    "Yidan Lu",
+    "Yinzhao Dong",
+    "Jiahui Zhang",
+    "Ji Ma",
+    "Peng Lu"
+  ],
+  "venue": "IEEE RA-L",
+  "date": "2025-09",
+  "links": {
+    "arxiv": "2509.11504",
+    "doi": "10.1109/LRA.2025.3569117",
+    "video": "https://youtu.be/rG1Zf7IwJdc"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fall-recovery"
+  ],
+  "tldr": {
+    "en": "==new:Predicts mass distribution and body contacts from proprioception alone== to stand up on rough terrain. At the hardest level, success is ==result:21.8% (rough terrain) and 25.3% (beams) above vanilla PPO==. ==caveat:Simulation figures==.",
+    "ko": "고유감각만으로 ==new:질량 분포와 부위별 접촉 상태를 예측==해 거친 지형에서 일어난다. 최고 난도 성공률이 ==result:기본 PPO보다 거친 지형 21.8%, 빔 25.3% 높았다==. ==caveat:시뮬레이션 수치==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Lu - FR-Net Fall Recovery.pdf",
+    "pdfSha256": "8185bf520cc8d46ec46b19f197aebd34c8b8a3533a83fe12a52da20b86957a5a",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

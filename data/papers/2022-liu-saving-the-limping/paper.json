@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "id": "2022-liu-saving-the-limping",
+  "title": "Saving the Limping: Fault-tolerant Quadruped Locomotion via Reinforcement Learning",
+  "authors": [
+    "Dikai Liu",
+    "Tianwei Zhang",
+    "Jianxiong Yin",
+    "Simon See"
+  ],
+  "venue": "arXiv",
+  "date": "2022-10",
+  "links": {
+    "arxiv": "2210.00474"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "==new:Reproduces joint locking in simulation and merges teacher-student training into one stage==. A real A1 ==result:walks at 0.39 m/s on average with one joint locked==.",
+    "ko": "==new:관절 잠김을 시뮬레이터에 재현하고 teacher-student 학습을 한 단계로 합쳤다==. A1 실물에서 ==result:관절 하나가 잠겨도 평균 0.39m/s로 걸었다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2022 Liu - Saving the Limping.pdf",
+    "pdfSha256": "5c48d71f39b748c7bf2d86f0c5b5bc84f657457e8734cc0bb4399f75d9fec113",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

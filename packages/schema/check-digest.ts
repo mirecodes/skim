@@ -1,0 +1,75 @@
+/**
+ * Rules a schema cannot express. Run after every analysis, before a digest is shown or published.
+ * Errors send the paper to "needs-review". Warnings are shown in the Manage page only.
+ */
+import { Digest, MARK_RE } from "./schema.js";
+
+export type Issue = { level: "error" | "warn"; where: string; message: string };
+
+const normalize = (s: string) =>
+  s.normalize("NFKC").replace(/[\u2212\u2013\u2014]/g, "-").replace(/(\d),(?=\d{3}\b)/g, "$1");
+const numbersIn = (s: string) => normalize(s).match(/\d+(?:\.\d+)?/g) ?? [];
+
+/** @param sourceText full text of the PDF; without it the number check is skipped */
+export function checkDigest(d: Digest, sourceText?: string): Issue[] {
+  const out: Issue[] = [];
+  const add = (level: Issue["level"], where: string, message: string) => out.push({ level, where, message });
+  const known = sourceText ? new Set(numbersIn(sourceText)) : null;
+
+  const prose = (where: string, s: string) => {
+    const kinds = [...s.matchAll(MARK_RE)];
+    if (s.replace(MARK_RE, "").includes("==")) add("error", where, "Broken highlight syntax");
+    for (const k of ["new", "result", "caveat"])
+      if (kinds.filter((m) => m[1] === k).length > 1) add("error", where, `More than one "${k}" highlight in one paragraph`);
+    for (const m of kinds) {
+      if (m[2].length > 120) add("warn", where, "Highlight is longer than a phrase");
+      if (m[1] === "result" && known)
+        for (const n of numbersIn(m[2])) if (!known.has(n)) add("error", where, `Number ${n} is not in the paper's text`);
+    }
+  };
+
+  prose("tldr", d.tldr);
+  for (const [k, v] of Object.entries(d.overview)) prose(`overview.${k}`, v);
+  d.contributions.forEach((s, i) => prose(`contributions[${i}]`, s));
+  d.takeaways.forEach((s, i) => prose(`takeaways[${i}]`, s));
+  d.limitations.forEach((l, i) => prose(`limitations[${i}]`, l.text));
+
+  const figs = new Map(d.figures.map((f) => [f.key, f]));
+  if (d.heroFigure && !figs.has(d.heroFigure)) add("error", "heroFigure", `${d.heroFigure} is not in figures`);
+  for (const f of d.figures) {
+    prose(`figures.${f.key}.finding`, f.finding);
+    if (f.captionCheck === "mismatch") add("error", `figures.${f.key}`, "Image and original caption do not match");
+    if (f.captionCheck === "pending") add("warn", `figures.${f.key}`, "Caption has not been checked against the image");
+    const { x0, y0, x1, y1 } = f.crop;
+    if (!(x0 >= 0 && y0 >= 0 && x1 <= 1 && y1 <= 1 && x0 < x1 && y0 < y1)) add("error", `figures.${f.key}.crop`, "Crop box is outside the page");
+  }
+
+  const used = new Set<string>();
+  d.chapters.forEach((c, ci) => {
+    const at = `chapters[${ci}]`;
+    prose(`${at}.lead`, c.lead);
+    let seen = c.lead;
+    let conditions = false;
+    c.blocks.forEach((b, bi) => {
+      const w = `${at}.blocks[${bi}]`;
+      if (b.type === "text") { prose(w, b.md); seen += " " + b.md; }
+      if (b.type === "conditions") conditions = true;
+      if (b.type === "results") {
+        if (c.kind === "experiment" && !conditions) add("error", w, "Results come before the conditions are defined");
+        b.rows.forEach((r, ri) => {
+          if (r.length !== b.columns.length) add("error", `${w}.rows[${ri}]`, "Row length differs from the header");
+          if (known) for (const cell of r.slice(1)) for (const n of numbersIn(cell)) if (!known.has(n)) add("error", `${w}.rows[${ri}]`, `Number ${n} is not in the paper's text`);
+        });
+        for (const m of b.marks ?? []) if (!b.rows[m.row]?.[m.col]) add("error", w, "Highlight points at a missing cell");
+      }
+      if (b.type === "figure") {
+        used.add(b.key);
+        if (!figs.has(b.key)) add("error", w, `${b.key} is not in figures`);
+        if (!new RegExp(`Fig(?:ure|\\.)?\\s*${b.key.slice(1)}\\b`).test(seen)) add("error", w, `${b.key} is not mentioned in the text before it`);
+      }
+    });
+  });
+  for (const k of figs.keys()) if (!used.has(k) && k !== d.heroFigure) add("warn", `figures.${k}`, "Never placed in a chapter");
+  if (d.figures.length < 2) add("warn", "figures", "Fewer than two figures");
+  return out;
+}

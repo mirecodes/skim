@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2024-hou-active-fault-tolerant-controller",
+  "title": "Multi-Task Learning of Active Fault-Tolerant Controller for Leg Failures in Quadruped robots",
+  "authors": [
+    "Taixian Hou",
+    "Jiaxin Tu",
+    "Xiaofei Gao",
+    "Zhiyan Dong",
+    "Peng Zhai",
+    "Lihua Zhang"
+  ],
+  "venue": "arXiv",
+  "date": "2024-02",
+  "links": {
+    "arxiv": "2402.08996"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "==new:Low-level policies per leg status plus a fault discriminator handle two failed joints in one leg==. ==result:Transfers to a real SOLO8 without further training==.",
+    "ko": "==new:다리 상태별 하위 정책과 고장 판별기를 함께 써서 관절 두 개의 동시 고장을 다룬다==. ==result:SOLO8 실물에 추가 학습 없이 옮겼다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2024 Hou - Active Fault-Tolerant Controller.pdf",
+    "pdfSha256": "8176c1e4224697bb6d9be6ddb225d0af720317cf56f70f0edb040aa5411204ae",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

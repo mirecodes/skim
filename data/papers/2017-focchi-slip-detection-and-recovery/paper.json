@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2017-focchi-slip-detection-and-recovery",
+  "title": "Slip Detection and Recovery for Quadruped Robots",
+  "authors": [
+    "Michele Focchi",
+    "Victor Barasuol",
+    "Marco Frigerio",
+    "Darwin G. Caldwell",
+    "Claudio Semini"
+  ],
+  "venue": "Robotics Research (Springer)",
+  "date": "2017-07",
+  "links": {
+    "doi": "10.1007/978-3-319-60916-4_11",
+    "video": "https://www.youtube.com/watch?v=cNZPRsrwumQ"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "failure-detection",
+    "slip"
+  ],
+  "tldr": {
+    "en": "Finds the slipping foot by comparison with the median stance-foot velocity, then ==new:estimates surface normal and friction and feeds them back to the controller==. ==result:Slip ends within 40 ms of detection==. ==caveat:Simulation only==.",
+    "ko": "지지발 속도의 중앙값과 비교해 슬립을 찾고 ==new:법선과 마찰계수를 추정해 제어에 바로 반영==한다. ==result:감지 후 40ms 안에 슬립을 끝냈다==. ==caveat:시뮬레이션 결과==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2017 Focchi - Slip Detection and Recovery.pdf",
+    "pdfSha256": "eae0056ea376cee775651075d340e11cdc8237ed32b5e5b76c61c3f6a752acda",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "2024-kim-random-joint-masking",
+  "title": "Learning Quadrupedal Locomotion with Impaired Joints Using Random Joint Masking",
+  "authors": [
+    "Mincheol Kim",
+    "Ukcheol Shin",
+    "Jung-Yup Kim"
+  ],
+  "venue": "arXiv",
+  "date": "2024-03",
+  "links": {
+    "arxiv": "2403.00398"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "fault-tolerance",
+    "actuator-fault"
+  ],
+  "tldr": {
+    "en": "==new:Masks random joints during training and estimates joint status from past observations==. ==result:Mean RMSE falls from 0.5787 to 0.1951==. ==caveat:Simulation figures==.",
+    "ko": "==new:학습 중 관절을 무작위로 끄고 과거 관측으로 관절 상태를 추정==한다. ==result:평균 RMSE를 0.5787에서 0.1951로 낮췄다==. ==caveat:시뮬레이션 수치==다."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2024 Kim - Random Joint Masking.pdf",
+    "pdfSha256": "b633a039e150e22992a87c6523eb3a3f5aa79b2e7cd16861bff796930bb92ed9",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}

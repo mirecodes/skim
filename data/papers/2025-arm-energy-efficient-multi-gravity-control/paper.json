@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-arm-energy-efficient-multi-gravity-control",
+  "title": "Energy-Efficient Learning-Based Control of a Legged Robot in Multiple Gravity Environments",
+  "authors": [
+    "Philip Arm",
+    "Oliver Fischer",
+    "Joseph Church",
+    "Adrian Fuhrer",
+    "Hendrik Kolvenbach",
+    "Marco Hutter"
+  ],
+  "venue": "arXiv",
+  "date": "2025-09",
+  "links": {
+    "arxiv": "2509.10128"
+  },
+  "projects": [
+    "rsl"
+  ],
+  "tags": [
+    "low-gravity",
+    "locomotion"
+  ],
+  "tldr": {
+    "en": "==new:Scales reward weights with gravity and penalizes power loss directly==. On hardware, walking power is ==result:23% lower in Earth gravity and 36% lower in simulated lunar gravity== than the baseline.",
+    "ko": "==new:보상 가중치를 중력에 비례해 조절하고 전력 손실에 직접 벌점==을 준다. 실물의 보행 전력이 ==result:기준보다 지구 중력에서 23%, 달 중력 시험에서 36% 줄었다==."
+  },
+  "hero": "hero.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-22T22:45:00Z",
+  "local": {
+    "pdfFile": "2025 Arm - Energy-Efficient Multi-Gravity Control.pdf",
+    "pdfSha256": "e3580a22cb6ec604ffcf24b6b56d20200c2952408c55100d2b7291ba7d5b0ec6",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "none",
+      "model": null,
+      "effort": null,
+      "finishedAt": null,
+      "message": null
+    }
+  }
+}
