@@ -22,9 +22,10 @@
     "robust-locomotion"
   ],
   "tldr": {
-    "en": "A blind quadruped controller is trained with reinforcement learning in ==new:a point-contact granular terrain simulation fast enough for large-scale training==, and it infers the terrain from proprioceptive history. On dry beach sand the real Raibo robot ==result:reaches 3.028 m/s, against 1.652 m/s for privileged learning on rigid terrain==."
+    "en": "A blind quadruped controller is trained with reinforcement learning in ==new:a point-contact granular terrain simulation fast enough for large-scale training==, and it infers the terrain from proprioceptive history. On dry beach sand the real Raibo robot ==result:reaches 3.028 m/s, against 1.652 m/s for privileged learning on rigid terrain==.",
+    "ko": "시각 정보 없이 고유수용성 이력만으로 지형을 추론하는 사족 보행 제어기를 ==new:대규모 학습이 가능할 만큼 빠른 점접촉 입상 지형 시뮬레이션==에서 강화학습으로 학습시킨다. 마른 해변 모래에서 실제 Raibo 로봇은 ==result:3.028 m/s에 도달해 강체 지형에서 privileged learning으로 학습한 기준(1.652 m/s)을 크게 앞선다==."
   },
-  "koSource": null,
+  "koSource": "d62d0bd09fae7676b0a4951a7dd797ff0702bc2f4e34084f9f212d67189ad7b9",
   "hero": "F6.webp",
   "starred": false,
   "visibility": "active",

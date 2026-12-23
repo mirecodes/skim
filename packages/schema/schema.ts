@@ -219,8 +219,14 @@ export const Settings = z.object({
     auto: z.boolean(),
     /** null means the user has not chosen yet, and publishing must refuse to run. */
     figures: z.enum(["all", "open-license-only", "none"]).nullable(),
+    /** Keep stars and read marks in step with the site, through the private repository <repo>-marks. */
+    syncMarks: z.boolean().default(false),
   }),
 });
+
+/** marks.json in the private repository <repo>-marks: what the owner marked, by paper id. Never published. */
+export const Marks = z.record(Id, z.object({ star: z.boolean().optional(), read: z.boolean().optional() }));
+export type Marks = z.infer<typeof Marks>;
 
 /** The only paper fields that may reach GitHub Pages. An allowlist, not a blocklist. */
 export const PublishedPaper = Paper.pick({

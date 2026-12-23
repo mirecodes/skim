@@ -22,9 +22,10 @@
     "biped-humanoid"
   ],
   "tldr": {
-    "en": "The paper models the force of mud on a robot foot as elastic, thixotropic and suction stress, and ==new:gives closed-form 3D forces for three foot shapes==. A passive morphing foot built on this idea ==result:cuts peak suction by 32% and gait energy by 26% against a flat foot== on a walking biped."
+    "en": "The paper models the force of mud on a robot foot as elastic, thixotropic and suction stress, and ==new:gives closed-form 3D forces for three foot shapes==. A passive morphing foot built on this idea ==result:cuts peak suction by 32% and gait energy by 26% against a flat foot== on a walking biped.",
+    "ko": "이 논문은 로봇 발에 작용하는 진흙의 힘을 탄성 응력, 틱소트로픽 응력, 흡착 응력으로 모델링하고 ==new:세 가지 발 형상에 대한 닫힌 형태의 3D 힘을 제시한다==. 이 모델을 바탕으로 만든 수동 모핑 발은 보행하는 이족 로봇에서 ==result:평평한 발에 비해 최대 흡착력을 32%, 보행 에너지를 26% 줄였다==."
   },
-  "koSource": null,
+  "koSource": "0414e99e6545a838fc2cdbc0fd2cb9de2eed4f0a4d8a3c8415280af99bbbbef3",
   "hero": "F3.webp",
   "starred": false,
   "visibility": "active",

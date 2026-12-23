@@ -23,9 +23,10 @@
     "unstable-ground"
   ],
   "tldr": {
-    "en": "When a quadruped loses a leg on sand, a planner ==new:rolls out 1,024 scaled versions of the RL action in a world model conditioned on estimated terrain and fault==, and applies the best one. On a real Go2 with one leg locked, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 9/12 for fault-randomized RL==."
+    "en": "When a quadruped loses a leg on sand, a planner ==new:rolls out 1,024 scaled versions of the RL action in a world model conditioned on estimated terrain and fault==, and applies the best one. On a real Go2 with one leg locked, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 9/12 for fault-randomized RL==.",
+    "ko": "사족보행 로봇이 모래 위에서 다리 하나를 잃으면 플래너가 ==new:추정한 지형과 고장 정보를 조건으로 하는 월드 모델 안에서 RL 행동을 스케일한 1,024개 버전을 롤아웃==하고 가장 좋은 것을 적용한다. 다리 하나를 잠근 실제 Go2에서 ==result:12/12회 시도에서 회복했으며 플래너가 없을 때는 11/12 고장 무작위화 RL은 9/12였다==."
   },
-  "koSource": null,
+  "koSource": "5f2a90ded81855bf5d98cfcc2c415ccdbe0c6f9be6247aacf8aa551563639a17",
   "hero": "F2.webp",
   "starred": false,
   "visibility": "active",

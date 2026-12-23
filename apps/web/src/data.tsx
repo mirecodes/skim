@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Digest, Library, Paper, PublishedEntry } from "../../../packages/schema/schema";
 import { T, type Lang, type Strings } from "./i18n";
+import { useMarks, type MarksSync } from "./marks";
+import { store } from "./store";
 
 export const LOCAL = __LOCAL__;
 
@@ -10,6 +12,8 @@ export type Item = PublishedEntry & {
   visibility?: Paper["visibility"];
   trashedAt?: string | null;
   local?: Paper["local"];
+  /** Published site, signed in: the owner's own read mark. */
+  read?: boolean;
 };
 
 type Index = { mode: string; library: Library; papers: Item[]; errors?: string[] };
@@ -28,22 +32,6 @@ export type Prefs = {
   theme: "auto" | "light" | "dark";
 };
 const DEFAULT_PREFS: Prefs = { lang: "en", proj: "all", view: "time", status: "", star: false, hidden: false, tags: [], skim: false, font: 17, theme: "auto" };
-
-export const store = {
-  get<T>(k: string, d: T): T {
-    try {
-      const v = localStorage.getItem(k);
-      return v == null ? d : (JSON.parse(v) as T);
-    } catch {
-      return d;
-    }
-  },
-  set(k: string, v: unknown) {
-    try {
-      localStorage.setItem(k, JSON.stringify(v));
-    } catch {}
-  },
-};
 
 export async function api<R = unknown>(method: string, url: string, body?: unknown): Promise<R> {
   const isForm = body instanceof FormData;
@@ -75,6 +63,11 @@ type Ctx = {
   toast: (msg: string, undo?: () => void) => void;
   queue: QueueSnapshot | null;
   patch: (id: string, patch: Record<string, unknown>) => Promise<void>;
+  /** Published site: the owner's marks. */
+  sync: MarksSync;
+  /** May this browser star papers and mark them read? The local app always; the site once signed in. */
+  canMark: boolean;
+  star: (id: string, on: boolean) => void;
 };
 
 export type JobView = {
@@ -89,7 +82,7 @@ const AppCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useApp = () => useContext(AppCtx);
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [index, setIndex] = useState<Index | null>(null);
+  const [loaded, setIndex] = useState<Index | null>(null);
   const [failed, setFailed] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(() => {
     const p = { ...DEFAULT_PREFS, ...store.get<Partial<Prefs>>("skim:prefs", {}) };
@@ -116,6 +109,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setToast(null), undo ? 9000 : 3500);
   }, []);
+
+  const sync = useMarks(toast);
+  const canMark = LOCAL || sync.signedIn;
+  const index = useMemo(
+    () => (LOCAL || !loaded || !sync.signedIn ? loaded : { ...loaded, papers: loaded.papers.map((p) => ({ ...p, starred: sync.marks[p.id]?.star ?? p.starred, read: !!sync.marks[p.id]?.read })) }),
+    [loaded, sync.signedIn, sync.marks],
+  );
 
   const setPrefs = useCallback((p: Partial<Prefs>) => {
     setPrefsState((old) => {
@@ -157,10 +157,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [index, reload, toast],
   );
 
+  const star = (id: string, on: boolean) => (LOCAL ? void patch(id, { starred: on }) : sync.set({ [id]: { star: on } }));
+
   const papers = useMemo(() => (index?.papers ?? []).filter((p) => (p.visibility ?? "active") === "active"), [index]);
 
   return (
-    <AppCtx.Provider value={{ index, failed, papers, reload, prefs, setPrefs, t, toast, queue, patch }}>
+    <AppCtx.Provider value={{ index, failed, papers, reload, prefs, setPrefs, t, toast, queue, patch, sync, canMark, star }}>
       {children}
       {toastState && (
         <div className="toast" role="status">
@@ -184,8 +186,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 /* ---------- small helpers shared by the screens ---------- */
 
 export const authorsShort = (a: string[]) => (a.length > 3 ? `${a.slice(0, 3).join(", ")} et al.` : a.join(", "));
-/** Reading status is local only, so the public site never shows a paper as read. */
-export const isRead = (p?: Item) => p?.local?.readingStatus === "done";
+/** Reading status is never published: the site knows it only in a browser where the owner signed in. */
+export const isRead = (p?: Item) => (LOCAL ? p?.local?.readingStatus === "done" : !!p?.read);
 export const dateLabel =(d: string | null) => (d ?? "").replace("-", ".");
 export const tldrOf = (p: Item, lang: Lang) => (lang === "ko" && p.tldr.ko) || p.tldr.en;
 

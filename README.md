@@ -56,6 +56,18 @@ git add -A && git commit -m "Update papers" && git push   # data/를 main에도 
 
 `--yes --push` 없이 실행하면 무엇이 바뀌는지만 보여 준다. 앱에서는 관리 → Publish. 사이트 반영까지 1~2분 걸린다.
 
+### 사이트에서 별표, 읽음 표시하기
+
+사이트에서 Settings → **My marks** → **Sign in**. 기기마다 처음 한 번만 한다.
+
+1. **Create a token on GitHub** 링크를 연다. 이름, 권한(Contents: Read and write), 기한은 채워져 있다.
+2. Repository access에서 **Only select repositories** → `skim-marks`를 고르고 **Generate token**.
+3. `github_pat_`로 시작하는 문자열을 복사해 사이트에 붙여 넣는다.
+
+표시는 비공개 저장소 `mirecodes/skim-marks`의 `marks.json`에 저장되고, 앱이 켜져 있으면 2분 안에 서로 맞춰진다(관리 → Settings에서 끌 수 있다). 토큰은 그 브라우저에만 저장된다. 기기를 잃어버리면 GitHub → Settings → Developer settings에서 그 토큰을 지운다. 로그인하지 않은 방문자에게는 표시 버튼이 보이지 않는다.
+
+### 올라가지 않는 것
+
 숨긴 논문, 휴지통, 검토가 필요한 요약, 메모, PDF, 읽기 상태는 올라가지 않는다. 하나라도 섞이면 발행이 멈춘다.
 
 ## 파일 위치

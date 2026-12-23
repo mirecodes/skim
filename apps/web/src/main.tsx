@@ -16,6 +16,7 @@ import { HashRouter, Route, Routes, useLocation, useParams } from "react-router"
 import { AppProvider } from "./data";
 import { Gallery } from "./Gallery";
 import { Reader } from "./Reader";
+import { Sync } from "./Sync";
 import { DropZone } from "./ui";
 
 // Removed from the public build: __LOCAL__ is the constant false there, so the import is dead code.
@@ -38,7 +39,7 @@ function ReaderRoute() {
 function ScrollTop() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (pathname.startsWith("/manage")) window.scrollTo(0, 0); // the gallery and reader restore their own position
+    if (pathname.startsWith("/manage") || pathname === "/sync") window.scrollTo(0, 0); // the gallery and reader restore their own position
   }, [pathname]);
   return null;
 }
@@ -52,6 +53,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<Gallery />} />
           <Route path="/read/:id" element={<ReaderRoute />} />
           {Manage && <Route path="/manage/:tab?" element={<Suspense fallback={null}><Manage /></Suspense>} />}
+          {!__LOCAL__ && <Route path="/sync" element={<Sync />} />}
           <Route path="*" element={<Gallery />} />
         </Routes>
         {__LOCAL__ && <DropZone />}

@@ -62,9 +62,14 @@ export const StarIcon = () => (
 
 /** Changes to one or more papers, shared by the gallery's select bar and the reader. */
 export function usePaperActions() {
-  const { index, t, toast, reload } = useApp();
+  const { index, t, toast, reload, sync } = useApp();
   /** `done` runs once the server has agreed, before the library reloads. */
   const bulk = async (ids: string[], action: string, value?: string, done?: () => void) => {
+    if (!LOCAL) { // the published site can only mark papers read
+      if (action === "status") sync.set(Object.fromEntries(ids.map((id) => [id, { read: value === "done" }])));
+      done?.();
+      return true;
+    }
     try {
       await api("POST", "api/papers/bulk", { ids, action, value });
       done?.();
@@ -114,7 +119,7 @@ export function Seg<K extends string>({ label, icon, value, options, onChange }:
 
 /** Settings drops down a small panel: summary language, theme and, in the local app, the Manage screen. */
 function SettingsMenu() {
-  const { t, prefs, setPrefs } = useApp();
+  const { t, prefs, setPrefs, sync } = useApp();
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     const close = (e: Event) => {
@@ -133,6 +138,7 @@ function SettingsMenu() {
       <div className="panel">
         <div className="opt"><span>{t.summaryLang}</span><Seg label={t.summaryLang} value={prefs.lang} options={{ en: "EN", ko: "한국어" }} onChange={(lang) => setPrefs({ lang })} /></div>
         <div className="opt"><span>{t.theme}</span><Seg label={t.theme} value={prefs.theme} options={t.themes} onChange={(theme) => setPrefs({ theme })} /></div>
+        {!LOCAL && <div className="opt"><span>{t.myMarks}</span><Link className="ib" to="/sync">{sync.signedIn ? t.syncOn : t.signIn}</Link></div>}
       </div>
     </details>
   );

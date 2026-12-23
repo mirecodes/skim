@@ -23,9 +23,9 @@
   ],
   "tldr": {
     "en": "==new:A recovery policy that uses learned terrain imagination to stand up on stairs and slopes==. Tested on several terrains in simulation and on hardware. ==caveat:The abstract gives no quantitative results==.",
-    "ko": "==new:학습한 지형 상상을 이용해 계단과 경사에서도 일어나는 회복 정책==이다. 시뮬레이션과 실물의 여러 지형에서 시험했다. ==caveat:초록에는 정량 수치가 없다==."
+    "ko": "DreamRiser는 넘어진 4족 보행 로봇이 다시 일어서게 하는 단일 강화학습 정책으로 ==new:고유수용 감각만으로 지형을 추론한다==. 시뮬레이션에서 ==result:중간 난이도 계단의 복구 성공률은 약 80 %로 baseline의 약 50 %보다 높다== (값은 그래프에서 읽은 것이다)."
   },
-  "koSource": null,
+  "koSource": "4f74286100f982da1310c6124354e1a261d73315d393390c8aedc1edb34fa62c",
   "hero": "F3.webp",
   "starred": false,
   "visibility": "active",

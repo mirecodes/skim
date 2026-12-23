@@ -22,8 +22,9 @@
   ],
   "tldr": {
     "en": "A 1D CNN reads 150 ms of proprioception and ==new:classifies all 16 slip combinations of the four feet at once==. ==result:Accuracy exceeds 95% in every test scenario==. ==caveat:Webots simulation only==.",
-    "ko": "150ms 분량의 고유감각 신호를 1D CNN에 넣어 ==new:네 발의 슬립 조합 16가지를 한 번에 분류==한다. ==result:모든 평가 시나리오에서 정확도 95%를 넘겼다==. ==caveat:Webots 시뮬레이션 결과==다."
+    "ko": "1D CNN이 고유수용 감각 신호의 150 스텝 윈도를 읽어 ==new:네 발의 슬립 조합 16가지를 한 번에 분류한다==. Webots에서 ==result:accuracy는 다섯 시나리오에서 0.9503~0.9789이고 baseline은 0.7907~0.8416이다==."
   },
+  "koSource": "1045c2d41d4390031421d8f1368bf7806498ae29de026c715d25f1369be95d1e",
   "hero": "hero.webp",
   "starred": false,
   "visibility": "active",

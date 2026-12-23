@@ -14,6 +14,7 @@ import { z } from "zod";
 import { Settings } from "../../../packages/schema/schema.js";
 import { isPdf } from "./extract.js";
 import * as lib from "./library.js";
+import { githubMarks, syncMarks } from "./marks.js";
 import { autoPublish, buildSite, hasChanges, plan, publish, status as publishStatus } from "./publish.js";
 import { Queue } from "./queue.js";
 import { REPO, getPaths, loadSettings, saveSettings, sha256, sha256File } from "./store.js";
@@ -91,12 +92,39 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
         notice(`Automatic publish failed: ${e.message}`);
       }),
   });
+  // Stars and read marks made on the site: fetched now, every two minutes, and a moment after a change here.
+  let marksError: string | null = null, marksAt: string | null = null, marksBusy = false;
+  let marksTimer: NodeJS.Timeout | undefined;
+  const marksIn = (ms: number) => {
+    clearTimeout(marksTimer);
+    marksTimer = setTimeout(async () => {
+      const s = S();
+      if (marksBusy || !s.publish.syncMarks || !s.publish.repo) return marksIn(120_000);
+      marksBusy = true;
+      try {
+        if (await syncMarks(s, githubMarks(s.publish.repo))) {
+          fire("library");
+          autoRun();
+        }
+        marksError = null;
+        marksAt = new Date().toISOString();
+      } catch (e) {
+        marksError = (e as Error).message; // often just offline; shown on the Publish tab
+      } finally {
+        marksBusy = false;
+        marksIn(120_000);
+      }
+    }, ms);
+    marksTimer.unref();
+  };
   const changed = () => {
     fire("library");
     autoRun();
+    marksIn(marksBusy ? 6_000 : 3_000);
   };
   queue.on("finished", changed);
   autoRun(); // whatever changed just before the app was closed
+  marksIn(1_000);
 
   /* ---------- data, read by the app in the same shape as on GitHub Pages ---------- */
 
@@ -248,9 +276,10 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
     if (next.pdfDir !== before.pdfDir) fire("restart-watcher", next.pdfDir);
     queue.tick();
     autoRun(); // it may just have been switched on
+    marksIn(1_000);
     return c.json(S());
   });
-  app.get("/api/publish", (c) => c.json({ ...publishStatus(), auto: S().publish.auto, autoError }));
+  app.get("/api/publish", (c) => c.json({ ...publishStatus(), auto: S().publish.auto, autoError, marks: { on: S().publish.syncMarks, at: marksAt, error: marksError } }));
   app.post("/api/publish/preview", async (c) => {
     const r = await inTurn(() => buildSite(S()));
     return c.json({ changes: r.changes, problems: r.problems, papers: r.index.papers.length, excluded: r.excluded.length });

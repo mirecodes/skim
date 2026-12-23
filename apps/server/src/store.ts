@@ -72,7 +72,7 @@ export function defaultSettings(p: { dataDir: string; pdfDir: string }): Setting
     maxConcurrentJobs: 4,
     autoAnalyzeNewPdfs: true,
     useApiKey: false,
-    publish: { repo: null, branch: "gh-pages", basePath: "./", auto: false, figures: null },
+    publish: { repo: null, branch: "gh-pages", basePath: "./", auto: false, figures: null, syncMarks: false },
   };
 }
 

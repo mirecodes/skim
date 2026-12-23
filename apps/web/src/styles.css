@@ -257,6 +257,14 @@ thead th { border-bottom: 2px solid var(--line); font-weight: 700; white-space: 
 .reader.skim .prose:not(:has(.mk)) { display: none; }
 .reader.skim .prose .mk { display: table; margin: 0 0 6px; }
 
+/* ---------- sign-in for the owner's marks (published site) ---------- */
+.syncpage { max-width: 640px; padding-top: 14px; }
+.syncpage h1 { font-size: 34px; margin: 14px 0 12px; line-height: 1.15; }
+.syncpage li { margin-bottom: 8px; }
+.syncpage form { display: grid; gap: 14px; justify-items: start; margin-top: 22px; }
+.syncpage label { width: 100%; }
+.syncpage .err { margin: 0; }
+
 /* ---------- manage ---------- */
 .bulk { padding: 14px 0; position: sticky; top: 0; background: var(--bg); z-index: 5; }
 .grid { font-size: 14px; }

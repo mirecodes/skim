@@ -22,9 +22,10 @@
     "biped-humanoid"
   ],
   "tldr": {
-    "en": "A GRU network finds which joints have lost part of their torque, and ==new:an adaptive law then refines the loss estimate for those joints only==, so that an MPC and whole-body controller can compensate. On a real Unitree A1, ==result:GRUFD-FTC has the lowest linear velocity error, ahead of GRU-only and FTC-only==."
+    "en": "A GRU network finds which joints have lost part of their torque, and ==new:an adaptive law then refines the loss estimate for those joints only==, so that an MPC and whole-body controller can compensate. On a real Unitree A1, ==result:GRUFD-FTC has the lowest linear velocity error, ahead of GRU-only and FTC-only==.",
+    "ko": "GRU 네트워크가 토크 일부를 잃은 관절을 찾아내면 ==new:적응 법칙이 해당 관절에 대해서만 손실 추정값을 정밀하게 보정하고==, MPC와 whole-body controller가 이를 보상한다. 실제 Unitree A1에서 ==result:GRUFD-FTC는 선속도 오차가 가장 낮았으며 GRU-only와 FTC-only보다 우수했다==."
   },
-  "koSource": null,
+  "koSource": "529fc8e44d4e45364a8224b74936aaf64858600aef826fc56d7e1604324f42f8",
   "hero": "F2.webp",
   "starred": false,
   "visibility": "active",

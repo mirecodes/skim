@@ -417,7 +417,7 @@ function HiddenOrTrash({ kind }: { kind: "hidden" | "trashed" }) {
 
 /* ---------- Publish ---------- */
 
-type Status = { lastPublishedAt: string | null; commit: string | null; pushedAt: string | null; url: string | null; papers: number; auto: boolean; autoError: string | null };
+type Status = { lastPublishedAt: string | null; commit: string | null; pushedAt: string | null; url: string | null; papers: number; auto: boolean; autoError: string | null; marks: { on: boolean; at: string | null; error: string | null } };
 type Preview = { changes: { added: string[]; changed: string[]; removed: string[] }; problems: string[]; papers: number; excluded: number };
 
 function Publish() {
@@ -442,6 +442,7 @@ function Publish() {
         <dt>{ko ? "그림 공개 범위" : "Figures"}</dt><dd>{s?.publish.figures ?? (ko ? "아직 안 정함 (정해야 발행 가능)" : "not chosen yet (required)")}</dd>
         <dt>{ko ? "마지막 발행" : "Last published"}</dt><dd>{st?.lastPublishedAt ? `${st.lastPublishedAt.slice(0, 16).replace("T", " ")} · ${st.papers}` : "—"}{st?.pushedAt ? (ko ? " · GitHub에 올림" : " · pushed") : ""}</dd>
         <dt>Automatic</dt><dd>{st?.auto ? "On: about a minute after the last analysis, translation or edit, at most every 10 minutes" : "Off: switch it on in Settings"}</dd>
+        <dt>Stars and read marks</dt><dd>{!st?.marks.on ? "Not synced: switch it on in Settings" : st.marks.error ? `Could not sync: ${st.marks.error}` : `Synced with the site through ${s?.publish.repo}-marks (private)`}</dd>
         <dt>URL</dt><dd>{st?.url ? <a href={st.url} target="_blank" rel="noopener noreferrer">{st.url}</a> : "—"}</dd>
       </dl>
       {st?.autoError && <div className="warnbox"><b>The last automatic publish failed</b><p>{st.autoError}</p></div>}
@@ -520,6 +521,7 @@ function SettingsTab() {
         </select>
       </label>
       <label className="check"><input type="checkbox" checked={s.publish.auto} onChange={(e) => pub({ auto: e.target.checked })} /> {ko ? "자동 발행" : "Publish automatically"}</label>
+      <label className="check full"><input type="checkbox" checked={s.publish.syncMarks} onChange={(e) => pub({ syncMarks: e.target.checked })} /> Sync stars and read marks with the site (needs the private repository {s.publish.repo ?? "user/skim"}-marks)</label>
       <div className="full row"><button className="pill solid">{ko ? "저장" : "Save"}</button></div>
     </form>
   );

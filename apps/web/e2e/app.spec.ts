@@ -142,6 +142,9 @@ test("reader: Korean falls back to English and says so", async ({ page }) => {
   await page.getByRole("button", { name: "한국어" }).first().click();
   await expect(page.getByText("There is no Korean translation yet, so this is shown in English.")).toBeVisible();
   await expect(page.getByRole("link", { name: /All papers/ })).toBeVisible(); // the interface stays English
+  await page.goto("#/read/2026-shete-hierarchical-tip-over-prediction"); // translated
+  await expect(page.locator(".chapter .prose").first()).toContainText(/[가-힣]/);
+  await expect(page.getByText("There is no Korean translation yet")).toHaveCount(0);
   await page.getByRole("button", { name: "EN" }).first().click();
 });
 

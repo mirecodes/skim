@@ -22,9 +22,10 @@
     "biped-humanoid"
   ],
   "tldr": {
-    "en": "SGMA mirrors the collected trajectories of a legged robot and ==new:replays the mirrored observations through the policy's recurrent memory==, so joint failures in other legs and payloads at other body positions are learned without simulating them. On these never-simulated tasks it reaches ==result:normalized returns of 0.86 to 0.99, against ~0.28 (Fig. 6) or less without augmentation==."
+    "en": "SGMA mirrors the collected trajectories of a legged robot and ==new:replays the mirrored observations through the policy's recurrent memory==, so joint failures in other legs and payloads at other body positions are learned without simulating them. On these never-simulated tasks it reaches ==result:normalized returns of 0.86 to 0.99, against ~0.28 (Fig. 6) or less without augmentation==.",
+    "ko": "SGMA는 수집한 다리 로봇의 궤적을 좌우 대칭으로 변환하고 ==new:변환한 관측을 정책의 순환 메모리에 다시 통과시켜== 다른 다리의 관절 고장과 다른 몸체 위치의 페이로드를 시뮬레이션 없이 학습한다. 시뮬레이션하지 않은 이 과제들에서 ==result:정규화 반환값 0.86~0.99를 달성하며 증강이 없으면 ~0.28 (Fig. 6) 이하에 그친다==."
   },
-  "koSource": null,
+  "koSource": "6c199be6e6cd61f48ac8af6f17ef7537d0f6fd436140641ae2c4847aa197bd7a",
   "hero": "F3.webp",
   "starred": false,
   "visibility": "active",

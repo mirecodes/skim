@@ -9,7 +9,7 @@ const weekOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() 
 const SelectIcon = () => <Svg d="M4 4h16v16H4zM8 12l3 3 5-6" />;
 
 export function Gallery() {
-  const { index, failed, papers: active, prefs: S, setPrefs, t, patch, queue, toast } = useApp();
+  const { index, failed, papers: active, prefs: S, setPrefs, t, star, canMark, queue, toast } = useApp();
   const papers = LOCAL && S.hidden ? (index?.papers ?? []).filter((p) => p.visibility !== "trashed") : active;
   const [q, setQ] = useState("");
   const [picking, setPicking] = useState(false);
@@ -32,7 +32,8 @@ export function Gallery() {
   const readPicked = async () => {
     const before = new Map<string, string[]>(); // each earlier status -> its papers, for Undo
     for (const id of picked) {
-      const s = papers.find((p) => p.id === id)?.local?.readingStatus ?? "unset";
+      const p = papers.find((p) => p.id === id);
+      const s = p?.local?.readingStatus ?? (isRead(p) ? "done" : "unset");
       before.set(s, [...(before.get(s) ?? []), id]);
     }
     if (!(await bulk(picked, "status", allRead ? "unset" : "done"))) return;
@@ -59,13 +60,13 @@ export function Gallery() {
     const r = inP.filter(
       (p) =>
         (!S.star || p.starred) &&
-        (!LOCAL || !S.status || (p.local?.readingStatus === "done") === (S.status === "read")) &&
+        (!canMark || !S.status || isRead(p) === (S.status === "read")) &&
         selTags.every((x) => known(p).includes(x)) &&
         w.every((x) => [p.title, p.authors.join(" "), p.venue, plain(p.tldr.en), plain(p.tldr.ko), known(p).map(tname).join(" "), p.links.arxiv].join(" ").toLowerCase().includes(x)),
     );
     return r.sort((a, b) => Number(b.starred) - Number(a.starred) || a.title.localeCompare(b.title)); // inside each year or tag: starred first, then A-Z
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inP, q, S.star, S.status, selTags.join(), tags]);
+  }, [inP, q, S.star, S.status, canMark, selTags.join(), tags]);
 
   const tagCounts = tags
     .map((g) => ({ ...g, n: inP.filter((p) => known(p).includes(g.id)).length }))
@@ -140,9 +141,9 @@ export function Gallery() {
             <StarIcon /><span>{inP.filter((p) => p.starred).length}</span>
           </button>
           {LOCAL && <button className="ib all-f" aria-pressed={S.hidden} title={t.showAllHint} onClick={() => setPrefs({ hidden: !S.hidden })}><Svg d={EYE} /><span>{t.showAll}</span></button>}
-          {LOCAL && <Seg label={t.readFilter} icon={<ReadIcon />} value={S.status} options={t.reads} onChange={(status) => setPrefs({ status })} />}
+          {canMark && <Seg label={t.readFilter} icon={<ReadIcon />} value={S.status} options={t.reads} onChange={(status) => setPrefs({ status })} />}
           <Seg label={t.groupBy} icon={<SortIcon />} value={S.view} options={t.groups} onChange={(view) => setPrefs({ view })} />
-          {LOCAL && <button className="ib" aria-pressed={picking} onClick={() => (picking ? stopPicking() : setPicking(true))}><SelectIcon /><span>{t.select}</span></button>}
+          {canMark && <button className="ib" aria-pressed={picking} onClick={() => (picking ? stopPicking() : setPicking(true))}><SelectIcon /><span>{t.select}</span></button>}
         </div>
       </div>
       <div className="tagrow">
@@ -177,7 +178,7 @@ export function Gallery() {
                     <div>
                       <div className="cards">
                         {(cut ? g.items.slice(0, 6) : g.items).map((p) => (
-                          <Card key={p.id} p={p} onRead={picking ? pick : read} picked={picking ? picked.includes(p.id) : undefined} onTag={toggleTag} tname={tname} known={known(p)} onStar={(v) => void patch(p.id, { starred: v })} />
+                          <Card key={p.id} p={p} onRead={picking ? pick : read} picked={picking ? picked.includes(p.id) : undefined} onTag={toggleTag} tname={tname} known={known(p)} onStar={(v) => star(p.id, v)} />
                         ))}
                       </div>
                       {cut && <button className="textb more" onClick={() => setOpen({ ...open, [g.key]: true })}>{t.more(g.items.length - 6)}</button>}
@@ -189,10 +190,10 @@ export function Gallery() {
       {picking && (
         <div className="pickbar" role="region" aria-label={t.select}>
           <span>{t.selected(picked.length)}</span>
-          <button className="act" disabled={!picked.length} onClick={() => void analyzePicked()}><Svg d={SPARK} />{t.analyze}</button>
+          {LOCAL && <button className="act" disabled={!picked.length} onClick={() => void analyzePicked()}><Svg d={SPARK} />{t.analyze}</button>}
           <button className="act" disabled={!picked.length} onClick={() => void readPicked()}><Svg d={READ} />{allRead ? t.reads.unread : t.reads.read}</button>
-          <button className="act" disabled={!picked.length} onClick={() => void move(picked, allHidden ? "unhide" : "hide", stopPicking)}><Svg d={allHidden ? EYE : EYE_OFF} />{allHidden ? t.unhide : t.hide}</button>
-          <button className="act bad" disabled={!picked.length} onClick={() => void move(picked, "trash", stopPicking)}><Svg d={TRASH} />{t.del}</button>
+          {LOCAL && <button className="act" disabled={!picked.length} onClick={() => void move(picked, allHidden ? "unhide" : "hide", stopPicking)}><Svg d={allHidden ? EYE : EYE_OFF} />{allHidden ? t.unhide : t.hide}</button>}
+          {LOCAL && <button className="act bad" disabled={!picked.length} onClick={() => void move(picked, "trash", stopPicking)}><Svg d={TRASH} />{t.del}</button>}
           <button className="act" onClick={stopPicking}>{t.cancel}</button>
         </div>
       )}
@@ -213,7 +214,7 @@ function PendingCard({ j }: { j: JobView }) {
 }
 
 function Card({ p, onRead, onTag, onStar, tname, known, picked }: { p: Item; onRead: (id: string) => void; onTag: (id: string) => void; onStar: (v: boolean) => void; tname: (id: string) => string; known: string[]; picked?: boolean }) {
-  const { t, prefs } = useApp();
+  const { t, prefs, canMark } = useApp();
   const done = isRead(p);
   const status = LOCAL && !done ? t.st[p.local?.readingStatus ?? ""] : undefined; // read papers carry the badge instead
   const cls = ["card", !p.digests.en && "raw", p.starred && "starred", done && "read", picked && "picked"].filter(Boolean).join(" ");
@@ -223,7 +224,7 @@ function Card({ p, onRead, onTag, onStar, tname, known, picked }: { p: Item; onR
       <button className="fig" onClick={() => onRead(p.id)} aria-label={p.title}>
         {p.hero && p.figures ? <img loading="lazy" alt="" src={figUrl(p.id, p.hero)} /> : <span>{t.noFig}</span>}
       </button>
-      {LOCAL ? (
+      {canMark ? (
         <button className="star" aria-pressed={p.starred} aria-label={`${t.star}: ${p.title}`} onClick={() => onStar(!p.starred)}><StarIcon /></button>
       ) : (
         p.starred && <span className="star" aria-label={t.starred} data-on="true"><StarIcon /></span>

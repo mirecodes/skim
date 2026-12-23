@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Digest } from "../../../packages/schema/schema";
-import { LOCAL, api, dateLabel, figUrl, galleryOrder, isRead, linksOf, loadDigest, store, tldrOf, useApp, type Item } from "./data";
+import { LOCAL, api, dateLabel, figUrl, galleryOrder, isRead, linksOf, loadDigest, tldrOf, useApp, type Item } from "./data";
+import { store } from "./store";
 import { EYE, EYE_OFF,Inline, Prose, READ, Seg, StarIcon, Svg, TRASH, Tex, usePaperActions } from "./ui";
 
 type Block = Digest["chapters"][number]["blocks"][number];
@@ -9,7 +10,7 @@ type Fig = Digest["figures"][number];
 
 export function Reader() {
   const { id = "" } = useParams();
-  const { index, prefs, setPrefs, patch, t, toast } = useApp();
+  const { index, prefs, setPrefs, star, canMark, t, toast } = useApp();
   const { bulk, move } = usePaperActions();
   const nav = useNavigate();
   const p = index?.papers.find((x) => x.id === id);
@@ -124,16 +125,16 @@ export function Reader() {
         <div className="toolbar-in">
           <Link className="back" to="/">← {t.back}</Link>
           <div className="row">
-            {LOCAL && (
+            {canMark && (
               <>
-                <button className="ib star-f" aria-label={t.star} title={t.star} aria-pressed={p.starred} onClick={() => void patch(p.id, { starred: !p.starred })}><StarIcon /><span className="tx">{t.star}</span></button>
+                <button className="ib star-f" aria-label={t.star} title={t.star} aria-pressed={p.starred} onClick={() => star(p.id, !p.starred)}><StarIcon /><span className="tx">{t.star}</span></button>
                 <button className="ib read-f" aria-label={t.reads.read} title={t.reads.read} aria-pressed={isRead(p)} onClick={() => void bulk([p.id], "status", isRead(p) ? "unset" : "done")}><Svg d={READ} /><span className="tx">{t.reads.read}</span></button>
-                {p.visibility === "hidden" ? (
+                {!LOCAL ? null : p.visibility === "hidden" ? (
                   <button className="ib" aria-label={t.unhide} title={t.unhide} onClick={() => void move([p.id], "unhide")}><Svg d={EYE} /><span className="tx">{t.unhide}</span></button>
                 ) : (
                   <button className="ib" aria-label={t.hide} title={t.hide} onClick={() => void move([p.id], "hide", () => nav("/"))}><Svg d={EYE_OFF} /><span className="tx">{t.hide}</span></button>
                 )}
-                <button className="ib bad" aria-label={t.del} title={t.del} onClick={() => void move([p.id], "trash", () => nav("/"))}><Svg d={TRASH} /><span className="tx">{t.del}</span></button>
+                {LOCAL && <button className="ib bad" aria-label={t.del} title={t.del} onClick={() => void move([p.id], "trash", () => nav("/"))}><Svg d={TRASH} /><span className="tx">{t.del}</span></button>}
                 <span className="sep" />
               </>
             )}

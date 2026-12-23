@@ -21,9 +21,9 @@
   ],
   "tldr": {
     "en": "Two separately trained networks read the same half second of IMU data, one predicting tip-over and one checking whether the motion looks normal, and ==new:their outputs meet only in a rule-based decision layer that warns or brakes==. On recorded Asguardv4 rover data, ==result:the combined system predicts 121 of 124 tip-overs, against 110 for the best single model==, with a median lead time of 1.82 s.",
-    "ko": "IMU만으로 로버의 전복을 예측한다. ==new:느린 불안정과 이상 동역학을 두 모델로 따로 학습==하고 결정 단계에서만 합친다. ==result:전복 124건 중 121건을 중앙값 1.82초 앞서 예측==했다."
+    "ko": "별도로 학습한 두 네트워크가 같은 0.5초 분량의 IMU 데이터를 읽는다. 하나는 전복을 예측하고 다른 하나는 움직임이 정상인지 확인하며 ==new:두 출력은 경고나 제동을 결정하는 규칙 기반 결정 계층에서만 만난다==. 기록된 Asguardv4 로버 데이터에서 ==result:결합 시스템은 124건의 전복 중 121건을 예측했고 가장 좋은 단일 모델은 110건이었다==. 중앙값 리드 타임은 1.82 s이다."
   },
-  "koSource": null,
+  "koSource": "94c9dee78c0ffc18564ec68be00b350412dea7646795f314042e9f9f66398b24",
   "hero": "F2.webp",
   "starred": true,
   "visibility": "active",
