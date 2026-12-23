@@ -16,8 +16,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "==new:Masks random joints during training and estimates joint status from past observations==. ==result:Mean RMSE falls from 0.5787 to 0.1951==. ==caveat:Simulation figures==.",

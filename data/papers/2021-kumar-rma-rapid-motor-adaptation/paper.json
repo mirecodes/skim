@@ -18,7 +18,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:An adaptation module infers the environment from the last 0.5 s of history==. In simulation, ==result:success is 73.5% against 62.4% for the strongest baseline==.",

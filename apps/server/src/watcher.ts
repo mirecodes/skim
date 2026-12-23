@@ -36,12 +36,12 @@ export function watchPdfs(dir: string, dataDir: string, queue: Queue, notice: (m
       if (ready) notice(`Not a PDF, ignored: ${name}`);
       return;
     }
+    if (queue.knownPdfs().has(name) || queue.jobs.some((j) => j.state !== "cancelled" && j.pdf === name)) return; // e.g. uploaded: queued already
     try {
       if (!(await isPdf(file))) return notice(`Not a valid PDF, ignored: ${name}`);
       const sha = hashOf(file);
       const known = Queue.libraryHashes(dataDir);
       if (known.has(sha) && !known.get(sha)!.trashed) return; // already in the library
-      if (queue.knownPdfs().has(name) || queue.jobs.some((j) => j.state !== "cancelled" && j.pdf === name)) return;
       batch.push(name);
       clearTimeout(timer);
       timer = setTimeout(flush, 3000); // files dropped together count as one batch

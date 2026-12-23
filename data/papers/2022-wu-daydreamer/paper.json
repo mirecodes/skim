@@ -19,7 +19,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:Learns directly on physical robots with a world model and no simulator==. A quadruped ==result:learns to roll over, stand and walk in about one hour==.",

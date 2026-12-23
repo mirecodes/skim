@@ -9,6 +9,7 @@ playwright-report/
 
 # Specs, prompts, seed data and reference screens stay local (backed up with npm run backup:docs)
 docs/
+CLAUDE.md
 prompts/
 *.pdf
 

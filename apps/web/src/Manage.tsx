@@ -1,31 +1,68 @@
 /** Local only. Never part of the public build (see vite.config.ts and the leak check in publish.ts). */
 import { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import type { Settings } from "../../../packages/schema/schema";
 import { api, dateLabel, useApp, type Item, type JobView } from "./data";
-import { Header } from "./ui";
+import { EYE_OFF, Header, SPARK, Svg, TRASH } from "./ui";
 
 const TABS = ["papers", "queue", "tags", "projects", "publish", "hidden", "trash", "settings"] as const;
 type Tab = (typeof TABS)[number];
-const L = {
-  en: { papers: "Papers", queue: "Queue", tags: "Tags", projects: "Projects", publish: "Publish", hidden: "Hidden", trash: "Trash", settings: "Settings" },
-  ko: { papers: "논문", queue: "대기열", tags: "태그", projects: "프로젝트", publish: "발행", hidden: "숨김", trash: "휴지통", settings: "설정" },
+const names = { papers: "Papers", queue: "Queue", tags: "Tags", projects: "Projects", publish: "Publish", hidden: "Hidden", trash: "Trash", settings: "Settings" };
+const I = {
+  doc: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
+  queue: "M4 6h16M4 12h16M4 18h9M17 16l3 2-3 2z",
+  tag: "M3 12V4h8l10 10-8 8zM7.5 8.5h.01",
+  folder: "M3 6h6l2 2h10v11H3z",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+  eyeOff: EYE_OFF,
+  trash: TRASH,
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z",
+  spark: SPARK,
+  retry: "M4 12a8 8 0 1 0 2.3-5.7L4 8.6M4 4v4.6h4.6",
+  cancel: "M6 6l12 12M18 6 6 18",
+  term: "M3 5h18v14H3zM7 9l3 3-3 3M12 15h5",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  pause: "M8 5v14M16 5v14",
+  play: "M7 5l12 7-12 7z",
+};
+const TAB_ICONS: Record<Tab, string> = { papers: I.doc, queue: I.queue, tags: I.tag, projects: I.folder, publish: I.upload, hidden: I.eyeOff, trash: I.trash, settings: I.gear };
+
+/** Sort keys for the papers table: each returns a string to compare. */
+const SORTS = {
+  title: (p: Item) => p.title,
+  date: (p: Item) => p.date ?? "",
+  analysis: (p: Item) => String(Object.keys(ANALYSIS).indexOf(p.local?.analysis.state ?? "none")),
+  digest: (p: Item) => `${p.digests.en ? 1 : 0}${p.digests.ko ? 1 : 0}`,
+  projects: (p: Item) => p.projects.join(","),
+  tags: (p: Item) => p.tags.join(","),
+};
+
+/** A paper's analysis state, in words; the legend above the table explains each. */
+const ANALYSIS: Record<string, { label: string; cls: string; means: string }> = {
+  none: { label: "Not analysed", cls: "none", means: "No chapter-by-chapter summary yet." },
+  queued: { label: "Queued", cls: "queued", means: "Waiting in the queue." },
+  running: { label: "Running", cls: "running", means: "Being analysed now." },
+  ready: { label: "Ready", cls: "done", means: "Summary written and checked." },
+  "needs-review": { label: "Needs review", cls: "you", means: "Summary written, but the checks found problems. Not published." },
+  failed: { label: "Failed", cls: "failed", means: "The last analysis stopped with an error." },
 };
 
 export default function Manage() {
   const { tab = "papers" } = useParams();
-  const { prefs, queue, index } = useApp();
-  const names = L[prefs.lang];
+  const { queue, index } = useApp();
   const asking = queue?.jobs.filter((j) => j.state === "ask").length ?? 0;
   const current = (TABS as readonly string[]).includes(tab) ? (tab as Tab) : "papers";
   return (
-    <div className="wrap skim-manage-view">
-      <Header />
-      <nav className="tabs row" aria-label="Manage">
+    <div className="wrap skim-manage-view mgr">
+      <Header manage />
+      <div className="hero">
+        <h1>Management</h1>
+      </div>
+      <nav className="mtabs" aria-label="Manage">
         {TABS.map((k) => (
-          <NavLink key={k} to={`/manage/${k}`} className="pill" aria-current={current === k ? "page" : undefined}>
-            {names[k]}{k === "queue" && asking ? ` · ${asking}` : ""}
-          </NavLink>
+          <Link key={k} to={`/manage/${k}`} aria-current={current === k ? "page" : undefined}>
+            <Svg d={TAB_ICONS[k]} /><span>{names[k]}{k === "queue" && asking ? ` · ${asking}` : ""}</span>
+          </Link>
         ))}
       </nav>
       {index?.errors?.length ? <div className="warnbox">{index.errors.map((e) => <p key={e}>Broken file, not overwritten: {e}</p>)}</div> : null}
@@ -64,11 +101,19 @@ function Papers() {
   const act = useAct();
   const [sel, setSel] = useState<string[]>([]);
   const [q, setQ] = useState("");
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const lib = index?.library;
+  const [sort, setSort] = useState<{ key: keyof typeof SORTS; dir: 1 | -1 }>({ key: "date", dir: -1 });
   const rows = papers
     .filter((p) => !q || `${p.title} ${p.authors.join(" ")} ${p.id}`.toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+    .sort((a, b) => sort.dir * SORTS[sort.key](a).localeCompare(SORTS[sort.key](b)) || a.title.localeCompare(b.title));
+  const th = (key: keyof typeof SORTS, label: string) => (
+    <th aria-sort={sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+      <button onClick={() => setSort({ key, dir: sort.key === key ? (-sort.dir as 1 | -1) : 1 })}>
+        {label}{sort.key === key ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      </button>
+    </th>
+  );
   const all = rows.length > 0 && rows.every((p) => sel.includes(p.id));
   const toggle = (id: string) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
   const n = sel.length;
@@ -82,40 +127,38 @@ function Papers() {
     if (n > 1 && !confirm(ko ? `${n}편을 분석합니다. 편마다 Claude 사용량이 듭니다. 계속할까요?` : `Analyse ${n} papers? Each one uses Claude tokens.`)) return;
     void act(() => bulk(sel, "analyze"), ko ? "대기열에 넣었습니다" : "Queued");
   };
-  const translate = () => {
-    if (n > 1 && !confirm(ko ? `${n}편을 번역합니다. 편마다 Claude 사용량이 듭니다.` : `Translate ${n} papers? Each one uses Claude tokens.`)) return;
-    void act(() => bulk(sel, "translate"), ko ? "번역을 대기열에 넣었습니다" : "Translation queued");
-  };
 
   return (
     <section>
       <div className="tools">
         <input className="find" type="search" placeholder={ko ? "제목, 저자 검색" : "Search title, author"} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      <div className="bulk row" aria-live="polite">
-        <span className="cnt">{ko ? `${n}편 선택` : `${n} selected`}</span>
-        <select className="pill" disabled={!n} value="" onChange={(e) => { const [a, v] = e.target.value.split(":"); if (a) void act(() => bulk(sel, a, { value: v })); }}>
+      <div className="bulk" aria-live="polite">
+        <select className="sel" aria-label="Project or tag" disabled={!n} value="" onChange={(e) => { const [a, v] = e.target.value.split(":"); if (a) void act(() => bulk(sel, a, { value: v })); }}>
           <option value="">{ko ? "프로젝트 / 태그…" : "Project / tag…"}</option>
           {lib?.projects.map((p) => <option key={`ap${p.id}`} value={`addProject:${p.id}`}>+ {p.name}</option>)}
           {lib?.projects.map((p) => <option key={`rp${p.id}`} value={`removeProject:${p.id}`}>− {p.name}</option>)}
           {lib?.tags.map((t) => <option key={`at${t.id}`} value={`addTag:${t.id}`}>+ #{t.name}</option>)}
           {lib?.tags.map((t) => <option key={`rt${t.id}`} value={`removeTag:${t.id}`}>− #{t.name}</option>)}
         </select>
-        <select className="pill" disabled={!n} value="" onChange={(e) => e.target.value && void act(() => bulk(sel, "status", { value: e.target.value }))}>
-          <option value="">{ko ? "읽기 상태…" : "Reading status…"}</option>
+        <select className="sel" aria-label="Reading status" disabled={!n} value="" onChange={(e) => e.target.value && void act(() => bulk(sel, "status", { value: e.target.value }))}>
+          <option value="">Reading status…</option>
           {["unset", "to-read", "reading", "done"].map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <button className="pill" disabled={!n} onClick={analyze}>{ko ? "분석" : "Analyze"}</button>
-        <button className="pill" disabled={!n} onClick={translate}>{ko ? "번역" : "Translate"}</button>
-        <button className="pill" disabled={!n} onClick={() => { const ids = sel; void act(() => bulk(ids, "hide"), ko ? "숨겼습니다" : "Hidden", () => bulk(ids, "unhide")).then((ok) => ok && setSel([])); }}>{ko ? "숨기기" : "Hide"}</button>
-        <button className="pill bad" disabled={!n} onClick={trash}>{ko ? "삭제" : "Delete"}</button>
+        <button className="act" disabled={!n} onClick={analyze}><Svg d={I.spark} />Analyze</button>
+        <button className="act" disabled={!n} onClick={() => { const ids = sel; void act(() => bulk(ids, "hide"), "Hidden", () => bulk(ids, "unhide")).then((ok) => ok && setSel([])); }}><Svg d={I.eyeOff} />Hide</button>
+        <button className="act bad" disabled={!n} onClick={trash}><Svg d={I.trash} />Delete</button>
+        <span className="cnt">{n} selected</span>
       </div>
+      <dl className="legend-q">
+        {Object.values(ANALYSIS).map((v) => <div key={v.label}><dt><span className={`state s-${v.cls}`}>{v.label}</span></dt><dd>{v.means}</dd></div>)}
+      </dl>
       <div className="table-wrap">
         <table className="grid">
           <thead>
             <tr>
               <th><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setSel(all ? [] : rows.map((p) => p.id))} /></th>
-              <th>{ko ? "제목" : "Title"}</th><th>{ko ? "날짜" : "Date"}</th><th>{ko ? "분석" : "Analysis"}</th><th>{ko ? "요약" : "Digest"}</th><th>{ko ? "프로젝트" : "Projects"}</th><th>{ko ? "태그" : "Tags"}</th>
+              {th("title", "Title")}{th("date", "Date")}{th("analysis", "Analysis")}{th("digest", "Digest")}{th("projects", "Projects")}{th("tags", "Tags")}
             </tr>
           </thead>
           <tbody>
@@ -124,7 +167,7 @@ function Papers() {
                 <td><input type="checkbox" aria-label={p.title} checked={sel.includes(p.id)} onChange={() => toggle(p.id)} /></td>
                 <td><Link to={`/read/${p.id}`}>{p.title}</Link></td>
                 <td className="nowrap">{dateLabel(p.date)}</td>
-                <td><span className={`state s-${p.local?.analysis.state}`}>{p.local?.analysis.state}</span></td>
+                <td className="nowrap">{(() => { const a = ANALYSIS[p.local?.analysis.state ?? "none"]; return <span className={`state s-${a.cls}`}>{a.label}</span>; })()}</td>
                 <td className="nowrap">{p.digests.en ? "EN" : "—"}{p.digests.ko ? (p.digests.koStale ? " · KO (old)" : " · KO") : ""}</td>
                 <td>{p.projects.map((x) => lib?.projects.find((y) => y.id === x)?.name ?? x).join(", ")}</td>
                 <td>{p.tags.map((x) => lib?.tags.find((y) => y.id === x)?.name ?? x).join(", ")}</td>
@@ -139,24 +182,54 @@ function Papers() {
 
 /* ---------- Queue ---------- */
 
-const STAGES = ["identify", "metadata", "extract", "analyze", "crop", "check", "verify", "finish"];
+const STAGES = ["identify", "metadata", "extract", "analyze", "crop", "check", "verify", "fix", "finish", "translate"];
+
+/** One status per job, from a short list; the legend at the top of the queue explains each. */
+const STATUS = {
+  queued: { label: "Queued", means: "Waiting for its turn." },
+  running: { label: "Running", means: "Being analysed or translated now." },
+  you: { label: "Needs you", means: "Answer the question, or review the problems the checks found." },
+  done: { label: "Done", means: "The summary is ready." },
+  failed: { label: "Failed", means: "Stopped with an error. Retry when ready." },
+  skipped: { label: "Skipped", means: "Cancelled, or the same PDF is already in the library." },
+};
+const FINISHED = ["done", "skipped", "failed", "cancelled"];
+function statusOf(j: JobView): keyof typeof STATUS {
+  if (j.state === "ask" || (j.state === "done" && j.result === "needs-review")) return "you";
+  if (j.state === "waiting") return "queued";
+  if (j.state === "cancelled") return "skipped";
+  return j.state as keyof typeof STATUS;
+}
 
 function Queue() {
-  const { queue, prefs, index } = useApp();
+  const { queue, prefs, index, toast } = useApp();
   const act = useAct();
-  const ko = prefs.lang === "ko";
+  const [logs, setLogs] = useState<string[]>([]); // jobs whose log is open
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   if (!queue) return <p className="note">…</p>;
   const jobs = [...queue.jobs].reverse();
   const title = (j: JobView) => (j.paperId && index?.papers.find((p) => p.id === j.paperId)?.title) || j.pdf || j.paperId || j.id;
+  const finished = jobs.filter((j) => FINISHED.includes(j.state));
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Log copied"), () => toast("Could not copy the log"));
   return (
     <section>
+      {/* Hover, focus or tap a status to read what it means. */}
+      <div className="tips" role="group" aria-label="What each status means">
+        {Object.entries(STATUS).map(([k, v]) => (
+          <span key={k} className="has-tip" tabIndex={0} aria-describedby={`tip-${k}`}>
+            <span className={`state s-${k}`}>{v.label}</span>
+            <span className="tip" role="tooltip" id={`tip-${k}`}>{v.means}</span>
+          </span>
+        ))}
+      </div>
       <div className="row qhead">
+        <span className="cnt">Estimated cost so far: ${queue.totalCostUsd.toFixed(2)}</span>
         {queue.paused ? (
-          <button className="pill solid" onClick={() => void act(() => api("POST", "api/queue/resume"))}>{ko ? "재개" : "Resume"}</button>
+          <button className="ib" onClick={() => void act(() => api("POST", "api/queue/resume"))}><Svg d={I.play} />Resume</button>
         ) : (
-          <button className="pill" onClick={() => void act(() => api("POST", "api/queue/pause"))}>{ko ? "멈춤" : "Pause"}</button>
+          <button className="ib" onClick={() => void act(() => api("POST", "api/queue/pause"))}><Svg d={I.pause} />Pause</button>
         )}
-        <span className="cnt">{ko ? "총 추정 비용" : "Estimated cost so far"}: ${queue.totalCostUsd.toFixed(2)}</span>
+        <button className="ib" disabled={!finished.length} title={finished.length ? "Finished jobs also leave this list by themselves after a week" : "No finished jobs"} onClick={() => void act(() => api("POST", "api/jobs/remove", {}))}><Svg d={I.trash} />Clear finished ({finished.length})</button>
       </div>
       {queue.paused && <div className="warnbox">{queue.pauseReason ?? (ko ? "대기열을 멈췄습니다." : "The queue is paused.")}</div>}
       {!jobs.length && <p className="note">{ko ? "작업이 없습니다. PDF를 끌어다 놓거나 PDF 폴더에 넣으세요." : "No jobs. Drop PDFs here or copy them into the PDF folder."}</p>}
@@ -165,14 +238,14 @@ function Queue() {
           <li key={j.id} className={`job j-${j.state}`}>
             <div className="job-top">
               <b>{j.kind === "translate" ? (ko ? "번역: " : "Translate: ") : ""}{title(j)}</b>
-              <span className={`state s-${j.state}`}>{j.state}{j.result ? ` · ${j.result}` : ""}</span>
+              <span className={`state s-${statusOf(j)}`}>{STATUS[statusOf(j)].label}</span>
             </div>
             {j.kind === "analyze" && (
               <ol className="stages" aria-label="Stages">
                 {STAGES.map((s) => {
                   const i = STAGES.indexOf(s), cur = STAGES.indexOf(j.stage ?? "");
-                  const st = j.state === "done" || i < cur ? "done" : i === cur ? (j.state === "running" ? "now" : j.state === "failed" ? "fail" : "at") : "";
-                  return <li key={s} data-s={st}>{s}</li>;
+                  const st = i === cur && j.state !== "done" ? (j.state === "running" ? "now" : j.state === "failed" ? "fail" : "at") : "";
+                  return <li key={s} data-s={st} aria-current={st ? "step" : undefined}>{s}</li>;
                 })}
               </ol>
             )}
@@ -201,16 +274,32 @@ function Queue() {
             {j.state === "skipped" && j.paperId && <Link to={`/read/${j.paperId}`}>{ko ? "기존 논문 열기" : "Open the existing paper"}</Link>}
             {j.issues.filter((x) => x.level === "error").length > 0 && (
               <details>
-                <summary>{ko ? "검토할 문제" : "Problems to review"} ({j.issues.filter((x) => x.level === "error").length})</summary>
+                <summary>Problems to review: {j.issues.filter((x) => x.level === "error").length} errors{j.issues.some((x) => x.level !== "error") ? `, ${j.issues.filter((x) => x.level !== "error").length} warnings` : ""}</summary>
                 <ul className="issues">{j.issues.map((x, i) => <li key={i} className={x.level}><code>{x.where}</code> {x.message}</li>)}</ul>
               </details>
             )}
             <div className="row job-foot">
               <span className="cnt">{j.usage.inputTokens + j.usage.outputTokens > 0 ? `${(j.usage.inputTokens / 1000).toFixed(0)}k in · ${(j.usage.outputTokens / 1000).toFixed(1)}k out · $${j.usage.costUsd.toFixed(2)}` : ""}</span>
-              {["failed", "cancelled", "waiting"].includes(j.state) && <button className="pill" onClick={() => void act(() => api("POST", `api/jobs/${j.id}/retry`))}>{j.state === "waiting" ? (ko ? "분석" : "Analyse") : ko ? "재시도" : "Retry"}</button>}
-              {["queued", "running", "ask", "waiting"].includes(j.state) && <button className="pill" onClick={() => void act(() => api("POST", `api/jobs/${j.id}/cancel`))}>{ko ? "취소" : "Cancel"}</button>}
-              {j.log.length > 0 && <details className="log"><summary>log</summary><pre>{j.log.join("\n")}</pre></details>}
+              {/* Always the same four buttons in the same order; the ones that do not apply now are greyed out. */}
+              {(() => {
+                const canRetry = ["failed", "cancelled", "waiting"].includes(j.state);
+                const canCancel = ["queued", "running", "ask", "waiting"].includes(j.state);
+                const canDelete = FINISHED.includes(j.state);
+                const open = logs.includes(j.id);
+                return <>
+                  <button className="act" disabled={!canRetry} title={canRetry ? undefined : "Only failed, cancelled or waiting jobs can run again"} onClick={() => void act(() => api("POST", `api/jobs/${j.id}/retry`))}><Svg d={I.retry} />Retry</button>
+                  <button className="act" disabled={!canCancel} title={canCancel ? undefined : "This job is not running or waiting"} onClick={() => void act(() => api("POST", `api/jobs/${j.id}/cancel`))}><Svg d={I.cancel} />Cancel</button>
+                  <button className="act bad" disabled={!canDelete} title={canDelete ? undefined : "Cancel it first; only finished jobs can be deleted"} onClick={() => void act(() => api("POST", "api/jobs/remove", { ids: [j.id] }))}><Svg d={I.trash} />Delete</button>
+                  <button className="act" disabled={!j.log.length} aria-pressed={open} aria-expanded={open} title={j.log.length ? undefined : "No log yet"} onClick={() => setLogs(open ? logs.filter((x) => x !== j.id) : [...logs, j.id])}><Svg d={I.term} />Log</button>
+                </>;
+              })()}
             </div>
+            {logs.includes(j.id) && j.log.length > 0 && (
+              <div className="term">
+                <button className="act" onClick={() => void copy(j.log.join("\n"))}><Svg d={I.copy} />Copy</button>
+                <pre>{j.log.join("\n")}</pre>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -223,14 +312,14 @@ function Queue() {
 function Tags() {
   const { index, papers, prefs } = useApp();
   const act = useAct();
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const [name, setName] = useState("");
   const tags = useMemo(
     () => (index?.library.tags ?? []).map((t) => ({ ...t, n: papers.filter((p) => p.tags.includes(t.id)).length })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)),
     [index, papers],
   );
   return (
-    <section className="narrow">
+    <section>
       <p className="note">{ko ? "이름을 바꾸면 모든 논문에 반영됩니다. 합치면 논문이 다른 태그로 옮겨집니다. 태그를 지워도 논문은 남습니다." : "Renaming a tag updates every paper. Merging moves its papers to another tag. Deleting a tag never deletes a paper."}</p>
       <form className="row addrow" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void act(() => api("POST", "api/tags", { name })).then((ok) => ok && setName("")); }}>
         <input className="in" required placeholder={ko ? "새 태그 이름" : "New tag name"} value={name} onChange={(e) => setName(e.target.value)} />
@@ -259,7 +348,7 @@ function Tags() {
 function Projects() {
   const { index, papers, prefs } = useApp();
   const act = useAct();
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const [name, setName] = useState("");
   const projects = [...(index?.library.projects ?? [])].sort((a, b) => a.order - b.order);
   const move = (i: number, d: number) => {
@@ -271,7 +360,7 @@ function Projects() {
     });
   };
   return (
-    <section className="narrow">
+    <section>
       <p className="note">{ko ? "프로젝트를 지워도 논문은 남습니다. 논문 하나를 여러 프로젝트에 넣을 수 있습니다." : "Deleting a project keeps its papers. One paper can belong to several projects."}</p>
       <form className="row addrow" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void act(() => api("POST", "api/projects", { name })).then((ok) => ok && setName("")); }}>
         <input className="in" required placeholder={ko ? "새 프로젝트 이름" : "New project name"} value={name} onChange={(e) => setName(e.target.value)} />
@@ -297,12 +386,12 @@ function Projects() {
 function HiddenOrTrash({ kind }: { kind: "hidden" | "trashed" }) {
   const { index, prefs } = useApp();
   const act = useAct();
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const rows = (index?.papers ?? []).filter((p) => p.visibility === kind);
   const old = (p: Item) => !!p.trashedAt && Date.now() - Date.parse(p.trashedAt) > 30 * 864e5;
   const olds = rows.filter(old);
   return (
-    <section className="narrow">
+    <section>
       <p className="note">
         {kind === "hidden"
           ? ko ? "숨긴 논문은 갤러리와 GitHub Pages에서 빠집니다. 데이터와 PDF는 그대로 있습니다." : "Hidden papers are left out of the gallery and GitHub Pages. Data and PDF stay as they are."
@@ -328,12 +417,12 @@ function HiddenOrTrash({ kind }: { kind: "hidden" | "trashed" }) {
 
 /* ---------- Publish ---------- */
 
-type Status = { lastPublishedAt: string | null; commit: string | null; pushedAt: string | null; url: string | null; papers: number };
+type Status = { lastPublishedAt: string | null; commit: string | null; pushedAt: string | null; url: string | null; papers: number; auto: boolean; autoError: string | null };
 type Preview = { changes: { added: string[]; changed: string[]; removed: string[] }; problems: string[]; papers: number; excluded: number };
 
 function Publish() {
   const { prefs, toast } = useApp();
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const [st, setSt] = useState<Status | null>(null);
   const [s, setS] = useState<Settings | null>(null);
   const [pv, setPv] = useState<Preview | null>(null);
@@ -346,14 +435,16 @@ function Publish() {
   };
   const firstTime = !st?.lastPublishedAt;
   return (
-    <section className="narrow">
+    <section>
       <p className="note">{ko ? "GitHub Pages 주소를 아는 사람은 누구나 볼 수 있습니다. 숨긴 논문, 메모, PDF, 읽기 상태는 나가지 않습니다." : "Anyone with the GitHub Pages address can read it. Hidden papers, notes, PDFs and reading status never leave this machine."}</p>
       <dl className="kv">
         <dt>{ko ? "저장소" : "Repository"}</dt><dd>{s?.publish.repo ?? (ko ? "설정에서 정하세요" : "set it in Settings")}</dd>
         <dt>{ko ? "그림 공개 범위" : "Figures"}</dt><dd>{s?.publish.figures ?? (ko ? "아직 안 정함 (정해야 발행 가능)" : "not chosen yet (required)")}</dd>
         <dt>{ko ? "마지막 발행" : "Last published"}</dt><dd>{st?.lastPublishedAt ? `${st.lastPublishedAt.slice(0, 16).replace("T", " ")} · ${st.papers}` : "—"}{st?.pushedAt ? (ko ? " · GitHub에 올림" : " · pushed") : ""}</dd>
+        <dt>Automatic</dt><dd>{st?.auto ? "On: about a minute after the last analysis, translation or edit, at most every 10 minutes" : "Off: switch it on in Settings"}</dd>
         <dt>URL</dt><dd>{st?.url ? <a href={st.url} target="_blank" rel="noopener noreferrer">{st.url}</a> : "—"}</dd>
       </dl>
+      {st?.autoError && <div className="warnbox"><b>The last automatic publish failed</b><p>{st.autoError}</p></div>}
       <div className="row">
         <button className="pill" disabled={busy} onClick={() => run(async () => setPv(await api<Preview>("POST", "api/publish/preview")))}>{busy ? "…" : ko ? "바뀔 내용 미리보기" : "Preview changes"}</button>
       </div>
@@ -393,14 +484,14 @@ function ChangeList({ label, ids }: { label: string; ids: string[] }) {
 
 function SettingsTab() {
   const { prefs, toast } = useApp();
-  const ko = prefs.lang === "ko";
+  const ko = false; // ponytail: the interface is English only; the Korean branches here are dead and can be stripped
   const [s, setS] = useState<Settings | null>(null);
   useEffect(() => void api<Settings>("GET", "api/settings").then(setS), []);
   if (!s) return <p className="note">…</p>;
   const set = (p: Partial<Settings>) => setS({ ...s, ...p });
   const pub = (p: Partial<Settings["publish"]>) => setS({ ...s, publish: { ...s.publish, ...p } });
   return (
-    <form className="narrow g" onSubmit={async (e) => {
+    <form className="g" onSubmit={async (e) => {
       e.preventDefault();
       try { setS(await api<Settings>("PUT", "api/settings", s)); toast(ko ? "저장했습니다" : "Saved"); } catch (err) { toast((err as Error).message); }
     }}>
@@ -410,6 +501,8 @@ function SettingsTab() {
       <label><span className="lab">Effort</span>
         <select className="in" value={s.effort} onChange={(e) => set({ effort: e.target.value as Settings["effort"] })}>{["low", "medium", "high", "xhigh", "max"].map((x) => <option key={x}>{x}</option>)}</select>
       </label>
+      <label><span className="lab">Model for the last fix pass</span><input className="in" value={s.fixModel} onChange={(e) => set({ fixModel: e.target.value })} /></label>
+      <label><span className="lab">Model for the Korean translation</span><input className="in" value={s.translateModel} onChange={(e) => set({ translateModel: e.target.value })} /></label>
       <label><span className="lab">{ko ? "동시 실행 수" : "Jobs at once"}</span>
         <select className="in" value={s.maxConcurrentJobs} onChange={(e) => set({ maxConcurrentJobs: Number(e.target.value) })}>{[1, 2, 3, 4].map((x) => <option key={x}>{x}</option>)}</select>
       </label>

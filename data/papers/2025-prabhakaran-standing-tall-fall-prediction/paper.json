@@ -17,7 +17,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection"
+    "failure-detection",
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "==new:Runs a fall-prediction algorithm in real time== on the Digit robot. In simulation, ==result:zero false positives and a 0.97 recovery rate nearly match offline results==. ==caveat:Weak on push directions not seen in training==.",

@@ -17,8 +17,7 @@
     "rsl"
   ],
   "tags": [
-    "fall-recovery",
-    "locomotion"
+    "fall-recovery"
   ],
   "tldr": {
     "en": "==new:K-Access clusters initial poses by how hard it is to move between them==. ==result:Training drops from 1600 to 1200 episodes, and 99.4% of test poses stand up within 3 s==.",

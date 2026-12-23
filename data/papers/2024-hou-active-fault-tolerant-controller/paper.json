@@ -19,8 +19,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "==new:Low-level policies per leg status plus a fault discriminator handle two failed joints in one leg==. ==result:Transfers to a real SOLO8 without further training==.",

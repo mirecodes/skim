@@ -1,0 +1,959 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A blind quadruped controller is trained with reinforcement learning in ==new:a point-contact granular terrain simulation fast enough for large-scale training==, and it infers the terrain from proprioceptive history. On dry beach sand the real Raibo robot ==result:reaches 3.028 m/s, against 1.652 m/s for privileged learning on rigid terrain==.",
+  "heroFigure": "F6",
+  "overview": {
+    "problem": "Learned legged controllers are trained in rigid-contact simulators. On soft ground at high speed the feet are buried, a situation those simulators cannot produce, so the policies degrade or fail. Terrain properties also cannot be read reliably from vision.",
+    "proposal": "The authors extend a granular cone model into ==new:a point-contact model with Coulomb friction and a horizontal force on buried feet==, and randomize its parameters during training. A recurrent encoder and a state estimator let the actor adapt to the ground without being told its properties.",
+    "validation": "Six controllers run a 5-m sand track on the real robot at eight commanded speeds, five trials each. ==result:The full controller never fails, while the two privileged-learning baselines succeed in 37.5% and 72.5% of trials==. Further tests cover vinyl tile, athletic track, grass and an air mattress. ==caveat:Only sand resembles the granular ground modeled in training==."
+  },
+  "contributions": [
+    "A terrain contact model for reinforcement learning that ==new:covers stiffness from ceramic to beach sand with one set of randomized parameters==. It ran about 20 times faster than dynamic resistive force theory.",
+    "A horizontal stroke-resistive force model that ==new:describes the drag on a buried foot moving sideways through the ground==.",
+    "A control architecture that ==new:combines an implicit recurrent history encoding with explicit state estimation==, trained end to end without a teacher.",
+    "Real-robot comparisons on beach sand that separate the effect of the terrain model from the effect of the training framework.",
+    "An attribution study in simulation of which inputs and terrain parameters the actor relies on."
+  ],
+  "terms": [
+    {
+      "term": "Granular media (GM)",
+      "definition": "Ground made of many discrete solid particles, such as sand. Under a foot it yields, flows and stays deformed."
+    },
+    {
+      "term": "Granular cone model",
+      "definition": "The model of Aguilar and Goldman (2016). A cone of densely packed grains grows under the intruding foot, and the vertical force follows from its depth and velocity."
+    },
+    {
+      "term": "RFT and DRFT",
+      "definition": "Resistive force theory and its dynamic version. They sum forces over all surface elements of the foot, which is accurate but slow."
+    },
+    {
+      "term": "HSR force",
+      "definition": "Horizontal stroke-resistive force: the resistance on a buried foot once it pushes sideways beyond the crater it made."
+    },
+    {
+      "term": "Privileged learning (PL)",
+      "definition": "A teacher policy is trained with information available only in simulation. A student then imitates it using only onboard sensing."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "Average mechanical and heat power divided by weight times forward speed. Lower is more efficient."
+    },
+    {
+      "term": "Cost of turning (CoTu)",
+      "definition": "The same idea for turning: power divided by weight, a characteristic length and yaw rate. The length is the distance between two diagonal feet."
+    },
+    {
+      "term": "Flat and cone stress parameters",
+      "definition": "The stiffness parameters σ_flat and σ_cone of the terrain model. They set how fast resistance grows with depth on the flat and conical surfaces of the packed grains."
+    },
+    {
+      "term": "Oracle(H), Oracle(O)",
+      "definition": "Analysis policies that receive the true terrain parameters. Oracle(H) also gets the encoded history; Oracle(O) gets only the current observation instead."
+    },
+    {
+      "term": "Foot clearance",
+      "definition": "How high the feet are lifted. On the robot it is the interquartile range of foot height; in simulation it is the average height above the mean penetration depth of stance feet."
+    },
+    {
+      "term": "Attribution",
+      "definition": "The measured influence of an input on the network output, computed by integrated gradients or by ablating groups of inputs."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.077,
+        "x1": 0.938,
+        "y1": 0.671
+      },
+      "what": "Photos of the Raibo robot on the terrains where the controller was tried.",
+      "howToRead": "Each photo is one location. Compare how far the feet sink and how much material is thrown up.",
+      "finding": "The settings range from beach sand and grass to pavement and indoor floor.",
+      "originalCaption": "Fig. 1. Quadrupedal robot on various terrain. The proposed controller was tested on diverse terrains.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.077,
+        "x1": 0.938,
+        "y1": 0.798
+      },
+      "what": "Beach sand results: a recovery sequence, energy cost, success rate, foot clearance and joint torques.",
+      "howToRead": "A and B show one recovery as photos and as a reconstruction. C plots CoT against measured speed; lower is better. D is success rate and E is foot clearance against commanded speed. F shows torques of the two right legs near 1 m/s. In C to E, navy is the proposed controller.",
+      "finding": "==result:The proposed controller stays at 100% success at every commanded speed, while all five others drop at some speeds==.",
+      "originalCaption": "Fig. 2. Deployment on the soft beach sand. The presented controller could traverse robustly on dry beach sand despite some unpredictable obstacles.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.077,
+        "x1": 0.908,
+        "y1": 0.811
+      },
+      "what": "Results on vinyl tile, athletic track, grass and an air mattress.",
+      "howToRead": "The columns in D and E are the three terrains; blue is the proposed controller and orange is Env-Rigid. D is CoT against speed and E is achieved against commanded speed. F embeds the encoder state, one colour per terrain. H shows turning success (cyan, left axis) and CoTu (red, right axis).",
+      "finding": "The two controllers track speed similarly up to 3.0 m/s. ==result:Env-Rigid then falls behind on track and grass==, and only the proposed controller completes every turn on the mattress.",
+      "originalCaption": "Fig. 3. Evaluation on various terrain. The presented controller was evaluated on vinyl tile (A), athletic track (B), grassy terrain (C), and an air mattress (G).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.077,
+        "x1": 0.917,
+        "y1": 0.808
+      },
+      "what": "Reward, foot clearance and input attribution in the simulated granular terrain.",
+      "howToRead": "A and B show mean reward against ground stiffness; softer ground is on the left in A. C and D show foot clearance; black cells in D are terrains with a success rate of 10% or less. E to G show how strongly the actor output depends on each input.",
+      "finding": "Policies trained on rigid ground collapse on soft terrain. Policies trained on granular terrain keep most of their reward and lift the feet higher there.",
+      "originalCaption": "Fig. 4. Evaluation in simulation. The controllers were further quantitatively evaluated in the proposed deformable terrain simulation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.077,
+        "x1": 0.938,
+        "y1": 0.315
+      },
+      "what": "The three parts of the contact model: vertical force, point contact with friction, and horizontal resistance.",
+      "howToRead": "A shows the packed cone of grains under the foot. B zooms in on the single contact point and its friction cone. C shows the foot leaving its impact crater sideways over the distance d_HSR.",
+      "finding": "The whole contact reduces to forces that depend on foot depth, velocity and horizontal travel, so no integration over the foot surface is needed.",
+      "originalCaption": "Fig. 5. Contact model definition. (A) The terrain model predicts a vertical component of a ground reaction force on the basis of the intruder’s penetration depth and velocity.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "overview",
+      "page": 12,
+      "crop": {
+        "x0": 0.133,
+        "y0": 0.498,
+        "x1": 0.866,
+        "y1": 0.875
+      },
+      "what": "The complete pipeline of simulation, policy and training.",
+      "howToRead": "The top half is the environment: randomization, curriculum and the deformable ground simulation. The bottom half is the agent: observation, LSTM encoder, estimator and actor. Dashed lines carry data and training signals.",
+      "finding": "The terrain parameters enter only the simulation. The policy never receives them and has to infer the ground from its own motion.",
+      "originalCaption": "Fig. 6. Overview of the simulation, training, and control method. The training uses the proposed deformable terrain simulation.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Introduction",
+      "heading": "Why do learned walking controllers fail on soft ground?",
+      "kind": "intro",
+      "lead": "Reinforcement learning works only near its training data, and rigid-contact simulators never produce a buried foot. The paper supplies a fast granular terrain model and a controller that identifies the ground through its feet.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Most control work on legged robots assumes rigid ground. Controllers that do consider soft ground use known terrain properties or a model learned from earlier trials. They were shown in laboratories, mainly on simple machines such as a one-dimensional hopper.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Policies trained on randomized rigid rough terrain transfer to some mud and snow, but they lose performance on soft ground as speed rises. The common simulators PyBullet, MuJoCo and RaiSim cannot model a deforming surface.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 1
+            },
+            {
+              "section": "Introduction",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing granular models do not fit this use:\n\n- Discrete element methods simulate each grain and take far too long.\n- Spring or viscoplastic models are cheap but miss the fluid-like behaviour of sand.\n- Resistive force theory is more accurate but sums forces over the whole submerged surface.\n- The granular cone model avoids that sum, but gives only the vertical force on one specific shape.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors start from the cone model and ==new:extend it to multi-legged contact with friction, horizontal resistance and drift filtering==. Because the terrain cannot be known in advance, they randomize it in training and let a recurrent policy adapt from proprioception.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Results",
+      "heading": "Does training on simulated sand help on real sand and beyond?",
+      "kind": "experiment",
+      "lead": "On beach sand the controller completes every trial and runs faster than all baselines and ablations. On firmer ground its speed advantage over rigid training appears only at high commands, and its energy advantage mainly at low speed.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "The proposed recurrent controller, trained in the full granular media (GM) simulation."
+            },
+            {
+              "name": "Env-Rigid, Env-Quasistatic, Env-Linear",
+              "definition": "Ablations with the same training method but another terrain: uneven rigid ground, the GM simulation without inertial drag, and a spring-damper ground."
+            },
+            {
+              "name": "PL/Env-Rigid, PL/Env-GM",
+              "definition": "Privileged-learning baselines trained by the authors, on rigid rough terrain and in the proposed GM simulation. The teacher for the second one, Teacher/Env-GM, receives the terrain parameters."
+            },
+            {
+              "name": "Oracle(H), Oracle(O)",
+              "definition": "Simulation-only policies given the true terrain parameters, with the encoded history (H) or only the current observation (O)."
+            },
+            {
+              "name": "Sand test",
+              "definition": "A flat 5-m track of dry beach sand. Commands from 0.5 to 4.0 m/s, five trials each, starting 1 m before the line."
+            },
+            {
+              "name": "Other terrains",
+              "definition": "The same 5-m test on vinyl tile, athletic track and grass, with at least 5 m of run-up. On an air mattress, five clockwise and five counterclockwise turns at a commanded 1 rad/s."
+            },
+            {
+              "name": "Failure",
+              "definition": "Body contact with the ground or a joint position limit violation. On the mattress, success means more than half a turn."
+            },
+            {
+              "name": "Measurement",
+              "definition": "Speed from a stopwatch and video; top speed is averaged over the last gait cycle before the goal line. Torques and joint velocities come from the motor drives."
+            },
+            {
+              "name": "Simulation test",
+              "definition": "A grid of σ_flat from 1.0 to 10.0 MN/m³ and σ_cone from 0.15 to 0.6 MN/m³. Each controller is run 360 times per terrain for 4 s with random commands."
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "Beach sand: demonstration"
+        },
+        {
+          "type": "text",
+          "md": "The robot, shown on several terrains in Fig. 1, ran at up to 3.03 m/s on dry sand while its 6-cm feet sank in completely, and turned at around 0.92 rad/s. It kept about 3.0 m/s after moving from dry to wet sand. It also handled slopes up to about 4° and small pits, which were not in the simulation.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "page": 2
+            },
+            {
+              "section": "Beach sand",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 (A and B) shows a recovery at about 2.5 m/s. The front-left foot hit loose sand and got too little support. The robot swung the front-right foot high to the next contact point and stabilized within a fraction of a second.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "text": "Beach sand: comparison"
+        },
+        {
+          "type": "results",
+          "title": "Speed and success on the 5-m dry sand track",
+          "columns": [
+            "Controller",
+            "Max average speed over 5 m (m/s)",
+            "Max speed after acceleration (m/s)",
+            "Overall success rate"
+          ],
+          "rows": [
+            [
+              "Ours",
+              "2.427",
+              "3.028",
+              "no failures"
+            ],
+            [
+              "Env-Rigid",
+              "1.163",
+              "1.234",
+              "50%"
+            ],
+            [
+              "Env-Quasistatic",
+              "1.866",
+              "1.959",
+              "~62.5% (Fig. 2)"
+            ],
+            [
+              "Env-Linear",
+              "1.101",
+              "1.658",
+              "17.5%"
+            ],
+            [
+              "PL/Env-GM",
+              "1.838",
+              "2.009",
+              "72.5%"
+            ],
+            [
+              "PL/Env-Rigid",
+              "1.567",
+              "1.652",
+              "37.5%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Beach sand",
+            "figure": "2",
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Top speed is 83.3% higher than PL/Env-Rigid and 50.7% higher than PL/Env-GM==. The second gap shows that the terrain model alone does not explain the result, because both controllers trained on the same simulated ground.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The controllers fail in different ways:\n\n- PL/Env-Rigid lifts its feet too little at low speed and builds a sand pile in front of them. At high speed its rear feet sink and the torso tilts.\n- PL/Env-GM has no failures up to 2.5 m/s. It lifts its feet much higher than the others, which often drives joints to their limits at higher speed.\n- Env-Rigid fails at high-speed commands.\n- Env-Quasistatic succeeds only for commands from 1.0 to 3.0 m/s.\n- Env-Linear often produces too little torque to walk.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "figure": "2",
+              "page": 5
+            },
+            {
+              "section": "Beach sand",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The scores understate how unstable the baselines were. ==caveat:Failures right after start-up or while walking back for a reset were not counted==. Only the proposed controller finished all tasks in sequence without a restart.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{CoT}=\\frac{P_{mech}+P_{heat}}{m g V_x},\\qquad P_{mech}=\\frac{1}{T}\\sum_t(\\boldsymbol{\\tau}\\cdot\\dot{\\mathbf{q}})\\Delta t,\\qquad P_{heat}=\\frac{1}{T}\\sum_t\\frac{\\boldsymbol{\\tau}\\cdot\\boldsymbol{\\tau}}{k_m^2}\\Delta t",
+          "symbols": [
+            {
+              "symbol": "P_{mech}",
+              "meaning": "average mechanical power of the joints"
+            },
+            {
+              "symbol": "P_{heat}",
+              "meaning": "average heat dissipated in the motors"
+            },
+            {
+              "symbol": "\\boldsymbol{\\tau}",
+              "meaning": "joint torques"
+            },
+            {
+              "symbol": "\\dot{\\mathbf{q}}",
+              "meaning": "joint velocities"
+            },
+            {
+              "symbol": "k_m",
+              "meaning": "motor constant from the manufacturer"
+            },
+            {
+              "symbol": "mg",
+              "meaning": "weight of the robot"
+            },
+            {
+              "symbol": "V_x",
+              "meaning": "average forward velocity"
+            },
+            {
+              "symbol": "T",
+              "meaning": "time from start to goal line"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "measurement period of the motor drives"
+            }
+          ],
+          "purpose": "Compares energy use at different speeds. It covers the motors only, not the onboard electronics."
+        },
+        {
+          "type": "text",
+          "md": "==result:CoT on sand is considerably lower than for both privileged-learning controllers==, helped by lower peak torques. ==caveat:Env-Quasistatic is slightly more efficient between 1.0 and 3.0 m/s==, though it is not safe above that range.",
+          "sources": [
+            {
+              "section": "Beach sand",
+              "figure": "2",
+              "page": 5
+            },
+            {
+              "section": "Beach sand",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Various terrains"
+        },
+        {
+          "type": "text",
+          "md": "None of these terrains was simulated in training. The robot reached 3.13 m/s on grass, 3.62 m/s on athletic track and 3.76 m/s on vinyl tile, and turned at around 0.94 rad/s on all three.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 compares it with Env-Rigid. Both track the command similarly up to 3.0 m/s. ==result:Above that, the maximum speed of Env-Rigid is 6.1% lower on the track and 10.1% lower on grass==. ==caveat:On vinyl tile there is no meaningful difference==.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The CoT of the proposed controller depends less on ground softness, but it rises steeply at high speed on track and grass. The authors suspect that the model misrepresents non-granular ground, which makes the policy lift its feet higher than needed.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A t-SNE plot of the encoder state at a 1 m/s command gives a separate band for each terrain. The authors conclude that the encoder carries terrain information. The bands are ring-shaped because the gait is cyclic.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Turning on the air mattress at 1 rad/s",
+          "columns": [
+            "Controller",
+            "Success rate",
+            "Mean CoTu"
+          ],
+          "rows": [
+            [
+              "Ours",
+              "all 10 turns",
+              "~0.48 (Fig. 3)"
+            ],
+            [
+              "Env-Rigid",
+              "~40% (Fig. 3)",
+              "~1.28 (Fig. 3)"
+            ],
+            [
+              "PL/Env-GM",
+              "~60% (Fig. 3)",
+              "~1.11 (Fig. 3)"
+            ],
+            [
+              "PL/Env-Rigid",
+              "no half turn completed",
+              "not reported"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Various terrains",
+            "figure": "3",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The mattress differs from sand: it pushes back while the foot lifts, and air pressure couples the feet. ==result:Only the proposed controller completed five turns in a row in each direction==. ==caveat:It reached 0.71 rad/s for a 1.0 rad/s command, and 1.54 rad/s for 2.0 rad/s==.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In one more demonstration the robot walked from a rigid brick road onto a memory foam mattress at a 0.5 m/s command and stayed stable.",
+          "sources": [
+            {
+              "section": "Various terrains",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Simulated deformable terrains"
+        },
+        {
+          "type": "text",
+          "md": "The simulation study in Fig. 4 explains the behaviour. Policies trained on rigid ground lose most of their reward on soft terrain and do not adapt foot clearance. ==result:The proposed controller earns more reward than PL/Env-GM on every tested terrain, with lower foot clearance==.",
+          "sources": [
+            {
+              "section": "Simulated deformable terrains",
+              "figure": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Architecture matters too:\n\n- Replacing the recurrent encoder with a time-convolutional network lowered the reward and removed the visible adaptation.\n- Teacher/Env-GM, despite seeing the true terrain parameters, scored below the proposed controller and both oracles.\n- Oracle(H) scored best overall, and Oracle(O) scored about the same as the proposed controller.",
+          "sources": [
+            {
+              "section": "Simulated deformable terrains",
+              "figure": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Attribution was computed over 10,800 randomized environments. The printed group ablation values are:\n\n- Estimated states: 0.1 in Oracle(H) and 0.39 in Oracle(O).\n- True terrain parameters: 0.01 in Oracle(H) and 0.04 in Oracle(O).\n- Encoded history in Oracle(H): 0.63. Current observation in Oracle(O): 0.42.\n\nThe actor therefore takes terrain information mostly from the history, even when the true parameters are available. Among those parameters, the depth-dependent stresses σ_flat and σ_cone are described as more influential than the inertial terms.",
+          "sources": [
+            {
+              "section": "Simulated deformable terrains",
+              "figure": "4",
+              "page": 8
+            },
+            {
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Discussion",
+      "heading": "The terrain model and the architecture both matter, within limits",
+      "kind": "conclusion",
+      "lead": "The authors credit the result to realistic, randomized terrain physics and to separate explicit and implicit inputs for the actor. The model still assumes small convex feet, shallow penetration, level ground and granular material.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Neither the spring-damper ground nor the quasistatic force alone was enough on sand. The authors argue that ==new:randomizing a roughly correct model makes up for its errors==, so exact terrain prediction is not needed. They expect the idea to carry over to other problems where accurate simulation is too costly.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Against privileged learning, their explanation is that a student can be at best as good as its teacher. End-to-end training has no such ceiling, and the resulting controller scored above the teacher in simulation.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Open points and planned work:\n\n- ==caveat:The point-contact assumption breaks when the contact area grows==, for example with flat feet on sand.\n- Terrain with firm ground below a soft layer, such as grass, is not modeled well.\n- Sloped sand needs a model of granular flow and a changing surface normal.\n- Mud and swamps also exert forces while the foot moves up, which the model leaves out.\n- The controller is blind. Combining touch and vision is left for later.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Materials and Methods",
+      "heading": "How are deformable ground and an adaptive policy built?",
+      "kind": "method",
+      "lead": "Each foot contact is reduced to one point with a vertical granular force, Coulomb friction and a horizontal resistance, solved inside RaiSim. An LSTM encoder, an estimator and an actor are trained together in this simulation for about 50 hours.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Terrain model: vertical force"
+        },
+        {
+          "type": "text",
+          "md": "The vertical force comes from the granular cone model. It has a depth-dependent quasistatic part and an inertial part, made of a squared-velocity term and the added mass of moving grains. The input is foot depth and velocity, as shown in Fig. 5A. The full force equation is in the supplement, not in the main text.",
+          "sources": [
+            {
+              "section": "Terrain model",
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The original model handles only cylinders. For other foot shapes, ==new:the cone's top radius is replaced by the hydraulic radius of the foot's cross-section at ground level==. The ground stays deformed after a step, and it exerts no force while the foot moves up. The aim is a realistic range of sinkage and slip, not an exact match to one terrain.",
+          "sources": [
+            {
+              "section": "Terrain model",
+              "page": 10
+            },
+            {
+              "section": "Terrain model",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "text": "Contact model: tangential and horizontal force"
+        },
+        {
+          "type": "text",
+          "md": "The force acts at the deepest point of the foot. Tangential force is Coulomb friction, computed without the inertial terms because they would create too much drag near the surface. Static friction is left out, and the friction coefficient is randomized to cover the remaining error.",
+          "sources": [
+            {
+              "section": "Contact model",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A buried foot dragged sideways also meets a wall of sand. ==new:The horizontal stroke-resistive force acts once the foot moves beyond the crater it made==. The crater is a truncated cone and the foot is a sphere.",
+          "sources": [
+            {
+              "section": "Contact model",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "d_{HSR}=\\lVert\\mathbf{p}_t-\\mathbf{p}_{max}\\rVert+\\frac{r_f}{\\sin\\gamma_c}-r_c-\\frac{z_{max}-z_t+r_f}{\\tan\\gamma_c}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "d_{HSR}",
+              "meaning": "horizontal travel of the foot beyond the crater wall"
+            },
+            {
+              "symbol": "\\mathbf{p}_t",
+              "meaning": "current planar position of the foot"
+            },
+            {
+              "symbol": "\\mathbf{p}_{max}",
+              "meaning": "position of the crater center at the start of the penetration"
+            },
+            {
+              "symbol": "r_f",
+              "meaning": "radius of the spherical foot"
+            },
+            {
+              "symbol": "r_c",
+              "meaning": "radius of the crater's bottom circle"
+            },
+            {
+              "symbol": "\\gamma_c",
+              "meaning": "incline angle of the crater wall; its place under the tangent is inferred, because the printed equation has a bare tan"
+            },
+            {
+              "symbol": "z_{max}",
+              "meaning": "height of the crater cone, set by the maximum penetration"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "current penetration depth"
+            }
+          ],
+          "purpose": "Measures how far the foot has pushed into undisturbed ground, given the crater geometry."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{F}_{HSR}=k_h\\,(d_{HSR}+\\beta_d z_t)+b_h\\dot{\\mathbf{p}}_t",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{F}_{HSR}",
+              "meaning": "horizontal stroke-resistive force"
+            },
+            {
+              "symbol": "k_h",
+              "meaning": "HSR stiffness, randomized in training"
+            },
+            {
+              "symbol": "d_{HSR}",
+              "meaning": "horizontal travel from Eq. 1"
+            },
+            {
+              "symbol": "\\beta_d",
+              "meaning": "scaling factor for the effect of depth"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "current penetration depth"
+            },
+            {
+              "symbol": "b_h",
+              "meaning": "HSR damping factor, randomized in training"
+            },
+            {
+              "symbol": "\\dot{\\mathbf{p}}_t",
+              "meaning": "planar velocity of the foot"
+            }
+          ],
+          "purpose": "Gives the resistance on the side of the foot. It applies only while the travel exceeds its earlier maximum, because sand already pushed away stays displaced."
+        },
+        {
+          "type": "subheading",
+          "text": "Contact solver"
+        },
+        {
+          "type": "text",
+          "md": "A projected Gauss-Seidel solver handles all contacts in turn. The normal impulse is fixed by the terrain model. The tangential impulse is corrected from the predicted contact velocity and projected onto the friction cone. Iteration stops when the total update is below 1 × 10⁻⁵ N·s. An exponential moving average on the normal force prevents the foot from drifting sideways through integration error.",
+          "sources": [
+            {
+              "section": "Contact solver",
+              "page": 12
+            },
+            {
+              "section": "Contact model",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In tests with dropped cylinders, ==result:the method was about 20 times faster than dynamic resistive force theory==. ==caveat:No controller could be trained with the slower model, so their transfer was never compared==.",
+          "sources": [
+            {
+              "section": "Contact solver",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Controller"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows the full pipeline. The input is proprioception only: angular velocity, base orientation, joint positions and joint velocities.\n\n1. An LSTM encoder compresses the history into a vector h_t.\n2. An MLP estimator predicts body height, foot heights and torso linear velocity from h_t.\n3. An MLP actor takes the command, h_t and the estimates, and outputs joint position targets at 100 Hz.\n4. A PD controller with fixed gains tracks the targets at 4 kHz.",
+          "sources": [
+            {
+              "section": "Controller structure",
+              "figure": "6",
+              "page": 12
+            },
+            {
+              "section": "Controller structure",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Terrain parameters are deliberately not estimated, because their effects on the reaction force overlap and cannot be separated from proprioception. ==new:The history vector carries the terrain implicitly, next to explicitly estimated body states==. No binary contact state is needed.",
+          "sources": [
+            {
+              "section": "Controller structure",
+              "page": 12
+            },
+            {
+              "section": "Controller structure",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Training"
+        },
+        {
+          "type": "text",
+          "md": "Proximal policy optimization trains all networks on 4 s of data from 360 parallel environments. The estimator and encoder also get a supervised mean squared error loss against simulator ground truth. Net training time was about 50 hours. The hardware used is not reported in the main text.",
+          "sources": [
+            {
+              "section": "Training in simulation",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Terrain parameters are randomized from ceramic-like stiffness to beach-sand softness, and noise is added to the observations. Hard resets start a disturbed robot in a new environment. Soft resets keep the robot state and change the terrain, which imitates a terrain transition.",
+          "sources": [
+            {
+              "section": "Training",
+              "page": 12
+            },
+            {
+              "section": "Training in simulation",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The reward favors command tracking with efficient and robust motion and does not prescribe a gait, though some terms encourage symmetry. A curriculum speeds up learning. Reward terms and randomization ranges are given only in the supplement.",
+          "sources": [
+            {
+              "section": "Training in simulation",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A rough but fast terrain model with wide randomization can be more useful for training than an accurate model too slow to train with.",
+    "Both parts are needed on sand: changing the terrain model or the training framework each cost a large share of top speed.",
+    "Dropping the inertial force of the sand limits the safe speed range, although it hardly affects efficiency at moderate speed.",
+    "A recurrent history can replace explicit terrain identification. The actor preferred it even when the true terrain parameters were available.",
+    "On vinyl tile, athletic track and grass, training on deformable terrain hardly changes the achieved speed for commands up to 3.0 m/s compared with rigid training, but it lowers the cost of transport at low speed."
+  ],
+  "limitations": [
+    {
+      "text": "The point-contact assumption holds only for small convex feet and shallow penetration. Flat feet on sand would need several contact points or surfaces.",
+      "by": "author"
+    },
+    {
+      "text": "Sloped ground, soft layers over firm ground, and materials that push or pull on a rising foot are not modeled. The effect of slopes was often visible outdoors.",
+      "by": "author"
+    },
+    {
+      "text": "The controller is blind. The authors expect that combining visual features with the haptic information could further improve locomotion.",
+      "by": "author"
+    },
+    {
+      "text": "Each success rate rests on five trials per speed over 5 m, and no statistical test is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Both privileged-learning baselines were trained by the authors. There is no comparison with a published controller or a model-based controller on the same sand.",
+      "by": "reading"
+    },
+    {
+      "text": "Joint limit violations count as failures alongside falls, and failures outside the measured track were not recorded. The success rate therefore does not show how often each controller fell.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The Discussion claims better energy efficiency than all baselines and ablations at all velocity commands, but the Results say Env-Quasistatic was slightly more efficient from 1.0 to 3.0 m/s.",
+    "The Results say the CoT was comparable to or lower than Env-Rigid on all terrains, while the Discussion says it was slightly higher on some terrains.",
+    "The caption of Fig. 3 refers to the curve fitting of Fig. 2D, but the fitted CoT curves are in Fig. 2C.",
+    "Eq. 1 prints a tangent without an argument; the crater angle γ_c is the likely one.",
+    "Eq. 2 adds a scalar term to a velocity vector, so the direction of the stiffness term is not defined in the equation.",
+    "The text calls Oracle(H) the best of all policies, but in Fig. 4A the proposed controller has a higher reward on the softest terrain."
+  ]
+}

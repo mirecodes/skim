@@ -18,7 +18,7 @@
   ],
   "tags": [
     "fault-tolerance",
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:Trains on procedurally generated robots with a long memory that spans trials==. On ten unseen robots, ==result:normalized displacement is 0.96, close to the expert's 0.99==.",

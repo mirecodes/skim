@@ -18,7 +18,7 @@
   ],
   "tags": [
     "fault-tolerance",
-    "actuator-fault"
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "A bipedal framework that trains with joint locking and power loss and ==new:estimates joint status online==. ==result:Validated on the real humanoid TOCABI==. ==caveat:The abstract gives no quantitative results==.",

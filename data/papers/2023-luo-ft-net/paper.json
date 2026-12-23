@@ -17,7 +17,6 @@
   ],
   "tags": [
     "fault-tolerance",
-    "actuator-fault",
     "fall-recovery"
   ],
   "tldr": {

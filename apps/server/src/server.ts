@@ -14,9 +14,9 @@ import { z } from "zod";
 import { Settings } from "../../../packages/schema/schema.js";
 import { isPdf } from "./extract.js";
 import * as lib from "./library.js";
-import { buildSite, publish, status as publishStatus } from "./publish.js";
+import { autoPublish, buildSite, hasChanges, plan, publish, status as publishStatus } from "./publish.js";
 import { Queue } from "./queue.js";
-import { REPO, getPaths, loadSettings, saveSettings, sha256 } from "./store.js";
+import { REPO, getPaths, loadSettings, saveSettings, sha256, sha256File } from "./store.js";
 import { watchPdfs } from "./watcher.js";
 
 export const PORT = Number(process.env.SKIM_PORT ?? 4317);
@@ -68,15 +68,35 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
   });
 
   const S = () => loadSettings();
-  let autoTimer: NodeJS.Timeout | undefined;
+  // Previews and publishes share one build folder, so they run one after another.
+  let building: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
+    const r = building.then(f);
+    building = r.catch(() => {});
+    return r;
+  };
+  let autoError: string | null = null; // shown on the Publish tab until a publish works
+  const autoRun = autoPublish({
+    idle: () => queue.idle(),
+    run: () =>
+      inTurn(async () => {
+        const s = S();
+        // Only after a first publish by hand, and only when something public changed (a reading status is not).
+        if (!s.publish.auto || !publishStatus().lastPublishedAt || !hasChanges(plan(s))) return;
+        const r = await publish(s, { push: !!s.publish.repo });
+        autoError = null;
+        notice(`Published ${r.papers} papers${s.publish.repo ? " to GitHub Pages" : ""}`);
+      }).catch((e: Error) => {
+        autoError = e.message;
+        notice(`Automatic publish failed: ${e.message}`);
+      }),
+  });
   const changed = () => {
     fire("library");
-    const s = S();
-    if (!s.publish.auto || !publishStatus().lastPublishedAt) return;
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(() => publish(s, { push: !!s.publish.repo }).then(() => notice("Published automatically")).catch((e) => notice(`Automatic publish failed: ${e.message}`)), 60_000);
+    autoRun();
   };
   queue.on("finished", changed);
+  autoRun(); // whatever changed just before the app was closed
 
   /* ---------- data, read by the app in the same shape as on GitHub Pages ---------- */
 
@@ -176,17 +196,26 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
         results.push({ name: f.name, status: "rejected", reason: "Not a PDF" });
         continue;
       }
-      const hit = known.get(sha256(buf));
+      const sha = sha256(buf);
+      const hit = known.get(sha);
       if (hit && !hit.trashed) { results.push({ name: f.name, status: "duplicate", paperId: hit.id }); continue; }
       // The watcher picks the file up from pdfDir, the same path as a file copied in by hand.
       const base = path.basename(f.name).replace(/[\/\\:*?"<>|\u0000-\u001f]+/g, " ").replace(/^\.+/, "").trim() || "paper.pdf";
       let name = base;
-      for (let n = 2; fs.existsSync(path.join(s.pdfDir, name)); n++) name = base.replace(/\.pdf$/i, ` (${n}).pdf`);
+      let same = false; // the very same file is already waiting in the folder (dropped twice)
+      for (let n = 2; fs.existsSync(path.join(s.pdfDir, name)); n++) {
+        if (sha256File(path.join(s.pdfDir, name)) === sha) { same = true; break; }
+        name = base.replace(/\.pdf$/i, ` (${n}).pdf`);
+      }
+      if (same) { results.push({ name: f.name, status: "duplicate" }); continue; }
       const tmp = path.join(s.pdfDir, `.${name}.upload`);
       fs.writeFileSync(tmp, buf);
       fs.renameSync(tmp, path.join(s.pdfDir, name));
       results.push({ name, status: hit?.trashed ? "trashed" : "added", paperId: hit?.id });
     }
+    // Queue them now, so they show up at once; the watcher then sees a job for the file and leaves it alone.
+    const added = results.filter((r) => r.status === "added" || r.status === "trashed").map((r) => r.name);
+    if (added.length) queue.addFiles(added);
     return c.json({ results });
   });
 
@@ -196,6 +225,7 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
   app.post("/api/queue/pause", (c) => { queue.pause(); return c.json({ ok: true }); });
   app.post("/api/queue/resume", (c) => { queue.resume(); return c.json({ ok: true }); });
   app.post("/api/jobs/:id/:action{retry|cancel}", (c) => { c.req.param("action") === "retry" ? queue.retry(c.req.param("id")) : queue.cancel(c.req.param("id")); return c.json({ ok: true }); });
+  app.post("/api/jobs/remove", async (c) => { queue.remove(z.object({ ids: z.array(z.string()).optional() }).parse(await c.req.json()).ids); return c.json({ ok: true }); });
   app.post("/api/jobs/:id/answer", async (c) => { queue.answer(c.req.param("id"), z.object({ value: z.string() }).parse(await c.req.json()).value); return c.json({ ok: true }); });
 
   app.get("/api/events", (c) =>
@@ -217,16 +247,19 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
     saveSettings(next);
     if (next.pdfDir !== before.pdfDir) fire("restart-watcher", next.pdfDir);
     queue.tick();
+    autoRun(); // it may just have been switched on
     return c.json(S());
   });
-  app.get("/api/publish", (c) => c.json(publishStatus()));
+  app.get("/api/publish", (c) => c.json({ ...publishStatus(), auto: S().publish.auto, autoError }));
   app.post("/api/publish/preview", async (c) => {
-    const r = await buildSite(S());
+    const r = await inTurn(() => buildSite(S()));
     return c.json({ changes: r.changes, problems: r.problems, papers: r.index.papers.length, excluded: r.excluded.length });
   });
   app.post("/api/publish", async (c) => {
     const { push } = z.object({ push: z.boolean() }).parse(await c.req.json());
-    return c.json(await publish(S(), { push }));
+    const r = await inTurn(() => publish(S(), { push }));
+    autoError = null;
+    return c.json(r);
   });
 
   /* ---------- the app itself ---------- */
@@ -239,6 +272,9 @@ export function createApp(queue: Queue, o: { staticDir?: string; port?: number }
       if (!file.startsWith(path.resolve(dir))) return c.text("Not found", 404);
       return fs.existsSync(file) && fs.statSync(file).isFile() ? sendFile(c, file) : sendFile(c, path.join(dir, "index.html"));
     });
+  } else {
+    // Dev mode: Vite serves the app on DEV_PORT; send a browser that opened this port there.
+    app.get("/", (c) => c.redirect(`http://localhost:${DEV_PORT}/`));
   }
   return { app, notice, events };
 }
@@ -248,7 +284,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const queue = new Queue();
   const staticDir = path.join(REPO, "dist/local");
   const { app, notice, events } = createApp(queue, { staticDir: dev ? undefined : staticDir });
-  serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => console.log(`Skim server on http://127.0.0.1:${PORT}`));
+  const portTaken = (port: number) => (e: NodeJS.ErrnoException) => {
+    if (e.code !== "EADDRINUSE" && !/already in use/.test(e.message)) throw e;
+    console.error(`\nPort ${port} is in use: Skim is probably already running (npm start, npm run dev or the Run Skim shortcut).\nStop it with Ctrl+C in its terminal, or run: kill $(lsof -t -iTCP:${port} -sTCP:LISTEN)\n`);
+    process.exit(1);
+  };
+  serve({ fetch: app.fetch, port: PORT, hostname: "127.0.0.1" }, () => console.log(`Skim server on http://127.0.0.1:${PORT}`)).on("error", portTaken(PORT));
 
   const paths = getPaths();
   let watcher = watchPdfs(paths.pdfDir, paths.dataDir, queue, notice);
@@ -264,7 +305,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (dev) {
     const { createServer } = await import("vite");
     const vite = await createServer({ configFile: path.join(REPO, "apps/web/vite.config.ts") });
-    await vite.listen(DEV_PORT);
+    await vite.listen(DEV_PORT).catch(portTaken(DEV_PORT));
     url = `http://localhost:${DEV_PORT}/`;
     console.log(`App (dev) on ${url}`);
   } else if (!fs.existsSync(path.join(staticDir, "index.html"))) {

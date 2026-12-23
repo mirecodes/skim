@@ -1,0 +1,1196 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "When a quadruped loses a leg on sand, a planner ==new:rolls out 1,024 scaled versions of the RL action in a world model conditioned on estimated terrain and fault==, and applies the best one. On a real Go2 with one leg locked, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 9/12 for fault-randomized RL==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A locked or weak leg shifts body weight onto the other legs. On loose soil that extra load changes sinkage and slip, so a compensation that works on rigid ground may fail. Most fault-tolerant controllers were developed on rigid ground, and most soft-terrain controllers assume healthy actuators.",
+    "proposal": "An estimator turns recent body and contact signals into five numbers that describe terrain and fault. ==new:A learned world model uses these numbers to predict the outcome of candidate scaled actions, and the search runs only after a fault or instability trigger==. A base RL policy handles normal walking.",
+    "validation": "The method is tested on a simulated Unitree Go2 with 36 paired scenarios per condition, and on a real Go2 with 12 trials per method. In the hardest main condition, ==result:success is 100.0% with the planner and 91.7% without it==. ==caveat:On hardware the planner adds only one more successful trial==."
+  },
+  "contributions": [
+    "An RL and MPC architecture in which ==new:one world model serves both offline policy optimization and online recovery planning==, with no recovery-action labels and no online updates.",
+    "A ==new:five-value context that joins terrain and fault==: support, traction, remaining actuation, front-rear asymmetry and left-right asymmetry. A two-timescale estimator (DTPCE) infers it from proprioception and foot contact.",
+    "An ==new:event-triggered planner that scales the base policy's actions== only when recovery is needed, so normal walking requires no search."
+  ],
+  "terms": [
+    {
+      "term": "DTPCE",
+      "definition": "Dual-Timescale Proprioceptive Context Estimator. Two GRUs, one fast and one slow, that output the five-value terrain-fault context."
+    },
+    {
+      "term": "CEWM",
+      "definition": "Context-Conditioned Ensemble World Model. A shared GRU with five prediction heads that predicts the next state, foot contacts and termination."
+    },
+    {
+      "term": "WM-MPC",
+      "definition": "World-model predictive control. It rolls out candidate scaled actions in CEWM and selects the one with the best score."
+    },
+    {
+      "term": "Base policy",
+      "definition": "The Initial policy after further PPO training inside CEWM rollouts. It is the same as \"Ours w/o WM-MPC\"."
+    },
+    {
+      "term": "Support and traction",
+      "definition": "Two scores in [0, 1] for robot-terrain interaction, not soil constants. Support is high when motion is kept with low effort; traction is high when stance feet slip little and the commanded motion is achieved."
+    },
+    {
+      "term": "Remaining actuation (h_power)",
+      "definition": "1 for a healthy robot and 0.1 when one leg is fully lost. It uses the worst leg, so a local fault is not averaged away. Actuation loss is 1 minus this value."
+    },
+    {
+      "term": "Epistemic uncertainty",
+      "definition": "Disagreement between the five heads about the next state. A high value means the model is outside what it learned."
+    },
+    {
+      "term": "RWM-U",
+      "definition": "Earlier uncertainty-aware robotic world model. The paper uses it as a replacement for CEWM in one comparison."
+    },
+    {
+      "term": "VTE",
+      "definition": "Velocity-tracking error: mean distance between commanded and actual planar velocity, from fault injection to the end of the episode."
+    },
+    {
+      "term": "MPM",
+      "definition": "Material point method, the soil simulation used in Newton to model deformable sand."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.558,
+        "y0": 0.206,
+        "x1": 0.872,
+        "y1": 0.384
+      },
+      "what": "The idea in one picture: a robot with a failed leg on sand imagines several actions and picks one.",
+      "howToRead": "The photo shows the faulty leg in red. The strip below reads left to right: signal history, context, world model, action selection.",
+      "finding": "Context estimation runs at 50 Hz and planning at 10 Hz.",
+      "originalCaption": "Fig. 1. Predictive locomotion recovery after a leg fault on granular terrain. Recent onboard history, including proprioceptive states and foot-contact signals, provides the terrain–fault context, and WM–MPC evaluates candidate scaled actions using predicted task return, termination probability, and epistemic uncertainty.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.193,
+        "y0": 0.068,
+        "x1": 0.807,
+        "y1": 0.347
+      },
+      "what": "The full framework: offline training order, online loop, and the inside of DTPCE and CEWM.",
+      "howToRead": "Top row: the three offline stages. Second row: the online loop with the trigger. Red panel: the estimator. Grey panel: the world model. Numbers under blocks are layer sizes.",
+      "finding": "The context leaves the red panel and enters the grey panel through its own MLP, so every predicted step depends on the estimated terrain and fault.",
+      "originalCaption": "Fig. 2. Overview of the proposed framework. DTPCE estimates terrain–fault context, and CEWM supports offline policy optimization in imagination and event-triggered WM–MPC. GRU labels specify the layer count and hidden-state dimension; MLP and encoder labels specify input and output dimensions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.068,
+        "x1": 0.895,
+        "y1": 0.209
+      },
+      "what": "Success, velocity error and distance for six methods in four simulated conditions.",
+      "howToRead": "Left: success, higher is better. Middle: VTE, lower is better. Right: distance, higher is better. Conditions get harder from left to right. Only the bars of the proposed method carry printed values.",
+      "finding": "All methods reach 100% success under the mild fault S+F, although the Initial policy covers less distance. Success gaps to FT-Net, MFRL and the Initial policy appear from S+L on and are widest in Cmpd-L, where ==result:the full method stays at 100% success while every comparator drops==.",
+      "originalCaption": "Fig. 3. Paired post-fault task success, VTE, and forward distance across four simulation conditions. For the three WM–MPC variants (Ours, Ours w/o Ctx, and RWM-U+WM–MPC), WM–MPC is not triggered in S+F but is triggered in every whole-leg-lock trial. Error bars show one SD.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.132,
+        "y0": 0.068,
+        "x1": 0.868,
+        "y1": 0.242
+      },
+      "what": "Four tests of the context: how well it is estimated and how much the world model relies on it.",
+      "howToRead": "(a) Error per context value; left is better. (b) Estimated actuation loss after the fault; dotted lines are targets. (c) Rows are the true condition, columns the context given to the model; 1.00 is the matched case and red is worse. (d) Prediction error against horizon; solid is an untrained estimator, dashed a trained one.",
+      "finding": "Supplying a wrong whole-leg-lock context raises the error most, ==result:up to 2.70 times the matched-context error==.",
+      "originalCaption": "Fig. 5. Terrain–fault context estimation and CEWM conditioning: (a) RMSEs of the five DTPCE context estimates on validation episodes excluded from training, comparing the full estimator, w/o slow branch, and w/o bilateral decomposition; (b) actuation-loss response during the first 16 post-fault steps; (c) 16-step CEWM state-prediction error for actual (rows) and supplied (columns) contexts, normalized by the prediction error under the matched context (grey, white, and red denote ratios below, equal to, and above one, respectively); and (d) multi-horizon CEWM errors before and after DTPCE training, normalized by the ground-truth-context baseline. In (b), horizontal dotted segments mark the severity targets; error bars in (a) and bands in (b) are 95% bootstrap confidence intervals.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.205,
+        "y0": 0.328,
+        "x1": 0.792,
+        "y1": 0.532
+      },
+      "what": "Real-robot trials with the front-right leg locked, one per method.",
+      "howToRead": "Each panel overlays several moments of one trial. The robot moves from right to left, and the arrow marks fault injection.",
+      "finding": "The Initial policy falls, MFRL and the base policy drift, and the full method recovers. These are single chosen trials.",
+      "originalCaption": "Fig. 6. Representative front-right whole-leg-lock trials: (a) Initial policy, (b) MFRL, (c) Ours w/o WM–MPC, and (d) Ours. Arrows mark fault injection.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "mechanism",
+      "page": 8,
+      "crop": {
+        "x0": 0.13,
+        "y0": 0.212,
+        "x1": 0.437,
+        "y1": 0.472
+      },
+      "what": "Signals from the front-right-lock trials on the real robot.",
+      "howToRead": "Time zero is the fault; the second vertical line is the planner trigger. (a) compares body height for two methods. (b) to (d) show the full method only: foot force, contacts and fault estimates.",
+      "finding": "The planner starts a little over half a second after the fault. Height is kept, the rear-right leg takes the largest force peaks, and the signs of the asymmetries point to the front-right leg.",
+      "originalCaption": "Fig. 7. Front-right whole-leg-lock diagnostics corresponding to Fig. 6(a) and (d): (a) body-height comparison; proposed-method (b) vertical foot forces, (c) contacts, and (d) DTPCE remaining-actuation and bilateral-asymmetry estimates. Lines mark fault injection and WM–MPC activation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.577,
+        "y0": 0.07,
+        "x1": 0.855,
+        "y1": 0.36
+      },
+      "what": "A real robot with a locked rear-right leg crosses sand, a rigid tile and sand again.",
+      "howToRead": "The pink band is the rigid tile, called bedrock. (b) is estimated support, (c) estimated traction, (d) contact per foot.",
+      "finding": "Support rises on the tile and falls on sand. Traction first drops at the step up, then rises.",
+      "originalCaption": "Fig. 8. Rear-right-lock traversal through consecutive loose-sand, bedrock, and loose-sand sections: (a) test sequence; (b)–(c) estimated effective support and traction; and (d) foot-contact sequence.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is a leg fault harder to handle on sand?",
+      "kind": "intro",
+      "lead": "A fault and soft ground affect each other, so neither can be handled alone. The paper adds a planning layer that estimates both and tests actions in a learned model before applying them.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A leg fault moves load to the other legs. On rigid ground the robot can compensate for this. On loose soil the same compensation can cause more sinkage or slip. In planetary missions nobody can repair the robot, so it must keep walking.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors see three gaps:\n\n- Fault-tolerant controllers are mainly developed on rigid ground.\n- Controllers for deformable terrain generally assume healthy actuators.\n- Robotic world models such as RWM and RWM-U are used to train a policy, not to compare recovery actions during deployment. Retraining after a fault would take too long.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the proposed loop: sense, estimate, imagine, select. ==new:The planner chooses among a few action-scaling variables and needs no predefined contact sequence==.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Faults, soft ground and world models were studied apart",
+      "kind": "related",
+      "lead": "Earlier fault-tolerant work reports no recovery tests on deformable granular terrain. World models have been used for policy training and planning, which the authors bring to post-fault recovery.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Fault tolerance.** Cully et al. search a repertoire of behaviors after damage. FT-Net combines model-guided support shaping with privileged adaptation. SGMA uses symmetry and recurrent memory. Liu et al. locate partial joint failures with a GRU and compensate torque inside MPC.\n- **Deformable terrain.** Contact models describe mud and granular forces. RL methods combine foot-soil simulation with terrain estimation. STANCE adds online compliance estimation to whole-body control.\n- **World models.** RWM learns quadruped dynamics for policy training, and RWM-U adds a penalty for uncertain predictions. Other work plans online with learned transitions.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 2
+            },
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The remaining challenge is to predict what a recovery action will do when a fault shifts leg loads and thereby changes support and traction.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Problem Formulation",
+      "heading": "Terrain and fault become five numbers",
+      "kind": "method",
+      "lead": "The unknown condition is summarized by two terrain values and three fault values. Their training targets come from simulation, and at run time they must be estimated because they cannot be measured reliably.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The fault can occur at an unknown time, and the policy observation does not show terrain or actuator condition directly. ==new:The method therefore estimates one joint context for terrain and fault==.",
+          "sources": [
+            {
+              "section": "III",
+              "equation": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{z}_t=[\\hat{z}^{terrain}_t,\\hat{z}^{fault}_t]\\in\\mathbb{R}^5,\\quad \\hat{z}^{terrain}_t=[\\hat{g}_{support},\\hat{g}_{traction}],\\quad \\hat{z}^{fault}_t=[\\hat{h}_{power},\\hat{h}_{fb},\\hat{h}_{lr}]",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\hat{z}_t",
+              "meaning": "estimated context at time t"
+            },
+            {
+              "symbol": "\\hat{g}_{support}",
+              "meaning": "effective support, 0 to 1"
+            },
+            {
+              "symbol": "\\hat{g}_{traction}",
+              "meaning": "effective traction, 0 to 1"
+            },
+            {
+              "symbol": "\\hat{h}_{power}",
+              "meaning": "remaining actuation, based on the worst leg"
+            },
+            {
+              "symbol": "\\hat{h}_{fb}",
+              "meaning": "front minus rear mean joint availability, -1 to 1"
+            },
+            {
+              "symbol": "\\hat{h}_{lr}",
+              "meaning": "left minus right mean joint availability, -1 to 1"
+            }
+          ],
+          "purpose": "Defines the context that conditions every world-model prediction and helps trigger the planner."
+        },
+        {
+          "type": "text",
+          "md": "**Terrain targets.** Both are clipped weighted sums over a 25-step window. Support combines achieved speed, joint effort, material hardness and the soil's share of vertical foot force. Traction combines foot slip, achieved speed, friction and the soil's share of tangential force. They describe interaction, so they can also change when a fault moves load between legs.",
+          "sources": [
+            {
+              "section": "III",
+              "equation": "2",
+              "page": 2
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Fault targets.** Each joint has an availability: 1 when healthy, 0 when locked or without actuation, and the remaining PD-gain fraction when degraded. Severity uses the leg with the largest deficit. The two signed differences tell which side is weak.",
+          "sources": [
+            {
+              "section": "III",
+              "equation": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "h_{power}=1-0.9\\max_{\\ell}(1-\\bar{\\alpha}_{\\ell}),\\qquad h_{fb}=\\bar{\\alpha}_{front}-\\bar{\\alpha}_{rear},\\qquad h_{lr}=\\bar{\\alpha}_{left}-\\bar{\\alpha}_{right}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\bar{\\alpha}_{\\ell}",
+              "meaning": "mean availability of the three joints of leg l"
+            },
+            {
+              "symbol": "\\ell",
+              "meaning": "leg index (FR, FL, RR, RL)"
+            },
+            {
+              "symbol": "\\bar{\\alpha}_{front},\\bar{\\alpha}_{rear},\\bar{\\alpha}_{left},\\bar{\\alpha}_{right}",
+              "meaning": "average of the leg means on that side"
+            }
+          ],
+          "purpose": "Gives fault severity and location. The expression for h_power is given in the text just before Eq. (3)."
+        },
+        {
+          "type": "text",
+          "md": "**State and action.** The state has 45 scaled values: linear and angular velocity, gravity direction, and the position offsets, velocities and torques of 12 joints. The policy observation also has 45 values; it leaves out linear velocity and torque and adds the commands and the previous action. An action is 12 joint-position offsets tracked by PD control, scaled by 0.125 rad for hips and 0.25 rad for thighs and calves.",
+          "sources": [
+            {
+              "section": "III",
+              "equation": "4",
+              "page": 2
+            },
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "World-Model-Based Predictive Recovery",
+      "heading": "Estimate the context, imagine 1,024 options, apply the best",
+      "kind": "method",
+      "lead": "Two GRUs estimate the context, a five-head world model predicts with it, and a triggered planner scores scaled versions of the policy action. All networks are trained offline and frozen before deployment.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the training order: first DTPCE, then CEWM, then policy optimization inside CEWM. Each stage is frozen before the next starts.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "DTPCE: history in, context out"
+        },
+        {
+          "type": "text",
+          "md": "**Input.** The last 64 steps of 49 measurements (the state plus four normalized vertical foot forces), five signals per leg, and the commanded speed and yaw rate. The commands help to separate a requested change of motion from degradation.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Processing.** A shared encoder handles each leg. The left-right mean and difference are then formed for the front pair and the rear pair, which exposes asymmetry. ==new:A fast GRU reads all steps to catch the abrupt fault, and a slow GRU reads every fourth step to accumulate contact evidence about the ground==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "5-7",
+              "page": 3
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Output.** A fusion MLP with a terrain head and a fault head gives the five bounded context values, supervised by the targets of Section III.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "7",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "CEWM: predicting under a given context"
+        },
+        {
+          "type": "text",
+          "md": "State, action and contacts pass through one MLP and the context through another. Both feed a shared GRU, followed by five separate heads. Each head predicts a Gaussian next state, four contact logits and one termination logit. The rollout advances with the mean of the heads, and their disagreement is the uncertainty.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "8-9",
+              "page": 3
+            },
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\xi^{dyn}_t=\\phi_{dyn}([x_t,a_t,c_t]),\\quad \\xi^{ctx}_t=\\phi_{ctx}(\\hat{z}_t),\\quad \\chi_{t+1}=\\mathrm{GRU}(\\chi_t,[\\xi^{dyn}_t,\\xi^{ctx}_t])",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "x_t",
+              "meaning": "scaled robot state"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "action"
+            },
+            {
+              "symbol": "c_t",
+              "meaning": "contact flags and normalized vertical forces of the four feet"
+            },
+            {
+              "symbol": "\\hat{z}_t",
+              "meaning": "context from DTPCE"
+            },
+            {
+              "symbol": "\\phi_{dyn},\\phi_{ctx}",
+              "meaning": "learned projections (MLPs)"
+            },
+            {
+              "symbol": "\\xi^{dyn}_t,\\xi^{ctx}_t",
+              "meaning": "projected transition and context features"
+            },
+            {
+              "symbol": "\\chi_t",
+              "meaning": "recurrent state of the world model"
+            }
+          ],
+          "purpose": "Makes each imagined step depend on the estimated terrain and fault."
+        },
+        {
+          "type": "text",
+          "md": "DTPCE also has to run inside the rollout. ==caveat:Foot forces are not predicted: the last measured forces are held and switched by predicted contact==, which the authors call a proxy for the short rollout.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Policy optimization in imagination"
+        },
+        {
+          "type": "text",
+          "md": "The Initial policy is trained further with PPO in CEWM rollouts that start from logged histories. Each imagined episode uses one randomly chosen head. No new environment data are collected. The result is the base policy. This step follows RWM and RWM-U.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "WM-MPC: trigger, search, accept"
+        },
+        {
+          "type": "text",
+          "md": "**Trigger.** The estimated context is smoothed with a factor of 0.30. A step counts as anomalous if any of these holds:\n\n- actuation loss above 0.20 and asymmetry above 0.12\n- predicted termination probability above 0.50\n- velocity error above 1.00 and actuation loss above 0.034\n\nPlanning starts when the anomaly count reaches eight. How the count decreases, and when planning stops, is not reported.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "equation": "10",
+              "page": 4
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Candidates.** The asymmetry signs identify the faulty leg, which keeps a scale of 1. Five variables scale the hip, thigh and calf of its partner in the same row, and the shared thigh and calf of the other pair. With four values each this gives 1,024 combinations, including no change. ==caveat:The rule that assigns scales to legs is fixed by hand==, so the search is free only within this pattern.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 4
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{a}^{(k)}_{t+n}=\\mathrm{clip}\\left(s^{(k)}\\odot\\pi(\\hat{o}^{(k)}_{t+n}),-a_{max},a_{max}\\right)",
+          "number": "11",
+          "symbols": [
+            {
+              "symbol": "s^{(k)}",
+              "meaning": "scale vector of candidate k, constant during the rollout"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "base policy"
+            },
+            {
+              "symbol": "\\hat{o}^{(k)}_{t+n}",
+              "meaning": "predicted observation after n steps"
+            },
+            {
+              "symbol": "\\odot",
+              "meaning": "elementwise product"
+            },
+            {
+              "symbol": "a_{max}",
+              "meaning": "action bound, 3"
+            }
+          ],
+          "purpose": "Creates the candidate actions. The policy is evaluated again at every imagined step, so the actions react to the predicted motion."
+        },
+        {
+          "type": "equation",
+          "tex": "J_k=\\sum_{n=0}^{N_r-1}\\gamma^n\\left[\\hat{r}^{(k)}_n-\\lambda_D\\hat{D}^{(k)}_n-\\lambda_U\\hat{U}^{(k)}_n\\right]",
+          "number": "12",
+          "symbols": [
+            {
+              "symbol": "J_k",
+              "meaning": "score of candidate k"
+            },
+            {
+              "symbol": "N_r",
+              "meaning": "rollout length, 16 steps"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor, 0.85"
+            },
+            {
+              "symbol": "\\hat{r}_n",
+              "meaning": "reward for velocity tracking, yaw tracking and upright posture"
+            },
+            {
+              "symbol": "\\hat{D}_n",
+              "meaning": "predicted termination (fall) probability"
+            },
+            {
+              "symbol": "\\hat{U}_n",
+              "meaning": "disagreement of the five heads"
+            },
+            {
+              "symbol": "\\lambda_D,\\lambda_U",
+              "meaning": "penalty weights, 5 and 2"
+            }
+          ],
+          "purpose": "Ranks the candidates by task reward, fall risk and model uncertainty."
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The best candidate is used only if its highest predicted termination probability is below 0.40 and its score beats the unscaled action by 2.0. Otherwise the base action is executed. The policy, DTPCE and CEWM update at 50 Hz. The planner replans at 10 Hz, and its scale is held in between.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 4
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "Does planning with context help, and where?",
+      "kind": "experiment",
+      "lead": "The full method has the best success and tracking under whole-leg locks in simulation, and it recovers in all 12 real trials. The benefit is clearest in hard conditions; on hardware the base policy alone is already close.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "**Training.** The Initial policy is trained with PPO in Isaac Lab on rigid terrain without faults. The world model learns from a fixed set of 7.14M transitions from 6,714 source episodes of a Unitree Go2 in Newton. The data cover rigid ground and five soils with bed depths from 0.08 to 0.12 m. Actions are perturbed with noise, scaling or offsets. No fault is scheduled in 26.3% of the cases and a whole-leg lock in 29.7%; the rest are torque loss, single-joint faults and gain reduction.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "Base policy, DTPCE, CEWM and triggered WM-MPC."
+            },
+            {
+              "name": "Ours w/o WM-MPC",
+              "definition": "The base policy alone, already optimized in CEWM."
+            },
+            {
+              "name": "Ours w/o Ctx",
+              "definition": "The full method without conditioning on terrain-fault context."
+            },
+            {
+              "name": "RWM-U+WM-MPC",
+              "definition": "CEWM replaced by RWM-U, with the same training data and planner."
+            },
+            {
+              "name": "Initial policy",
+              "definition": "Pretrained policy before optimization in imagination. It has seen no faults and only rigid terrain."
+            },
+            {
+              "name": "MFRL",
+              "definition": "Model-free RL with randomized faults on rigid ground only."
+            },
+            {
+              "name": "FT-Net",
+              "definition": "Published fault-tolerant policy. How it was trained or adapted here is not reported."
+            },
+            {
+              "name": "S+F",
+              "definition": "Dry sand; one leg with half its PD gains; no payload."
+            },
+            {
+              "name": "S+L",
+              "definition": "Dry sand; one leg locked at its angles at fault time; no payload."
+            },
+            {
+              "name": "Cmpd-D",
+              "definition": "Dry sand; one leg locked; 4 kg payload."
+            },
+            {
+              "name": "Cmpd-L",
+              "definition": "Lunar-regolith-inspired soil; one leg locked; 4 kg payload."
+            },
+            {
+              "name": "Deep+lock (withheld)",
+              "definition": "Leg lock on 0.16 m soft sand over a wavy bed with 5 degree maximum slope."
+            },
+            {
+              "name": "Dual fault (withheld)",
+              "definition": "Flat dry sand; one leg locked and the calf gains of the adjacent leg cut to 30%."
+            },
+            {
+              "name": "Combined (withheld)",
+              "definition": "Both changes together."
+            },
+            {
+              "name": "Trials",
+              "definition": "Simulation: 36 paired scenarios per condition, one episode per method. Hardware: 12 trials per method, three per leg."
+            },
+            {
+              "name": "Task success",
+              "definition": "Recovery, then stable commanded walking to the end of the episode without a fall."
+            },
+            {
+              "name": "VTE",
+              "definition": "Mean planar velocity error from fault to episode end. Lower is better."
+            },
+            {
+              "name": "Distance",
+              "definition": "Velocity along the commanded direction, integrated from fault to episode end."
+            },
+            {
+              "name": "Ground truth for context",
+              "definition": "The five targets of Section III, computed from simulated interaction and the injected fault."
+            }
+          ],
+          "source": {
+            "section": "V-A",
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Post-fault recovery in simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 compares all six methods. The full method reaches 100% success in every condition, with a VTE of 0.094 in S+F, 0.156 in S+L, 0.156 in Cmpd-D and 0.248 m/s in Cmpd-L. ==caveat:In S+F the planner never triggers==, so any gain there comes from the base policy.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The gap is widest in Cmpd-L. ==result:The full method keeps 100% success there, while the bars show roughly 92% without context, 81% with RWM-U and 73% for FT-Net and MFRL==. The Initial policy is near 42%. These comparator values are read from the plot, because the paper does not print them.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 of the paper (not reproduced here) follows a front-right lock in Cmpd-D over ten rollouts. The full method walks on upright, while the RWM-U variant falls. Compared with the base policy alone, body height is higher and forward velocity is closer to the command, both with less spread. The fault is injected at 2.0 s; the actuation estimate drops abruptly, while support and traction change slowly.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "What each component adds"
+        },
+        {
+          "type": "results",
+          "title": "Ablations in Cmpd-L",
+          "columns": [
+            "Variant",
+            "Success (%)",
+            "VTE (m/s)",
+            "Distance (m)"
+          ],
+          "rows": [
+            [
+              "Ours",
+              "100.0",
+              "0.248±0.170",
+              "3.96±0.76"
+            ],
+            [
+              "w/o WM-MPC",
+              "91.7",
+              "0.395±0.132",
+              "3.09±1.20"
+            ],
+            [
+              "w/o policy optimization",
+              "94.4",
+              "0.335±0.103",
+              "3.93±0.80"
+            ],
+            [
+              "w/o slow branch",
+              "100.0",
+              "0.531±0.109",
+              "2.81±0.97"
+            ],
+            [
+              "w/o bilateral decomposition",
+              "94.4",
+              "0.491±0.108",
+              "3.17±1.10"
+            ],
+            [
+              "w/o CEWM ensemble",
+              "94.4",
+              "0.288±0.163",
+              "3.40±1.41"
+            ],
+            [
+              "w/o uncertainty penalty",
+              "91.7",
+              "0.372±0.129",
+              "3.62±1.14"
+            ],
+            [
+              "w/o termination-risk penalty",
+              "91.7",
+              "0.349±0.108",
+              "3.77±0.99"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The planner lowers VTE from 0.395 to 0.248 m/s and raises success from 91.7% to 100.0%==. ==caveat:Without the slow branch, tracking is worse (0.531) than with no planner at all==. A poor context can therefore cost more than the planner gains, although success stays at 100.0%. With 36 scenarios, 94.4% means two failures and 91.7% means three.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 tests the context itself. The full estimator has the lowest error on all five values (a). Within 16 steps after the fault it separates a whole-leg lock from a single-joint lock (b), although the curves are still below their targets at the end of the plot.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The world model does use the context. ==result:Supplying a whole-leg-lock context to a fault-free robot on rigid ground raises the 16-step error to 2.70 times the matched case==. Some mismatches do no harm: a single-joint lock on rigid ground with a fault-free lunar-soil context gives a ratio of 0.996. With a trained DTPCE, prediction error stays close to that with the true context (d).",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "5",
+              "page": 7
+            },
+            {
+              "section": "V-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Conditions withheld from training"
+        },
+        {
+          "type": "results",
+          "title": "Withheld terrain-fault conditions in simulation",
+          "columns": [
+            "Condition",
+            "Method",
+            "Success (%)",
+            "VTE (m/s)",
+            "Distance (m)"
+          ],
+          "rows": [
+            [
+              "Deep+lock",
+              "Ours",
+              "100.0",
+              "0.253±0.063",
+              "4.51±0.79"
+            ],
+            [
+              "Deep+lock",
+              "MFRL",
+              "88.9",
+              "0.360±0.129",
+              "3.89±1.13"
+            ],
+            [
+              "Deep+lock",
+              "Ours w/o WM-MPC",
+              "97.2",
+              "0.328±0.138",
+              "3.82±1.09"
+            ],
+            [
+              "Dual fault",
+              "Ours",
+              "91.7",
+              "0.389±0.118",
+              "3.14±1.32"
+            ],
+            [
+              "Dual fault",
+              "MFRL",
+              "69.4",
+              "0.549±0.148",
+              "2.63±0.84"
+            ],
+            [
+              "Dual fault",
+              "Ours w/o WM-MPC",
+              "83.3",
+              "0.518±0.083",
+              "2.81±1.31"
+            ],
+            [
+              "Combined",
+              "Ours",
+              "91.7",
+              "0.491±0.126",
+              "2.81±1.32"
+            ],
+            [
+              "Combined",
+              "MFRL",
+              "58.3",
+              "0.624±0.146",
+              "1.95±0.90"
+            ],
+            [
+              "Combined",
+              "Ours w/o WM-MPC",
+              "77.8",
+              "0.561±0.088",
+              "2.51±1.22"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The full method is best on all three measures in all three conditions. ==result:In the Combined case it succeeds in 91.7%, against 77.8% without the planner and 58.3% for MFRL==. ==caveat:FT-Net and the RWM-U variant are not reported for these conditions==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "table": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-E",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "A Unitree Go2 walks on loose sand with one whole leg locked. The networks are transferred without fine-tuning on the real robot.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Real-robot recovery from a whole-leg lock",
+          "columns": [
+            "Method",
+            "Success",
+            "VTE (m/s)",
+            "Tilt RMS (degrees)"
+          ],
+          "rows": [
+            [
+              "Initial policy",
+              "3/12",
+              "0.561±0.052",
+              "10.22±4.97"
+            ],
+            [
+              "MFRL",
+              "9/12",
+              "0.549±0.039",
+              "8.62±4.27"
+            ],
+            [
+              "Ours w/o WM-MPC",
+              "11/12",
+              "0.484±0.032",
+              "7.51±3.26"
+            ],
+            [
+              "Ours",
+              "12/12",
+              "0.437±0.041",
+              "7.36±3.49"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "V",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Mean VTE falls from 0.484 to 0.437 m/s when the planner is added==. ==caveat:VTE and tilt count successful trials only, and the number of these differs by method==. The authors note that the tilt difference is small compared with the spread between trials.",
+          "sources": [
+            {
+              "section": "V-E",
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows one front-right-lock trial per method: the Initial policy falls, the two middle methods drift, and the full method recovers.",
+          "sources": [
+            {
+              "section": "V-E",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 shows what happens inside such a trial. After the lock, remaining actuation falls, front-rear asymmetry becomes negative and left-right asymmetry positive, which points to the front-right leg. The locked leg carries less load and the rear-right leg takes the largest force peaks. The authors read this as support being reorganized among the remaining legs.",
+          "sources": [
+            {
+              "section": "V-E",
+              "figure": "7",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows a crossing from sand to a rigid tile and back with the rear-right leg locked. Estimated support rises on the tile and falls on sand. Traction drops while the robot climbs the edge, rises as it moves freely, and falls again on sand.",
+          "sources": [
+            {
+              "section": "V-E",
+              "figure": "8",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "**Run time.** Over 50 warmed-up evaluations on an NVIDIA GeForce RTX 5070 Ti, planning takes 30.7 ms on average and 43.8 ms at most, below the 100 ms replanning period. Whether the hardware trials computed onboard is not reported.",
+          "sources": [
+            {
+              "section": "V-E",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Planning with an estimated context sustains walking after a fault",
+      "kind": "conclusion",
+      "lead": "The authors conclude that an RL policy plus a triggered world-model planner recovers walking on granular terrain without prescribed recovery trajectories. They name no future work.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The estimated context lets the planner evaluate actions for the situation at hand. The authors limit their claims: recovery under withheld combinations is shown in simulation, and the lower VTE on hardware refers to successful trials.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Scaling the output of a trained policy keeps the search small: five variables and 1,024 candidates fit within a 100 ms replanning period on a desktop-class GPU.",
+    "Separate severity from location when describing a fault. Using the worst leg for severity avoids averaging a local fault away.",
+    "Faults appear quickly and terrain evidence builds slowly, so two time scales in the estimator are a natural fit.",
+    "The quality of the context matters as much as the planner: with a weaker estimator, tracking was worse than without planning.",
+    "Accept a planned action only if it clearly beats the unmodified policy and its predicted fall risk is low. This gives a simple fallback."
+  ],
+  "limitations": [
+    {
+      "text": "VTE and tilt on hardware are computed over successful trials only, and the number of successful trials differs between methods. The tilt difference is small relative to trial variability.",
+      "by": "author"
+    },
+    {
+      "text": "The planner is triggered by heuristic thresholds. No study of their sensitivity, false alarms or missed triggers is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The hardware sample is small: 12 trials per method. The planner's gain in success is one trial (12/12 against 11/12), and no significance test is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The main baselines are at a disadvantage. The Initial policy saw no faults, and both it and MFRL were trained on rigid ground only, so part of the gap reflects training data. A model-free policy trained with faults on deformable terrain is missing.",
+      "by": "reading"
+    },
+    {
+      "text": "FT-Net and the RWM-U variant are absent from the withheld conditions and from the hardware tests, where they would be the most informative comparators.",
+      "by": "reading"
+    },
+    {
+      "text": "Real tests cover only whole-leg locks on loose sand and one rigid insert. Torque loss, partial faults and two-leg faults are not tested on hardware, and the search pattern assumes a single affected leg.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The Fig. 3 caption says WM-MPC is not triggered in S+F, where one leg has half its PD gains. By the definitions in Section III the exact targets would be an actuation loss of 0.45 and an asymmetry of 0.25, both above the Table II thresholds (0.20 and 0.12), so Eq. (10) should fire. The paper does not explain this; DTPCE may underestimate this fault.",
+    "Section V-D first says the method matches or exceeds comparator success in the withheld conditions, but Table IV shows it strictly higher in all three.",
+    "Policy pretraining details, further dataset details and the scenario grid are given only in the supplementary video, so the paper alone is not enough to reproduce the experiments."
+  ]
+}

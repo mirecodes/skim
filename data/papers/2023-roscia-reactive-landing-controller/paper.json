@@ -18,7 +18,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion"
+    "fall-recovery"
   ],
   "tldr": {
     "en": "==new:Recomputes the best landing point at every control cycle during the fall==. It ==result:handles higher horizontal speeds than fixed feet, up to 3.0 m/s==. ==caveat:Simulation figures==.",

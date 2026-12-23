@@ -18,8 +18,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "==new:A fault detector picks one expert policy per fault condition==. In simulation, ==result:cumulative reward beats a monolithic PPO policy in every fault scenario==. ==caveat:Shown only in plots, without numbers==.",

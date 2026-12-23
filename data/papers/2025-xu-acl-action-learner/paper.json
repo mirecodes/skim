@@ -18,8 +18,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "A single policy that ==new:uses fault-specific teachers as a style reward instead of strict imitation==. A Go2 ==result:walks with one or two failed joints==. ==caveat:No quantitative metrics reported==.",

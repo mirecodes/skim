@@ -19,8 +19,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "==new:Makes gait frequency part of the action so the policy retimes its steps after a fault==. ==result:Validated on a real 68 kg quadruped==. ==caveat:Hardware tests were on flat ground only==.",

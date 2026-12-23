@@ -23,7 +23,7 @@ npm start                 # 빌드 후 http://127.0.0.1:4317 을 브라우저로
 둘 중 아무거나:
 
 - **폴더에 복사:** iCloud Drive `Active/Research/papers/pdfs/`
-- **끌어다 놓기:** 앱 화면 아무 곳에 PDF를 놓거나 오른쪽 위 **Add paper**
+- **끌어다 놓기:** 앱 화면 아무 곳에 PDF를 놓거나 관리 화면 오른쪽 위 **Add papers** (둘 다 여러 개를 한 번에 추가할 수 있다)
 
 새 PDF는 자동으로 분석된다. 한 번에 6개 이상이면 관리 → Queue에서 확인을 누른다.
 이미 있는 PDF는 다시 분석하지 않고 기존 논문을 알려준다.
@@ -34,7 +34,9 @@ npm start                 # 빌드 후 http://127.0.0.1:4317 을 브라우저로
 | --- | --- |
 | 기존 논문 분석 | 관리 → Papers → 체크 → **Analyze**, 또는 읽기 화면의 **Analyze** |
 | 진행 상황, 실패, 비용 | 관리 → Queue |
-| 한국어 번역 | 관리 → Papers → 체크 → **Translate** |
+| 한국어 번역 | 분석이 끝나면 자동으로 이어진다. 비용은 그 논문의 작업에 합산된다 |
+| 읽음 표시 | 메인 화면의 **Select** → 카드 선택 → **Read** (모두 읽은 논문이면 **Unread**). 한 편만이면 읽기 화면 위쪽의 **Read** |
+| 논문 숨기기, 삭제 | 메인 화면의 **Select** → 카드 선택 → **Hide** 또는 **Delete**. 한 편만이면 읽기 화면 위쪽에서도 됩니다. 되돌리기는 관리 → Hidden, Trash. 숨긴 논문까지 보려면 메인 화면의 **Show all** |
 | 검토가 필요한 요약 | Queue에서 `needs-review` 항목의 문제 목록 확인 후 다시 분석 |
 
 분석은 Claude Code 로그인(구독)으로 돌고, API 키 과금은 쓰지 않는다. 모델과 effort는 관리 → Settings.
@@ -43,7 +45,9 @@ npm start                 # 빌드 후 http://127.0.0.1:4317 을 브라우저로
 
 사이트: https://mirecodes.github.io/skim/ (설정은 끝나 있다. 저장소 `mirecodes/skim`, 그림 전부 공개)
 
-논문을 추가하거나 요약한 뒤:
+**사이트는 자동으로 갱신된다.** 앱이 켜져 있으면 분석, 번역, 별표나 태그 수정이 끝나고 약 1분 뒤에 올라간다. 여러 편을 분석할 때는 마지막 논문까지 끝난 뒤 한 번만 올린다. GitHub Pages의 갱신 제한(시간당 약 10번)을 넘지 않게 10분에 한 번까지만 올린다. 끄려면 관리 → Settings → **Publish automatically**. 실패하면 관리 → Publish에 이유가 나온다.
+
+손으로 올리거나, `data/`를 main에도 저장하려면:
 
 ```sh
 npm run publish:pages -- --yes --push            # 사이트 갱신 (gh-pages 브랜치를 새로 만들어 올린다)
@@ -71,7 +75,7 @@ git add -A && git commit -m "Update papers" && git push   # data/를 main에도 
 | 명령 | 하는 일 |
 | --- | --- |
 | `npm start` | 앱 실행 |
-| `npm run dev` | 개발 모드 (화면 코드 수정 시 바로 반영) |
+| `npm run dev` | 개발 모드, http://localhost:5173 (화면 코드 수정 시 바로 반영). `npm start`와 동시에 못 켠다 |
 | `npm run doctor` | 환경 점검 |
 | `npm run import:seed` | 기존 55편 가져오기 (이미 있으면 건너뜀) |
 | `npm run publish:pages` | GitHub Pages 발행 |

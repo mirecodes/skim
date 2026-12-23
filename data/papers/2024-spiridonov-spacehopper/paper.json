@@ -28,8 +28,7 @@
     "rsl"
   ],
   "tags": [
-    "low-gravity",
-    "locomotion"
+    "planetary-space"
   ],
   "tldr": {
     "en": "A 5.2 kg three-legged robot for asteroids. ==new:It reorients in flight with its legs alone, without gyroscopes or flywheels==. In a gimbal test, ==result:it reached a safe landing orientation within 9.7 degrees==.",

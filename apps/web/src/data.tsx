@@ -17,15 +17,17 @@ type Index = { mode: string; library: Library; papers: Item[]; errors?: string[]
 export type Prefs = {
   lang: Lang;
   proj: string;
-  view: "time" | "tag";
-  order: "new" | "old" | "added";
-  status: string;
+  view: "time" | "tag" | "added";
+  status: "" | "read" | "unread";
   star: boolean;
+  /** Gallery: list hidden papers too. */
+  hidden: boolean;
   tags: string[];
   skim: boolean;
   font: number;
+  theme: "auto" | "light" | "dark";
 };
-const DEFAULT_PREFS: Prefs = { lang: "en", proj: "all", view: "time", order: "new", status: "", star: false, tags: [], skim: false, font: 17 };
+const DEFAULT_PREFS: Prefs = { lang: "en", proj: "all", view: "time", status: "", star: false, hidden: false, tags: [], skim: false, font: 17, theme: "auto" };
 
 export const store = {
   get<T>(k: string, d: T): T {
@@ -89,7 +91,10 @@ export const useApp = () => useContext(AppCtx);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [index, setIndex] = useState<Index | null>(null);
   const [failed, setFailed] = useState(false);
-  const [prefs, setPrefsState] = useState<Prefs>(() => ({ ...DEFAULT_PREFS, ...store.get<Partial<Prefs>>("skim:prefs", {}) }));
+  const [prefs, setPrefsState] = useState<Prefs>(() => {
+    const p = { ...DEFAULT_PREFS, ...store.get<Partial<Prefs>>("skim:prefs", {}) };
+    return ["", "read", "unread"].includes(p.status) ? p : { ...p, status: "" }; // older versions stored per-status values
+  });
   const [toastState, setToast] = useState<Toast>(null);
   const [queue, setQueue] = useState<QueueSnapshot | null>(null);
   const timer = useRef<number>(0);
@@ -121,6 +126,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (prefs.theme === "auto") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = prefs.theme;
+  }, [prefs.theme]);
+
+  useEffect(() => {
     void reload();
     if (!LOCAL) return;
     const es = new EventSource("api/events");
@@ -130,10 +140,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => es.close();
   }, [reload, toast]);
 
-  const t = T[prefs.lang];
-  useEffect(() => {
-    document.documentElement.lang = prefs.lang;
-  }, [prefs.lang]);
+  const t = T;
 
   const patch = useCallback(
     async (id: string, p: Record<string, unknown>) => {
@@ -143,11 +150,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         await api("PATCH", `api/papers/${id}`, { rev: cur?.rev, patch: p });
       } catch (e) {
-        toast((e as Error).message || T[prefs.lang].err);
+        toast((e as Error).message || T.err);
       }
       await reload();
     },
-    [index, reload, toast, prefs.lang],
+    [index, reload, toast],
   );
 
   const papers = useMemo(() => (index?.papers ?? []).filter((p) => (p.visibility ?? "active") === "active"), [index]);
@@ -177,7 +184,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 /* ---------- small helpers shared by the screens ---------- */
 
 export const authorsShort = (a: string[]) => (a.length > 3 ? `${a.slice(0, 3).join(", ")} et al.` : a.join(", "));
-export const dateLabel = (d: string | null) => (d ?? "").replace("-", ".");
+/** Reading status is local only, so the public site never shows a paper as read. */
+export const isRead = (p?: Item) => p?.local?.readingStatus === "done";
+export const dateLabel =(d: string | null) => (d ?? "").replace("-", ".");
 export const tldrOf = (p: Item, lang: Lang) => (lang === "ko" && p.tldr.ko) || p.tldr.en;
 
 export type LinkOut = { key: string; href: string; label: string };

@@ -18,8 +18,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "==new:Detects slip from foot velocity and position in the body frame only==, which avoids state-estimation drift. On the real HyQ it ==result:detects slip without the baseline's false positives==. ==caveat:No quantitative metrics reported==.",

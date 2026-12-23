@@ -17,9 +17,9 @@
     "rsl"
   ],
   "tags": [
+    "unstable-ground",
     "failure-detection",
-    "pitfall-collapse",
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:Per-leg contact sensing corrects the gait schedule online while a 2-DoF tail stabilizes the body==. ==result:Over 95% success on drops up to 1.5 leg lengths==. ==caveat:Simulation only==.",

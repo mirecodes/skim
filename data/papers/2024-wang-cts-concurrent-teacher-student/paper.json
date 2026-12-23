@@ -18,7 +18,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:Teacher and student share one policy network and are trained with RL at the same time==. Velocity tracking error is ==result:7.9 to 21.85% lower than two-stage students==, depending on terrain.",

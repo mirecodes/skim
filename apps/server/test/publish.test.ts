@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { Paper, PublishedIndex } from "../../../packages/schema/schema.js";
 import { trashPaper, writeNotes } from "../src/library.js";
-import { buildSite, leakCheck } from "../src/publish.js";
+import { autoPublish, buildSite, leakCheck } from "../src/publish.js";
 import { HANDOFF, defaultSettings, writeJson } from "../src/store.js";
 
 const read = (id: string) => Paper.parse(JSON.parse(fs.readFileSync(path.join(HANDOFF, "seed/papers", id, "paper.json"), "utf8")));
@@ -38,7 +38,7 @@ test("the public build contains no private data", { timeout: 120_000 }, async ()
 
   const all = fs.readdirSync(out, { recursive: true, encoding: "utf8" }).filter((f) => fs.statSync(path.join(out, f)).isFile());
   const text = all.map((f) => fs.readFileSync(path.join(out, f), "latin1")).join("\n");
-  for (const secret of ["My private thought", hidden.id, trashed.id, visible.local.pdfFile!, '"pdfSha256"', '"readingStatus"', os.homedir(), "skim-manage-view"])
+  for (const secret of ["My private thought", hidden.id, trashed.id, visible.local.pdfFile!, '"pdfSha256"', '"readingStatus"', os.homedir(), "skim-manage-view", "agentation", "Agentation", "localhost:4747"])
     assert.ok(!text.includes(secret), `leaked: ${secret}`);
   assert.ok(!all.some((f) => /\.(pdf|md)$/.test(f)));
   assert.ok(fs.existsSync(path.join(out, "robots.txt")));
@@ -48,6 +48,26 @@ test("the public build contains no private data", { timeout: 120_000 }, async ()
   fs.appendFileSync(path.join(out, "data/index.json"), hidden.id);
   assert.ok(leakCheck(out, s, [hidden]).some((x) => x.includes("hidden")));
   fs.rmSync(tmp, { recursive: true });
+});
+
+test("automatic publishing: once after a batch, and never two close together", async () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  let busy = true;
+  const runs: number[] = [];
+  const changed = autoPublish({ idle: () => !busy, run: async () => void runs.push(Date.now()), quiet: 40, gap: 400 });
+  const keep = setInterval(() => {}, 1000); // the timer alone does not keep the process alive
+  for (let i = 0; i < 3; i++) { changed(); await wait(60); }
+  assert.equal(runs.length, 0, "papers finished, but the queue still has work");
+  busy = false;
+  await wait(120);
+  assert.equal(runs.length, 1, "one publish for the whole batch");
+  changed();
+  await wait(120);
+  assert.equal(runs.length, 1, "too soon after the last one");
+  await wait(400);
+  assert.equal(runs.length, 2);
+  assert.ok(runs[1] - runs[0] >= 395);
+  clearInterval(keep);
 });
 
 test("publishing refuses until a figure policy is chosen", async () => {

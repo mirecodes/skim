@@ -15,7 +15,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:Compares MPC and RL directly== on a Go1 under the same conditions. ==result:RL settles 0.25 to 0.33 s faster, while MPC recovers better from large disturbances==. ==caveat:MuJoCo, walking straight at 0.5 m/s==.",

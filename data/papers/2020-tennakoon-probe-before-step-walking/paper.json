@@ -17,8 +17,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "pitfall-collapse"
+    "unstable-ground",
+    "failure-detection"
   ],
   "tldr": {
     "en": "A hexapod ==new:tests footholds with its two front legs, and the other legs reuse the safe spots==. It ==result:crossed the polystyrene terrain in 5 of 5 trials==. ==caveat:Only 1 of 5 succeeded when the probe narrowly missed the collapsing area==.",

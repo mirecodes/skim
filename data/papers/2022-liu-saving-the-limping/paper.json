@@ -17,8 +17,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "==new:Reproduces joint locking in simulation and merges teacher-student training into one stage==. A real A1 ==result:walks at 0.39 m/s on average with one joint locked==.",

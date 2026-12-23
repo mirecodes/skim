@@ -17,8 +17,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "A 1D CNN reads 150 ms of proprioception and ==new:classifies all 16 slip combinations of the four feet at once==. ==result:Accuracy exceeds 95% in every test scenario==. ==caveat:Webots simulation only==.",

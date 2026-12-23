@@ -17,16 +17,12 @@
       "name": "slip"
     },
     {
-      "id": "stumble",
-      "name": "stumble"
+      "id": "trip-entrapment",
+      "name": "trip-entrapment"
     },
     {
-      "id": "pitfall-collapse",
-      "name": "pitfall-collapse"
-    },
-    {
-      "id": "actuator-fault",
-      "name": "actuator-fault"
+      "id": "unstable-ground",
+      "name": "unstable-ground"
     },
     {
       "id": "fault-tolerance",
@@ -37,20 +33,24 @@
       "name": "fall-recovery"
     },
     {
-      "id": "recoverability",
-      "name": "recoverability"
+      "id": "safety-viability",
+      "name": "safety-viability"
+    },
+    {
+      "id": "robust-locomotion",
+      "name": "robust-locomotion"
     },
     {
       "id": "state-estimation",
       "name": "state-estimation"
     },
     {
-      "id": "locomotion",
-      "name": "locomotion"
+      "id": "planetary-space",
+      "name": "planetary-space"
     },
     {
-      "id": "low-gravity",
-      "name": "low-gravity"
+      "id": "biped-humanoid",
+      "name": "biped-humanoid"
     }
   ]
 }

@@ -137,6 +137,17 @@ export const VerificationResult = z.object({
   overall: z.enum(["pass", "needs-review"]),
 });
 
+/** The quick last pass over what the checks still flag. */
+export const FixResult = z.object({
+  fixes: z.array(
+    z.object({
+      path: z.string().describe("The path from problems.json"),
+      fix: z.string().nullable().describe("Corrected full text; for a table row a JSON array of cells; null removes it"),
+      note: z.string().describe("What was wrong, in a few words"),
+    }),
+  ),
+});
+
 /* ---------- library records ---------- */
 
 export const Links = z.object({
@@ -193,6 +204,10 @@ export const Settings = z.object({
   dataDir: z.string(),
   model: z.string(),
   effort: z.enum(["low", "medium", "high", "xhigh", "max"]),
+  /** The quick pass that fixes what the checks still flag after verification; runs at medium effort. */
+  fixModel: z.string().default("sonnet"),
+  /** Translates each new summary into Korean right after its analysis; runs at medium effort. */
+  translateModel: z.string().default("sonnet"),
   maxConcurrentJobs: z.number().int().min(1).max(4),
   autoAnalyzeNewPdfs: z.boolean(),
   /** false: ANTHROPIC_API_KEY is removed from Claude jobs so they use the Claude Code login, never API billing. */
@@ -235,3 +250,4 @@ export type Settings = z.infer<typeof Settings>;
 export type PublishedPaper = z.infer<typeof PublishedPaper>;
 export type AnalysisResult = z.infer<typeof AnalysisResult>;
 export type VerificationResult = z.infer<typeof VerificationResult>;
+export type FixResult = z.infer<typeof FixResult>;

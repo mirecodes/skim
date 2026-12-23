@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-bao-symmetry-guided-memory-augmentation",
+  "title": "Symmetry-Guided Memory Augmentation for Efficient Locomotion Learning",
+  "authors": [
+    "Kaixi Bao",
+    "Chenhao Li",
+    "Yarden As",
+    "Andreas Krause",
+    "Marco Hutter"
+  ],
+  "venue": "arXiv",
+  "date": "2025-02",
+  "links": {
+    "arxiv": "2502.01521",
+    "project": "https://sites.google.com/view/eth-sgma"
+  },
+  "projects": [],
+  "tags": [
+    "fault-tolerance",
+    "robust-locomotion",
+    "biped-humanoid"
+  ],
+  "tldr": {
+    "en": "SGMA mirrors the collected trajectories of a legged robot and ==new:replays the mirrored observations through the policy's recurrent memory==, so joint failures in other legs and payloads at other body positions are learned without simulating them. On these never-simulated tasks it reaches ==result:normalized returns of 0.86 to 0.99, against ~0.28 (Fig. 6) or less without augmentation==."
+  },
+  "koSource": null,
+  "hero": "F3.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-23T01:44:51.901Z",
+  "local": {
+    "pdfFile": "2025 Bao - Symmetry-Guided Memory Augmentation.pdf",
+    "pdfSha256": "0be28c98b5094c91c99bd2ef05d4cd6879f0f936bbd901714862c5186c1964d6",
+    "readingStatus": "unset",
+    "license": null,
+    "analysis": {
+      "state": "ready",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T01:44:51.901Z",
+      "message": null
+    }
+  }
+}

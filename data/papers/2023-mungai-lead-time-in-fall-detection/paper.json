@@ -15,7 +15,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection"
+    "failure-detection",
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "Introduces ==new:a training lead time that sets how early before a fall data is labeled faulty==. ==result:Average lead time is 0.50 s for nearest neighbor and 0.65 s for SVM==. ==caveat:Limited to a standing planar biped==.",

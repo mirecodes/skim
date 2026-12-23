@@ -22,8 +22,7 @@
     "rsl"
   ],
   "tags": [
-    "recoverability",
-    "locomotion"
+    "safety-viability"
   ],
   "tldr": {
     "en": "==new:Predicts each policy's viability and energy cost from the terrain, then picks the cheapest safe one==. On ANYmal-D stairs, the authors report ==result:better robustness and safety than a single end-to-end policy==.",

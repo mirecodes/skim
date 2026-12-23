@@ -51,9 +51,10 @@ export type Plan = {
   index: PublishedIndex;
   files: [string, string][]; // [site path, source]
   hashes: Record<string, string>;
-  changes: { added: string[]; changed: string[]; removed: string[] };
+  changes: { added: string[]; changed: string[]; removed: string[]; library: boolean }; // library: tag or project names
   excluded: Entry[];
 };
+export const hasChanges = ({ changes: c }: Pick<Plan, "changes">) => c.library || c.added.length + c.changed.length + c.removed.length > 0;
 
 export function plan(s: Settings): Plan {
   if (!s.publish.figures) throw new Error("Choose which figures may be published (Settings → Publish) before publishing.");
@@ -90,14 +91,17 @@ export function plan(s: Settings): Plan {
     return e;
   });
   const index = PublishedIndex.parse({ mode: "public", publishedAt: new Date().toISOString(), library: lib, papers: entries });
-  let last: Record<string, string> = {};
-  try { last = JSON.parse(fs.readFileSync(path.join(PUB(), "last.json"), "utf8")); } catch {}
+  let saved: Record<string, string> = {};
+  try { saved = JSON.parse(fs.readFileSync(path.join(PUB(), "last.json"), "utf8")); } catch {}
+  const { library, ...last } = saved;
+  const libraryHash = sha256(JSON.stringify(lib));
   const changes = {
     added: Object.keys(hashes).filter((id) => !(id in last)),
     changed: Object.keys(hashes).filter((id) => id in last && last[id] !== hashes[id]),
     removed: Object.keys(last).filter((id) => !(id in hashes)),
+    library: library !== libraryHash,
   };
-  return { index, files, hashes, changes, excluded };
+  return { index, files, hashes: { ...hashes, library: libraryHash }, changes, excluded };
 }
 
 async function viteBuild(outDir: string) {
@@ -131,6 +135,8 @@ export function leakCheck(outDir: string, s: Settings, excluded: Pick<Paper, "id
     [os.homedir(), "home folder path"],
     ["notes.md", "notes file name"],
     [MANAGE_MARKER, "Manage screen code"],
+    ["agentation", "dev feedback toolbar code"],
+    ["localhost:4747", "dev feedback toolbar endpoint"],
   ];
   // Field names are only a leak inside data; the app code may name them in local-only branches.
   const dataNeedles: [string, string][] = [['"local"', "local field"], ['"pdfSha256"', "local field"], ['"readingStatus"', "local field"], ['"pdfFile"', "local field"]];
@@ -163,6 +169,27 @@ export const pagesUrl = (repo: string | null) => {
 };
 const remoteUrl = (repo: string) => (/^[\w.-]+\/[\w.-]+$/.test(repo) ? `https://github.com/${repo}.git` : repo);
 
+/**
+ * Decides when an automatic publish runs. Call the returned function after every change: `run` starts once nothing
+ * has changed for `quiet` ms and the queue is idle, so a batch goes out once, after its last paper. Runs are at least
+ * `gap` ms apart: GitHub Pages allows about 10 builds an hour, and this stays at 6.
+ */
+export function autoPublish(o: { idle: () => boolean; run: () => Promise<void>; quiet?: number; gap?: number }) {
+  const { quiet = 60_000, gap = 600_000 } = o;
+  let timer: NodeJS.Timeout | undefined;
+  let last = -Infinity;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!o.idle()) return arm();
+      last = Date.now();
+      void o.run();
+    }, Math.max(quiet, last + gap - Date.now()));
+    timer.unref();
+  };
+  return arm;
+}
+
 /** Builds, refuses on any leak, then replaces the gh-pages branch with one parentless commit. Pushes only when asked. */
 export async function publish(s: Settings, o: { push: boolean }) {
   const site = await buildSite(s);
@@ -177,7 +204,7 @@ export async function publish(s: Settings, o: { push: boolean }) {
   let pushedAt: string | null = status().pushedAt;
   if (o.push) {
     if (!s.publish.repo) throw new Error("Set the GitHub repository in Settings → Publish first.");
-    await git("git", ["push", "--force", remoteUrl(s.publish.repo), `${s.publish.branch}:${s.publish.branch}`], { cwd: REPO });
+    await git("git", ["push", "--force", remoteUrl(s.publish.repo), `${s.publish.branch}:${s.publish.branch}`], { cwd: REPO, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }); // fail instead of waiting for a password
     pushedAt = new Date().toISOString();
   }
   writeJson(path.join(PUB(), "last.json"), site.hashes);

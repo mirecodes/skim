@@ -17,7 +17,7 @@
   ],
   "tags": [
     "failure-detection",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "An autoencoder trained on normal gait ==new:flags leg damage by its reconstruction loss==. On real robot data it marks ==result:99.89% (LF) and 96.86% (RF) of damaged samples== as anomalous.",

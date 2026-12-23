@@ -21,8 +21,7 @@
     "rsl"
   ],
   "tags": [
-    "locomotion",
-    "stumble"
+    "robust-locomotion"
   ],
   "tldr": {
     "en": "==new:A policy that sees only joint-encoder and IMU history==, trained with teacher-student learning and an adaptive terrain curriculum. The authors report ==result:no failures in forest tests and DARPA missions==.",

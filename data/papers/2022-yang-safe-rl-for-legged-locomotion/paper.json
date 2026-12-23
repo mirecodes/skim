@@ -20,7 +20,7 @@
     "rsl"
   ],
   "tags": [
-    "recoverability"
+    "safety-viability"
   ],
   "tldr": {
     "en": "==new:Switches to a recovery policy near danger and predicts when control can be handed back==. ==result:Falls drop by 48.6% on average==. ==caveat:Simulation figures==.",

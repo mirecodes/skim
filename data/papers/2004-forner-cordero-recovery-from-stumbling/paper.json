@@ -16,8 +16,9 @@
     "rsl"
   ],
   "tags": [
-    "stumble",
-    "fall-recovery"
+    "trip-entrapment",
+    "fall-recovery",
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "Models human recovery from stumbling with three links. ==new:Foot placement sets the limit on the torque available to the trunk==. Recovery is concluded to depend on the ability to take fast steps.",

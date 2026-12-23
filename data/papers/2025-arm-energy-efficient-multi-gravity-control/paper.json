@@ -19,8 +19,7 @@
     "rsl"
   ],
   "tags": [
-    "low-gravity",
-    "locomotion"
+    "planetary-space"
   ],
   "tldr": {
     "en": "==new:Scales reward weights with gravity and penalizes power loss directly==. On hardware, walking power is ==result:23% lower in Earth gravity and 36% lower in simulated lunar gravity== than the baseline.",

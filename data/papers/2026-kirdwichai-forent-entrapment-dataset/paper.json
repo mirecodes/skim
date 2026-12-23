@@ -16,8 +16,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "stumble"
+    "trip-entrapment",
+    "failure-detection"
   ],
   "tldr": {
     "en": "==new:A dataset of quadruped leg entrapments in forests==. About 1.7 km of walking gives ==result:69 entrapments labeled by type and severity==. ==caveat:The existing MBO detector finds only 16.81% of them==.",

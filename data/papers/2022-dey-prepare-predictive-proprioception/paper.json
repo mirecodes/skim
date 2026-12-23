@@ -21,8 +21,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "==new:Predicts slip ahead of time and switches to a safer gait==, using 3.6 s of proprioceptive history. ==result:95% precision and 77% recall at 720 ms ahead==.",

@@ -5,8 +5,8 @@ import path from "node:path";
 import type { Issue } from "../../../packages/schema/check-digest.js";
 import { LimitError, noUsage, type Usage } from "./claude.js";
 import { loadAll, readPaper, restorePaper, writePaper } from "./library.js";
-import { STAGES, analyze, check, crop, extractStage, finish, identify, metadata, translate, verify, type JobCtx, type Question, type Stage } from "./pipeline.js";
-import { REPO, loadSettings, writeJson } from "./store.js";
+import { STAGES, analyze, check, crop, extractStage, finish, fix, identify, metadata, translate, verify, type JobCtx, type Question, type Stage } from "./pipeline.js";
+import { REPO, loadSettings, sha256File, writeJson } from "./store.js";
 
 export type JobState = "waiting" | "queued" | "running" | "ask" | "done" | "skipped" | "failed" | "cancelled";
 export type Job = {
@@ -23,6 +23,8 @@ export type Job = {
   error: string | null;
   log: string[];
   usage: Usage;
+  sha?: string; // the PDF's hash, set at identify
+  before?: Paper["local"]["analysis"]["state"]; // the paper's state before this job; cancelling goes back to it
   createdAt: string;
   updatedAt: string;
 };
@@ -30,7 +32,12 @@ type Saved = { paused: boolean; pauseReason: string | null; jobs: Job[] };
 
 export const CACHE = process.env.SKIM_CACHE_DIR ?? path.join(REPO, ".cache");
 const FILE = () => path.join(CACHE, "queue.json");
+const FINISHED: JobState[] = ["done", "skipped", "failed", "cancelled"];
+const WEEK = 7 * 24 * 3_600_000;
 const BATCH_LIMIT = 5;
+const MAX_TRANSLATIONS = 4;
+/** Translating is a light extra: it runs beside the analyses and takes none of their slots. */
+const translating = (j: Job) => j.kind === "translate" || j.stage === "translate";
 
 export class Queue extends EventEmitter {
   paused = false;
@@ -45,6 +52,25 @@ export class Queue extends EventEmitter {
       Object.assign(this, { paused: s.paused, pauseReason: s.pauseReason, jobs: s.jobs });
       for (const j of this.jobs) if (j.state === "running") j.state = "queued"; // interrupted: resume at the same stage
     } catch {}
+    this.prune();
+    setInterval(() => this.prune(), 3_600_000).unref();
+  }
+
+  /** Finished jobs leave the history after a week. */
+  prune(now = Date.now()) {
+    const old = this.jobs.filter((j) => FINISHED.includes(j.state) && now - Date.parse(j.updatedAt) > WEEK);
+    if (old.length) this.drop(old);
+  }
+
+  /** Deletes finished jobs from the history (all of them without ids), with their working files. */
+  remove(ids?: string[]) {
+    this.drop(this.jobs.filter((j) => FINISHED.includes(j.state) && (!ids || ids.includes(j.id))));
+  }
+
+  private drop(gone: Job[]) {
+    for (const j of gone) fs.rmSync(path.join(CACHE, "jobs", j.id), { recursive: true, force: true });
+    this.jobs = this.jobs.filter((j) => !gone.includes(j));
+    this.save();
   }
 
   snapshot() {
@@ -86,7 +112,7 @@ export class Queue extends EventEmitter {
     for (const id of ids) {
       if (this.active(id)) continue;
       const { paper } = readPaper(dataDir, id);
-      this.make("analyze", paper.local.pdfFile, id, "queued");
+      this.make("analyze", paper.local.pdfFile, id, "queued").before = paper.local.analysis.state;
       this.setPaperState(id, "queued", null);
     }
     this.save();
@@ -125,7 +151,7 @@ export class Queue extends EventEmitter {
     this.running.get(id)?.abort();
     if (j.state !== "running") {
       j.state = "cancelled";
-      if (j.paperId && j.kind === "analyze") this.setPaperState(j.paperId, "none", null);
+      if (j.paperId && !translating(j)) this.setPaperState(j.paperId, j.before ?? "none", null);
     }
     this.touch(j);
   }
@@ -181,9 +207,11 @@ export class Queue extends EventEmitter {
   tick() {
     if (this.paused) return;
     const max = loadSettings().maxConcurrentJobs;
+    const count = (light: boolean) => this.jobs.filter((j) => this.running.has(j.id) && translating(j) === light).length;
     for (const j of this.jobs) {
-      if (this.running.size >= max) break;
-      if (j.state === "queued" && !this.running.has(j.id)) void this.run(j);
+      if (j.state !== "queued" || this.running.has(j.id)) continue;
+      const light = translating(j);
+      if (count(light) < (light ? MAX_TRANSLATIONS : max)) void this.run(j);
     }
   }
 
@@ -214,18 +242,29 @@ export class Queue extends EventEmitter {
         this.touch(j);
         await translate(ctx, j.paperId!);
         j.state = "done";
-        this.emit("library");
+        this.emit("finished", j);
       } else {
-        if (j.paperId) this.setPaperState(j.paperId, "running", null);
-        if (!fs.existsSync(ctx.pdf)) throw new Error(`PDF not found: ${j.pdf ?? "none"}`);
+        if (j.paperId && !translating(j)) this.setPaperState(j.paperId, "running", null);
+        if (!translating(j) && !fs.existsSync(ctx.pdf)) throw new Error(`PDF not found: ${j.pdf ?? "none"}`);
         for (let i = Math.max(0, STAGES.indexOf((j.stage ?? "identify") as (typeof STAGES)[number])); i < STAGES.length; i++) {
           j.stage = STAGES[i];
           this.touch(j);
           if (ctrl.signal.aborted) throw new Error("Cancelled");
           switch (j.stage) {
             case "identify": {
+              // Jobs run in parallel, so the same file can arrive twice before either is in the library.
+              // This runs synchronously up to the await below, so of two twins only the later one sees the other.
+              j.sha = sha256File(ctx.pdf);
+              const twin = j.paperId ? undefined : this.jobs.find((o) => o.id !== j.id && o.sha === j.sha && !o.paperId && ["running", "ask"].includes(o.state));
+              if (twin) {
+                Object.assign(j, { state: "skipped", error: `Same file as ${twin.pdf}, which is already being analyzed.` });
+                return;
+              }
               const r = await identify(ctx, j.answers);
-              if (r && "reanalyse" in r) ctx.paperId = j.paperId = r.reanalyse;
+              if (r && "reanalyse" in r) {
+                ctx.paperId = j.paperId = r.reanalyse;
+                j.before ??= readPaper(settings.dataDir, r.reanalyse).paper.local.analysis.state;
+              }
               else if (r?.kind === "duplicate") {
                 Object.assign(j, { state: "skipped", paperId: r.paperId, error: r.text });
                 return;
@@ -241,6 +280,7 @@ export class Queue extends EventEmitter {
             case "crop": await crop(ctx); break;
             case "check": check(ctx); break;
             case "verify": await verify(ctx); break;
+            case "fix": await fix(ctx); break;
             case "finish": {
               const r = finish(ctx, j.paperId);
               j.paperId = r.paperId;
@@ -248,6 +288,12 @@ export class Queue extends EventEmitter {
               j.result = r.state;
               j.issues = JSON.parse(fs.readFileSync(path.join(jobDir, "issues.json"), "utf8"));
               this.emit("library");
+              this.emit("finished", j);
+              break;
+            }
+            case "translate": {
+              this.tick(); // the paper is saved, so its slot goes to the next analysis
+              await translate(ctx, j.paperId!);
               this.emit("finished", j);
             }
           }
@@ -261,11 +307,12 @@ export class Queue extends EventEmitter {
         this.pauseReason = `Claude usage limit: ${e.message.slice(0, 300)}`;
       } else if (ctrl.signal.aborted) {
         j.state = "cancelled";
-        if (j.paperId && j.kind === "analyze") this.setPaperState(j.paperId, "none", null);
+        if (j.paperId && !translating(j)) this.setPaperState(j.paperId, j.before ?? "none", null);
       } else {
+        // A failed translation leaves the finished English summary as it is; Retry translates again.
         j.state = "failed";
-        j.error = (e as Error).message;
-        if (j.paperId && j.kind === "analyze") this.setPaperState(j.paperId, "failed", j.error);
+        j.error = `${translating(j) ? "Translation: " : ""}${(e as Error).message}`;
+        if (j.paperId && !translating(j)) this.setPaperState(j.paperId, "failed", j.error);
       }
     } finally {
       this.running.delete(j.id);

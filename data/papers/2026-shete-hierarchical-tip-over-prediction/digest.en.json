@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Two separately trained networks read the same half second of IMU data, one predicting tip-over and one checking whether the motion looks normal, and ==new:their outputs meet only in a rule-based decision layer that warns or brakes==. On recorded Asguardv4 rover data, ==result:the combined system predicts 121 of 124 tip-overs, against 110 for the best single model==, with a median lead time of 1.82 s.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A planetary rover cannot wait for a human to react, because signals between Earth and Mars take about 4 to 24 minutes one way. Tip-over can build up slowly or come from a sudden slip or impact, and a model trained for one objective tends to capture only one of these.",
+    "proposal": "A TCN classifier estimates tip-over probability, and a GRU trained only on normal motion flags unexpected dynamics. ==new:The two models share no features; a weighted sum and a priority rule turn them into a warning or an emergency stop==.",
+    "validation": "The system is tested on held-out time blocks of IMU recordings from the Asguardv4 rover. ==result:F1 is 0.921, against 0.834 for the TCN alone and 0.703 for the GRU alone==. ==caveat:Only the authors' own channels are compared, with no external baseline==."
+  },
+  "contributions": [
+    "Two isolated temporal models, ==new:one for predicting instability and one for checking consistency with nominal dynamics==.",
+    "A decision layer that ==new:combines predicted probability and dynamics residual into graded safety actions== without learned fusion weights.",
+    "An onboard implementation as Orocos RTT components in the Rock framework, running at 100 Hz with an average of 1.38 ms per cycle."
+  ],
+  "terms": [
+    {
+      "term": "Channel A",
+      "definition": "The TCN classifier. It outputs the probability of a tip-over and issues early warnings."
+    },
+    {
+      "term": "Channel C",
+      "definition": "The GRU forward model. It predicts the next IMU samples, and a large prediction error signals unexpected motion. It can trigger an emergency stop."
+    },
+    {
+      "term": "Channel B",
+      "definition": "The weighted sum of the outputs of Channels A and C. It can trigger an emergency stop."
+    },
+    {
+      "term": "Hierarchical decision",
+      "definition": "The final output after persistence filtering and priority-based arbitration. Fig. 2 gives the priority as B > C > A."
+    },
+    {
+      "term": "TCN",
+      "definition": "Temporal Convolutional Network: causal, dilated 1D convolutions that see a long stretch of past data at low inference cost."
+    },
+    {
+      "term": "Prediction residual",
+      "definition": "Mean absolute error between the first predicted IMU sample and the measured one."
+    },
+    {
+      "term": "Persistence filtering",
+      "definition": "A signal must satisfy a persistence criterion before it counts, which suppresses short spikes. The required duration is not reported."
+    },
+    {
+      "term": "Median lead time (MLT)",
+      "definition": "Median time from the first system alert to the onset of tip-over, in seconds."
+    },
+    {
+      "term": "EP, NE, PE",
+      "definition": "Early Prediction, Near Event and Post-Event: event counts by when the alert came. The time limits between them are not reported. In the table, predicted events equal EP plus NE."
+    },
+    {
+      "term": "Asguardv4 and LuNiS",
+      "definition": "Asguardv4 is the experimental rover used for data collection. LuNiS is the lunar micro-rover demonstrator the system is meant for."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.145,
+        "y0": 0.119,
+        "x1": 0.882,
+        "y1": 0.256
+      },
+      "what": "The full pipeline from IMU data to a safety action.",
+      "howToRead": "Read left to right. Blue is the TCN classifier (A), orange is the GRU forward model (C), and the grey bar between them is the fusion gate (B). The coloured matrix is the arbitration step, and the three boxes on the right are the possible outputs.",
+      "finding": "Both models get the same IMU data and ==new:meet only at the fusion gate and the arbitration matrix==. Channel A leads to a speed reduction, while B or C leads to a stop.",
+      "originalCaption": "Fig. 2: Overview of a multi-channel tip-over prediction framework with TCN, GRU, and fusion-based priority decision for safety actions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.552,
+        "x1": 0.496,
+        "y1": 0.638
+      },
+      "what": "The software tasks and data ports in the Rock framework.",
+      "howToRead": "Each rounded box is a task, and the orange-outlined boxes inside it are data ports. Arrows show the data flow from the IMU sensor to the motion controller.",
+      "finding": "Prediction and post-processing are separate tasks. The post-processing task also receives raw IMU data, and it alone sends the motion command.",
+      "originalCaption": "Fig. 3: Rock framework illustrating integration of IMU data acquisition, prediction, post-processing, and safety arbitration tasks for real-time rover motion control.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.628,
+        "y0": 0.626,
+        "x1": 0.835,
+        "y1": 0.745
+      },
+      "what": "AUROC of the TCN classifier for three prediction horizons.",
+      "howToRead": "One bar per horizon, with the value printed on top. The vertical axis starts at 0.800, so the differences look larger than they are.",
+      "finding": "AUROC falls from 0.944 at 0.5 s to 0.929 at 1 s and 0.911 at 2 s.",
+      "originalCaption": "Fig. 4: AUROC of the TCN classifier for 0.5s, 1s, and 2s prediction horizons.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.138,
+        "y0": 0.487,
+        "x1": 0.882,
+        "y1": 0.857
+      },
+      "what": "Channel outputs, decisions and real tip-overs over about 650 s of recording.",
+      "howToRead": "All panels share the time axis. From top to bottom: Channel A probability, Channel C residual, fused score, decisions (blue lines are warnings, green markers are stops), and real tip-overs in red. Triangles mark alerts, with the lead time printed above. Dashed lines are thresholds.",
+      "finding": "Most tip-overs have a stop marker ahead of them. ==caveat:Several warnings appear with no tip-over nearby, and the thin event near 340 s has no alert marker==.",
+      "originalCaption": "Fig. 5: Illustration of the proposed hierarchical multi-channel prediction framework. From top to bottom: Channel A, Channel C, Channel B (fused risk score), tiered safety decisions (early warning and emergency braking), and ground-truth tip-over events. Event-wise prediction lead times are indicated by markers. The initial non-zero Channel A output (∼ 0.3) is the classifier probability for the first available IMU input window; it is not itself a warning, which is triggered only when the configured threshold and persistence criterion are satisfied.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.163,
+        "y0": 0.124,
+        "x1": 0.426,
+        "y1": 0.25
+      },
+      "what": "F1 score against median lead time for six operating configurations.",
+      "howToRead": "Each marker is one configuration. Up is more reliable and right is earlier. The red star is the proposed setting.",
+      "finding": "The proposed setting has the highest F1. Three settings alert earlier, at a lower F1.",
+      "originalCaption": "Fig. 6: Trade-off between median lead time and F1 for different operating configurations",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why should slow and sudden tip-overs be handled by different models?",
+      "kind": "intro",
+      "lead": "Some tip-overs build up gradually and others follow a sudden slip or impact, and the two call for different temporal reasoning. The paper trains one model for each and combines them only when a decision is made.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A one-way signal between Earth and Mars takes about 4 to 24 minutes, so the rover must judge its own safety. Static stability margins are not enough. Wheel slip and other terrain effects can start a dynamic instability before those margins show a problem.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors separate two tasks. Tip-over classification looks for patterns that announce a hazard. Forward dynamics prediction has to represent normal motion well enough to notice deviations. They argue that a shared representation could weaken both, so ==new:each task gets its own independently trained model==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Existing methods each cover one part of the problem",
+      "kind": "related",
+      "lead": "Analytical criteria, learned predictors, anomaly detectors and runtime monitors each have a known weakness when used alone. The authors see a gap in combining them for rover safety.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Analytical criteria** such as the Zero-Moment Point, static margins and Moment-Height Stability are cheap, but they rely on contact assumptions that fail under slip, loose soil and impacts.\n- **Learned predictors** (LSTM, GRU, TCN) anticipate hazards earlier than thresholds, but most optimize a single objective.\n- **Anomaly detectors** need few failure labels, but a large residual can mean danger or just unfamiliar, recoverable terrain.\n- **Runtime monitors** supervise hazards that are already detected; they do not predict how instability develops.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Multi-task learning could join the objectives in one model, but earlier work reports conflicts between objectives during optimization. This paper instead ==new:keeps the representations independent and joins the outputs at decision level==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "System and Data Acquisition",
+      "heading": "Where does the tip-over data come from?",
+      "kind": "method",
+      "lead": "The data come from a real rover, Asguardv4, driven repeatedly over difficult terrain until it sometimes tipped over. The intended platform is a different rover, LuNiS, which was not used because tipping could damage it.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Asguard was driven over slopes, rocks, loose sand and crater-like terrain at DFKI. The recordings contain normal driving, recoveries and tip-overs. In total there are 757,316 synchronized IMU samples from several sessions, and the dataset is public (Zenodo, 10.5281/zenodo.21258126).",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The recordings are cut in time order into training, validation, test and training blocks, and the two training blocks are merged. Windows that cross a boundary are dropped. ==caveat:The split is by time block, not by session or terrain run==, so test data may resemble training data. Block sizes are not reported.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Methodology",
+      "heading": "Two isolated models, one weighted sum, one priority rule",
+      "kind": "method",
+      "lead": "A TCN and a GRU read the same 0.5 s of IMU data and produce a tip-over probability and an anomaly score. A fixed weighted sum and a priority rule convert these into normal motion, a warning or an emergency stop.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the pipeline. The two branches run in parallel and stay separate until the decision stage.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Input: 50 IMU samples"
+        },
+        {
+          "type": "text",
+          "md": "The input has six values: three-axis linear acceleration and three-axis angular velocity, sampled at 100 Hz. A sliding window of 50 samples, which is 0.5 s, goes to both models. The GRU's training sequences end some time before each tip-over, so that it learns only normal motion. The length of this gap is not reported.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Channel A: TCN classifier"
+        },
+        {
+          "type": "text",
+          "md": "The encoder uses residual blocks of causal dilated convolutions, then temporal pooling and small prediction heads. In training, the heads predict tip-over at 0.5 s, 1 s and 2 s, and an extra task regresses the time to the event. At run time ==caveat:only the 0.5 s head is used==, because it is the most reliable. Layer counts, channel sizes and loss weights are not reported.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Channel C: GRU forward model"
+        },
+        {
+          "type": "text",
+          "md": "A GRU encoder-decoder, trained only on nominal motion, predicts a sequence of future IMU samples. Only the first predicted sample is compared with the measurement, since later ones are less certain and would cause false alarms. The mean absolute error is the anomaly score, updated at 100 Hz. The channel activates when the score exceeds a threshold taken from nominal error statistics. The threshold formula is not reported.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Channel B and arbitration"
+        },
+        {
+          "type": "text",
+          "md": "Channel B adds the two scores with a fixed weight. The weight was chosen on the validation set as α = 0.85, which favours the early predictions of Channel A.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R_t=\\alpha\\,p_t+(1-\\alpha)\\,\\tilde{e}_t,\\qquad 0\\le\\alpha\\le 1",
+          "symbols": [
+            {
+              "symbol": "R_t",
+              "meaning": "fused risk score at time t"
+            },
+            {
+              "symbol": "p_t",
+              "meaning": "tip-over probability from Channel A"
+            },
+            {
+              "symbol": "\\tilde{e}_t",
+              "meaning": "normalized GRU prediction residual from Channel C"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "weight of Channel A, set to 0.85"
+            }
+          ],
+          "purpose": "Combines predicted instability and unexpected dynamics into one risk score without a learned fusion layer. The equation has no number in the paper."
+        },
+        {
+          "type": "text",
+          "md": "The fused score passes a persistence filter and then the arbitration step. ==new:Channel A alone gives a warning, while Channel B or C triggers emergency braking==. Fig. 2 states the priority as B > C > A. A lockout interval blocks repeated stop commands.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Onboard integration"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the software. Each block is an Orocos RTT task in the Rock framework, connected by typed data ports. After an emergency stop, a timeout holds the brake for a fixed time so that the rover does not switch back and forth.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "One full cycle, with both networks, fusion and arbitration, takes 1.38 ms on average, well inside the 10 ms available at 100 Hz. The onboard computer is not reported. The rover needs about 0.5 s to stop after a brake command.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experimental Results",
+      "heading": "Do the combined channels catch more tip-overs, and early enough?",
+      "kind": "experiment",
+      "lead": "The final decision predicts 121 of 124 tip-overs and has the best precision, recall and F1 of the four outputs compared. Its lead time is slightly shorter than that of the TCN alone, and false alarms per event or per hour are not reported.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ch A (TCN)",
+              "definition": "The tip-over classifier alone."
+            },
+            {
+              "name": "Ch C (GRU)",
+              "definition": "The nominal dynamics model alone, with a threshold on its prediction error."
+            },
+            {
+              "name": "Ch B (Fusion)",
+              "definition": "The weighted sum of A and C with α = 0.85."
+            },
+            {
+              "name": "Hierarchical Decision",
+              "definition": "The proposed final output after arbitration across all three channels."
+            },
+            {
+              "name": "Test data",
+              "definition": "Held-out time blocks of the Asguardv4 recordings. The table counts 124 tip-over events."
+            },
+            {
+              "name": "Sequence-wise metrics",
+              "definition": "Precision, recall and F1. The labeling rule for a sequence is not reported."
+            },
+            {
+              "name": "Event-wise metrics",
+              "definition": "Early (EP), near-event (NE) and post-event (PE) alerts, predicted events out of 124, and median lead time from first alert to tip-over onset."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Marked tip-over intervals in the recordings. How they were annotated is not reported."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Prediction horizon and channel comparison"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows how well the TCN separates the classes at each horizon. AUROC is 0.944 at 0.5 s, 0.929 at 1 s and 0.911 at 2 s. The drop is expected, since uncertainty grows with the horizon.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Single channels against the final decision",
+          "columns": [
+            "Method",
+            "Precision",
+            "Recall",
+            "F1",
+            "EP",
+            "NE",
+            "PE",
+            "Predicted events",
+            "Median lead time (s)"
+          ],
+          "rows": [
+            [
+              "Ch A (TCN)",
+              "0.843",
+              "0.825",
+              "0.834",
+              "102",
+              "8",
+              "7",
+              "110/124",
+              "1.88"
+            ],
+            [
+              "Ch B (Fusion)",
+              "0.907",
+              "0.885",
+              "0.892",
+              "99",
+              "9",
+              "8",
+              "108/124",
+              "1.82"
+            ],
+            [
+              "Ch C (GRU)",
+              "0.639",
+              "0.795",
+              "0.703",
+              "57",
+              "24",
+              "8",
+              "81/124",
+              "0.74"
+            ],
+            [
+              "Hierarchical Decision",
+              "0.934",
+              "0.913",
+              "0.921",
+              "114",
+              "7",
+              "0",
+              "121/124",
+              "1.82"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 7,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 8,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The weighted sum alone raises F1 from 0.834 to 0.892, but it predicts slightly fewer events than Channel A (108 against 110). The gain in events comes with arbitration: ==result:the final decision predicts 121 of 124 events, against 108 for fusion alone==. The authors credit this to Channel C being able to trigger a stop by itself.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The median lead time is 1.82 s. With about 0.5 s for braking, the authors estimate a remaining margin of 1.32 s. ==caveat:Lead time counts from the first alert, which may be a warning and not the brake command==.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "page": 4
+            },
+            {
+              "section": "V-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Behavior over time"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows a stretch of recording with several tip-overs. Channel A rises before most events. According to the authors, Channel C reacts closer to the event and the fused score activates more steadily than either input. In this plot Channel C marks only some of the events.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 5
+            },
+            {
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Accuracy against reaction time"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 compares the proposed setting with five others: High precision, Early Warning, High-Sensitivity Fusion, High Recall and GRU Heavy. ==result:The proposed setting has the highest F1 of the six, 0.921 at 1.82 s==. Read from the plot, High-Sensitivity Fusion reaches roughly 0.87 at about 1.9 s, and Early Warning roughly 0.80 at about 2.05 s. ==caveat:The parameters behind each configuration are not reported==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "Better than its parts on this dataset, but not yet tested elsewhere",
+      "kind": "conclusion",
+      "lead": "Combining the two models at decision level is more reliable than either one alone on the recorded data. Transfer to new terrain, to other rovers and to LuNiS remains open.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors restate the main result: 97.58% event coverage, 1.82 s median lead time and millisecond-scale inference. They admit that ==caveat:false activations can still occur in fast but recoverable motion==, because an IMU alone cannot always tell this from real danger.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned work includes explicit time-to-event estimates, visual terrain perception, uncertainty-aware prediction, deployment on LuNiS, and tests across rovers and terrains.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A hazard classifier and a nominal-dynamics model can run on the same short IMU window and be combined with one weight and a priority rule.",
+    "In the table, the weighted sum mainly improves precision and recall; the arbitration step is what raises the number of predicted events.",
+    "The GRU anomaly channel is weak alone (F1 0.703, 0.74 s lead), so its value lies in adding evidence, not in early warning.",
+    "Compare lead time with stopping time. Here the rover needs about 0.5 s of a 1.82 s median, but a median says nothing about the shortest cases.",
+    "The public IMU dataset with real tip-overs may be useful for testing other failure detectors."
+  ],
+  "limitations": [
+    {
+      "text": "Generalization to unseen terrain and other rover shapes was not evaluated.",
+      "by": "author"
+    },
+    {
+      "text": "False activations may still occur in highly dynamic but recoverable motion, which is hard to separate from danger with an IMU alone.",
+      "by": "author"
+    },
+    {
+      "text": "There is no external baseline. Analytical criteria, the authors' earlier GRU method and a shared multi-task model are discussed but not measured, so the benefit of isolating the models is not tested directly.",
+      "by": "reading"
+    },
+    {
+      "text": "Results come from held-out recordings. No trial is reported in which the system braked the rover and prevented a tip-over.",
+      "by": "reading"
+    },
+    {
+      "text": "Event-level false alarms are not reported, although Fig. 5 shows several warnings without a nearby tip-over. This matters for how often a mission would be interrupted.",
+      "by": "reading"
+    },
+    {
+      "text": "Only a median lead time is given. The share of events with less than the 0.5 s needed for braking is not reported, and no variation across training runs is shown.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Three F1 values in Table I do not match the printed precision and recall: these give about 0.896 for Ch B (printed 0.892), 0.709 for Ch C (0.703) and 0.923 for the final decision (0.921). The averaging method is not explained.",
+    "The abstract says the system outperforms the individual channels, but Channel A has a longer median lead time (1.88 s against 1.82 s).",
+    "Lead time is measured from the first alert, while the 0.5 s braking time starts at the emergency command. Subtracting one from the other gives the 1.32 s margin only if the first alert is already the brake command.",
+    "Section V-A says Channel B gives high-confidence decisions when both sources agree, but a weighted sum with α = 0.85 can be high from Channel A alone.",
+    "Section V-B describes Fig. 5 as one representative tip-over event, while the figure shows several events over about 650 s.",
+    "Section V-C says conservative configurations improve reliability, but in Fig. 6 the High precision setting has the lowest F1 as well as the shortest lead time.",
+    "Section V-A claims fewer false positives and better event coverage than the authors' earlier GRU framework, but gives no numbers for that comparison."
+  ]
+}

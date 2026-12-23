@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { AnalysisResult, Digest, VerificationResult } from "./schema.js";
+import { AnalysisResult, Digest, FixResult, VerificationResult } from "./schema.js";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-for (const [name, schema] of Object.entries({ analysis: AnalysisResult, verification: VerificationResult, digest: Digest }))
+for (const [name, schema] of Object.entries({ analysis: AnalysisResult, verification: VerificationResult, fix: FixResult, digest: Digest }))
   fs.writeFileSync(path.join(dir, `${name}.schema.json`), JSON.stringify(z.toJSONSchema(schema, { target: "draft-7", io: "input" }), null, 2) + "\n");

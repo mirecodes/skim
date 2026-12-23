@@ -9,6 +9,8 @@ export type Issue = { level: "error" | "warn"; where: string; message: string };
 const normalize = (s: string) =>
   s.normalize("NFKC").replace(/[\u2212\u2013\u2014]/g, "-").replace(/(\d),(?=\d{3}\b)/g, "$1");
 const numbersIn = (s: string) => normalize(s).match(/\d+(?:\.\d+)?/g) ?? [];
+const ESTIMATE = /[~≈∼]\s?\d+(?:\.\d+)?/g;
+const FIG_REF = /\bFig(?:ure|\.)?\s*\d+/i;
 
 /** @param sourceText full text of the PDF; without it the number check is skipped */
 export function checkDigest(d: Digest, sourceText?: string): Issue[] {
@@ -16,15 +18,21 @@ export function checkDigest(d: Digest, sourceText?: string): Issue[] {
   const add = (level: Issue["level"], where: string, message: string) => out.push({ level, where, message });
   const known = sourceText ? new Set(numbersIn(sourceText)) : null;
 
-  const prose = (where: string, s: string) => {
+  /** Printed numbers must be in the text. "~92%" is read from a plot: it need not be, but it must name its figure. */
+  const numbers = (where: string, s: string, figSource: boolean) => {
+    if (known) for (const n of numbersIn(s.replace(ESTIMATE, ""))) if (!known.has(n)) add("error", where, `Number ${n} is not in the paper's text`);
+    const est = s.match(ESTIMATE);
+    if (est && !figSource && !FIG_REF.test(s)) add("error", where, `Estimate ${est[0]} does not say which figure it was read from`);
+  };
+
+  const prose = (where: string, s: string, figSource = false) => {
     const kinds = [...s.matchAll(MARK_RE)];
     if (s.replace(MARK_RE, "").includes("==")) add("error", where, "Broken highlight syntax");
     for (const k of ["new", "result", "caveat"])
       if (kinds.filter((m) => m[1] === k).length > 1) add("error", where, `More than one "${k}" highlight in one paragraph`);
     for (const m of kinds) {
       if (m[2].length > 120) add("warn", where, "Highlight is longer than a phrase");
-      if (m[1] === "result" && known)
-        for (const n of numbersIn(m[2])) if (!known.has(n)) add("error", where, `Number ${n} is not in the paper's text`);
+      if (m[1] === "result") numbers(where, m[2], figSource || FIG_REF.test(s));
     }
   };
 
@@ -52,13 +60,13 @@ export function checkDigest(d: Digest, sourceText?: string): Issue[] {
     let conditions = false;
     c.blocks.forEach((b, bi) => {
       const w = `${at}.blocks[${bi}]`;
-      if (b.type === "text") { prose(w, b.md); seen += " " + b.md; }
+      if (b.type === "text") { prose(w, b.md, !!b.sources?.some((s) => s.figure)); seen += " " + b.md; }
       if (b.type === "conditions") conditions = true;
       if (b.type === "results") {
         if (c.kind === "experiment" && !conditions) add("error", w, "Results come before the conditions are defined");
         b.rows.forEach((r, ri) => {
           if (r.length !== b.columns.length) add("error", `${w}.rows[${ri}]`, "Row length differs from the header");
-          if (known) for (const cell of r.slice(1)) for (const n of numbersIn(cell)) if (!known.has(n)) add("error", `${w}.rows[${ri}]`, `Number ${n} is not in the paper's text`);
+          for (const cell of r.slice(1)) numbers(`${w}.rows[${ri}]`, cell, !!b.source.figure || FIG_REF.test(b.title));
         });
         for (const m of b.marks ?? []) if (!b.rows[m.row]?.[m.col]) add("error", w, "Highlight points at a missing cell");
       }

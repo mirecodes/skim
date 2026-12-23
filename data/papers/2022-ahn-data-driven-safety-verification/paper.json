@@ -18,7 +18,8 @@
     "rsl"
   ],
   "tags": [
-    "recoverability"
+    "safety-viability",
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "==new:Learns a safety probability from the current state and target, and triggers a recovery step below 0.6==. On an Atlas reaching task it ==result:classifies 95.2% of safe and 98.7% of unsafe targets correctly==.",

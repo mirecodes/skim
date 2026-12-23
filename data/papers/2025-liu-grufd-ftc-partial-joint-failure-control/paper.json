@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "2025-liu-grufd-ftc-partial-joint-failure-control",
+  "title": "Fault Joint Detection and Adaptive Fault-Tolerant Control of Legged Robots Under Joint Partial Failures",
+  "authors": [
+    "Kaige Liu",
+    "Zhixiang Wang",
+    "Bolin Li",
+    "Lijun Zhu",
+    "Han Ding"
+  ],
+  "venue": "IEEE Robotics and Automation Letters",
+  "date": "2025-10",
+  "links": {
+    "doi": "10.1109/LRA.2025.3598620",
+    "code": "https://github.com/zhongrenjiexing/GRUFD-FTC"
+  },
+  "projects": [],
+  "tags": [
+    "fault-tolerance",
+    "failure-detection",
+    "biped-humanoid"
+  ],
+  "tldr": {
+    "en": "A GRU network finds which joints have lost part of their torque, and ==new:an adaptive law then refines the loss estimate for those joints only==, so that an MPC and whole-body controller can compensate. On a real Unitree A1, ==result:GRUFD-FTC has the lowest linear velocity error, ahead of GRU-only and FTC-only==."
+  },
+  "koSource": null,
+  "hero": "F2.webp",
+  "starred": false,
+  "visibility": "active",
+  "trashedAt": null,
+  "addedAt": "2026-12-23T01:44:58.305Z",
+  "local": {
+    "pdfFile": "2025 Liu - GRUFD-FTC Partial Joint Failure Control.pdf",
+    "pdfSha256": "6a66b4582b5e45ff2fdd27708dc27d7ecb8920fb2c8f0a1c765a48682c91da7f",
+    "readingStatus": "unset",
+    "license": "https://ieeexplore.ieee.org/Xplorehelp/downloads/license-information/IEEE.html",
+    "analysis": {
+      "state": "needs-review",
+      "model": "claude-opus-5-6",
+      "effort": "medium",
+      "finishedAt": "2026-12-23T01:44:58.305Z",
+      "message": "65 problems to review"
+    }
+  }
+}

@@ -137,15 +137,72 @@ test("pipeline end to end with a fake claude", { timeout: 240_000 }, async (t) =
       await until(async () => (await jobs()).jobs.find((x) => x.id === bad.id && x.state === "done"));
     });
 
-    await t.test("translation writes digest.ko.json and tldr.ko", async () => {
+    await t.test("the analysis goes on to translate, and its cost counts", async () => {
       const first = (await jobs()).jobs.find((x) => x.state === "done")!;
-      await call("POST", "/api/papers/bulk", { ids: [first.paperId], action: "translate" });
-      await until(async () => (await jobs()).jobs.find((x) => x.kind === "translate" && x.state === "done"));
+      assert.equal(first.stage, "translate");
+      assert.equal((first as any).usage.costUsd.toFixed(4), (3 * 0.0123).toFixed(4), "analyze + verify + translate");
+      assert.match(fs.readFileSync(fakeLog, "utf8"), /^translate .* model=sonnet effort=medium$/m);
       const p = paper(first.paperId);
       assert.match(p.tldr.ko, /정확도/);
       const ix = (await call("GET", "/data/index.json")).json;
       const e = ix.papers.find((x: { id: string }) => x.id === first.paperId);
       assert.deepEqual(e.digests, { en: true, ko: true, koStale: false });
+    });
+
+    await t.test("several PDFs run in parallel; the same file twice is analysed once", async () => {
+      await stop();
+      await start("slow");
+      const before = new Set((await jobs()).jobs.map((x) => x.id));
+      const [a, b] = ["par-a.pdf", "par-b.pdf"].map((n, i) => { const f = path.join(tmp, n); makePdf(f, `par${i}`); return f; });
+      const fd = new FormData();
+      fd.append("files", new Blob([fs.readFileSync(a)]), "par-a.pdf");
+      fd.append("files", new Blob([fs.readFileSync(a)]), "par-a.pdf"); // dropped twice in one go
+      fd.append("files", new Blob([fs.readFileSync(b)]), "par-b.pdf");
+      await call("POST", "/api/queue/pause"); // uploads start at once; hold them until the hand copy below is queued too
+      const r = await call("POST", "/api/upload", fd);
+      assert.deepEqual(r.json.results.map((x: { status: string }) => x.status), ["added", "duplicate", "added"]);
+      const fresh = async () => (await jobs()).jobs.filter((x) => !before.has(x.id));
+      assert.equal((await fresh()).length, 2, "uploads are queued right away, not after the watcher's delay");
+      fs.copyFileSync(a, path.join(dirs.pdfs, "par-a copy.pdf")); // and once more by hand, under another name
+      await until(async () => (await fresh()).length === 3);
+      await call("POST", "/api/queue/resume");
+      await until(async () => (await fresh()).filter((x) => x.state === "running" && x.stage === "analyze").length === 2);
+      const end = await until(async () => { const js = await fresh(); return js.length === 3 && js.every((x) => ["done", "skipped"].includes(x.state)) && js; });
+      assert.equal(end.filter((x) => x.state === "done").length, 2);
+      assert.match(end.find((x) => x.state === "skipped")!.error ?? "", /Same file as/);
+    });
+
+    await t.test("translating takes no analysis slot; cancelling it keeps the summary", async () => {
+      await stop();
+      await start("slowko");
+      const before = new Set((await jobs()).jobs.map((x) => x.id));
+      await call("PUT", "/api/settings", { ...(await call("GET", "/api/settings")).json, maxConcurrentJobs: 1 });
+      const fd = new FormData();
+      for (const n of ["ko-a", "ko-b"]) { const f = path.join(tmp, `${n}.pdf`); makePdf(f, n); fd.append("files", new Blob([fs.readFileSync(f)]), `${n}.pdf`); }
+      await call("POST", "/api/upload", fd);
+      const fresh = async () => (await jobs()).jobs.filter((x) => !before.has(x.id));
+      const both = await until(async () => { const js = await fresh(); return js.length === 2 && js.every((x) => x.state === "running") && js; }); // one slot, two running
+      const ko = both.find((x) => x.stage === "translate")!;
+      assert.equal(paper(ko.paperId).local.analysis.state, "ready", "the summary is there before its translation");
+      await call("POST", `/api/jobs/${ko.id}/cancel`);
+      await until(async () => (await fresh()).every((x) => ["done", "cancelled"].includes(x.state)));
+      assert.equal(paper(ko.paperId).local.analysis.state, "ready");
+      assert.equal(fs.existsSync(path.join(dirs.data, "papers", ko.paperId, "digest.ko.json")), false);
+      await call("POST", `/api/jobs/${ko.id}/retry`);
+      await until(async () => (await fresh()).every((x) => x.state === "done"));
+      assert.equal(fs.existsSync(path.join(dirs.data, "papers", ko.paperId, "digest.ko.json")), true, "Retry only translates again");
+    });
+
+    await t.test("cancelling a re-analysis keeps an unreviewed summary unreviewed, so it is not published", async () => {
+      const id = (await jobs()).jobs.find((x) => x.result === "ready")!.paperId;
+      const p = paper(id);
+      fs.writeFileSync(path.join(dirs.data, "papers", id, "paper.json"), JSON.stringify({ ...p, local: { ...p.local, analysis: { ...p.local.analysis, state: "needs-review" } } }));
+      await call("POST", "/api/queue/pause");
+      await call("POST", "/api/papers/bulk", { ids: [id], action: "analyze" });
+      assert.equal(paper(id).local.analysis.state, "queued");
+      await call("POST", `/api/jobs/${(await jobs()).jobs.find((x) => x.paperId === id && x.state === "queued")!.id}/cancel`);
+      assert.equal(paper(id).local.analysis.state, "needs-review");
+      await call("POST", "/api/queue/resume");
     });
 
     await t.test("requests from other sites are refused", async () => {

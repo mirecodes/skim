@@ -15,8 +15,9 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "unstable-ground",
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "Measures why robots fail on sand slopes. ==new:The cause is delayed anchoring and backward slip, not excessive sinkage==. ==result:A phase diagram predicts the risk of sinkage and slip failure==.",

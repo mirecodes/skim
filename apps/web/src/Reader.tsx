@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Digest } from "../../../packages/schema/schema";
-import { LOCAL, api, dateLabel, figUrl, galleryOrder, linksOf, loadDigest, store, tldrOf, useApp, type Item } from "./data";
-import { Inline, LangSwitch, Prose, Tex } from "./ui";
+import { LOCAL, api, dateLabel, figUrl, galleryOrder, isRead, linksOf, loadDigest, store, tldrOf, useApp, type Item } from "./data";
+import { EYE, EYE_OFF,Inline, Prose, READ, Seg, StarIcon, Svg, TRASH, Tex, usePaperActions } from "./ui";
 
 type Block = Digest["chapters"][number]["blocks"][number];
 type Fig = Digest["figures"][number];
 
 export function Reader() {
   const { id = "" } = useParams();
-  const { index, papers, prefs, setPrefs, t, toast } = useApp();
+  const { index, prefs, setPrefs, patch, t, toast } = useApp();
+  const { bulk, move } = usePaperActions();
   const nav = useNavigate();
   const p = index?.papers.find((x) => x.id === id);
   const [digest, setDigest] = useState<Digest | null | undefined>(undefined);
@@ -103,12 +104,14 @@ export function Reader() {
   if (!index) return <div className="wrap"><div className="none"><b>{t.loading}</b></div></div>;
   if (!p) return <div className="wrap"><div className="none"><b>{t.noMatch}</b><Link to="/">← {t.back}</Link></div></div>;
 
+  const papers = index.papers.filter((q) => q.visibility !== "trashed"); // the gallery's order decides whether hidden ones take part
   const order = galleryOrder.get().filter((x) => papers.some((q) => q.id === x));
   const at = order.indexOf(id);
   const prev = at > 0 ? papers.find((q) => q.id === order[at - 1]) : undefined;
   const next = at >= 0 && at < order.length - 1 ? papers.find((q) => q.id === order[at + 1]) : undefined;
   const links = linksOf(p, t);
   const primary = links.find((l) => l.key === "arxiv") ?? links.find((l) => l.key === "doi");
+  const primaryLabel = primary?.key === "arxiv" ? t.readArxiv : t.readDoi;
   const figs = new Map((digest?.figures ?? []).map((f) => [f.key, f]));
   const heroFig = digest?.heroFigure ? figs.get(digest.heroFigure) : undefined;
   const heroFile = heroFig ? `${heroFig.key}.webp` : p.hero;
@@ -121,13 +124,27 @@ export function Reader() {
         <div className="toolbar-in">
           <Link className="back" to="/">← {t.back}</Link>
           <div className="row">
-            <LangSwitch />
-            <button className="pill" aria-pressed={prefs.skim} onClick={() => setPrefs({ skim: !prefs.skim })} title="h">{t.skim}</button>
-            <div className="fsz" role="group" aria-label={t.textSize}>
-              <button className="pill" aria-label={`${t.textSize} -`} onClick={() => setPrefs({ font: Math.max(14, prefs.font - 1) })}>A−</button>
-              <button className="pill" aria-label={`${t.textSize} +`} onClick={() => setPrefs({ font: Math.min(22, prefs.font + 1) })}>A+</button>
+            {LOCAL && (
+              <>
+                <button className="ib star-f" aria-label={t.star} title={t.star} aria-pressed={p.starred} onClick={() => void patch(p.id, { starred: !p.starred })}><StarIcon /><span className="tx">{t.star}</span></button>
+                <button className="ib read-f" aria-label={t.reads.read} title={t.reads.read} aria-pressed={isRead(p)} onClick={() => void bulk([p.id], "status", isRead(p) ? "unset" : "done")}><Svg d={READ} /><span className="tx">{t.reads.read}</span></button>
+                {p.visibility === "hidden" ? (
+                  <button className="ib" aria-label={t.unhide} title={t.unhide} onClick={() => void move([p.id], "unhide")}><Svg d={EYE} /><span className="tx">{t.unhide}</span></button>
+                ) : (
+                  <button className="ib" aria-label={t.hide} title={t.hide} onClick={() => void move([p.id], "hide", () => nav("/"))}><Svg d={EYE_OFF} /><span className="tx">{t.hide}</span></button>
+                )}
+                <button className="ib bad" aria-label={t.del} title={t.del} onClick={() => void move([p.id], "trash", () => nav("/"))}><Svg d={TRASH} /><span className="tx">{t.del}</span></button>
+                <span className="sep" />
+              </>
+            )}
+            <Seg label={t.summaryLang} value={prefs.lang} options={{ en: "EN", ko: "한국어" }} onChange={(lang) => setPrefs({ lang })} />
+            <div className="seg" role="group" aria-label={t.textSize} title={t.textSize}>
+              <button aria-label={`${t.textSize} -`} disabled={prefs.font <= 14} onClick={() => setPrefs({ font: prefs.font - 1 })}>A−</button>
+              <output className="fsz">{prefs.font}</output>
+              <button aria-label={`${t.textSize} +`} disabled={prefs.font >= 22} onClick={() => setPrefs({ font: prefs.font + 1 })}>A+</button>
             </div>
-            {primary && <a className="pill solid" href={primary.href} target="_blank" rel="noopener noreferrer">{primary.key === "arxiv" ? t.readArxiv : t.readDoi} ↗</a>}
+            <button className="ib" aria-label={t.skim} title={`${t.skim} (h)`} aria-pressed={prefs.skim} onClick={() => setPrefs({ skim: !prefs.skim })}><Svg d="M15 4l5 5-9 9H6v-5zM4 21.5h16" /><span className="tx">{t.skim}</span></button>
+            {primary && <a className="ib go" href={primary.href} target="_blank" rel="noopener noreferrer" aria-label={primaryLabel} title={primaryLabel}><Svg d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /><span className="tx">{primaryLabel}</span></a>}
           </div>
         </div>
       </div>

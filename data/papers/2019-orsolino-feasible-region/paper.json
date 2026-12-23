@@ -20,7 +20,7 @@
     "rsl"
   ],
   "tags": [
-    "recoverability"
+    "safety-viability"
   ],
   "tldr": {
     "en": "==new:Defines the center-of-mass region that satisfies both friction and joint-torque limits==. On HyQ, ==result:the minimum torque margin rises from 21 to 29 Nm==.",

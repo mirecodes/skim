@@ -16,8 +16,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "Uses ==new:a curriculum that shifts the fault-sampling range with performance==. ==result:Going from hard to easy gives the best reward and walking distance==. ==caveat:MuJoCo Ant simulation only==.",

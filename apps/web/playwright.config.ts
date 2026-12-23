@@ -10,6 +10,17 @@ const tmp = path.join(os.tmpdir(), "skim-ui");
 if (!process.env.SKIM_UI_READY) {
   fs.rmSync(tmp, { recursive: true, force: true });
   fs.cpSync(path.join(repo, "data"), path.join(tmp, "data"), { recursive: true });
+  // The tests star papers themselves, so the copy starts without any.
+  for (const id of fs.readdirSync(path.join(tmp, "data/papers"))) {
+    const f = path.join(tmp, "data/papers", id, "paper.json");
+    if (fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), starred: false }));
+  }
+  // The copy must never publish: it would replace the real site with test data.
+  const settings = path.join(tmp, "data/settings.json");
+  if (fs.existsSync(settings)) {
+    const s = JSON.parse(fs.readFileSync(settings, "utf8"));
+    fs.writeFileSync(settings, JSON.stringify({ ...s, publish: { ...s.publish, auto: false, repo: null } }));
+  }
   fs.mkdirSync(path.join(tmp, "pdfs"), { recursive: true });
   process.env.SKIM_UI_READY = "1";
 }
@@ -26,6 +37,7 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/data/index.json`,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { SKIM_PORT: String(PORT), SKIM_DATA_DIR: path.join(tmp, "data"), SKIM_PDF_DIR: path.join(tmp, "pdfs"), SKIM_CACHE_DIR: path.join(tmp, "cache") },
+    // A dropped PDF gets analysed: the fake claude keeps UI tests from spending tokens.
+    env: { SKIM_PORT: String(PORT), SKIM_DATA_DIR: path.join(tmp, "data"), SKIM_PDF_DIR: path.join(tmp, "pdfs"), SKIM_CACHE_DIR: path.join(tmp, "cache"), SKIM_CLAUDE_BIN: path.join(repo, "apps/server/test/fake-claude.mjs"), FAKE_CLAUDE_MODE: "ok", ANTHROPIC_API_KEY: "" },
   },
 });

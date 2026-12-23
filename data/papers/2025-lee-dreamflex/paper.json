@@ -20,8 +20,7 @@
     "rsl"
   ],
   "tags": [
-    "fault-tolerance",
-    "actuator-fault"
+    "fault-tolerance"
   ],
   "tldr": {
     "en": "Adds ==new:a network that explicitly estimates the joint-fault vector and adapts the gait to it==. The authors report better results than existing methods on rough terrain. ==caveat:The abstract gives no quantitative results==.",

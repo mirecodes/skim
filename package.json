@@ -15,7 +15,7 @@
     "doctor": "tsx apps/server/scripts/doctor.ts",
     "import:seed": "tsx apps/server/scripts/import-seed.ts",
     "backup:docs": "tsx apps/server/scripts/backup-docs.ts",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/web",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p apps/web && tsc --noEmit -p apps/web/e2e",
     "test": "tsx --test \"packages/**/*.test.ts\" \"apps/server/**/*.test.ts\""
   },
   "dependencies": {
@@ -39,6 +39,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
+    "agentation": "3.1.2",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"

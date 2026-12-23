@@ -20,6 +20,14 @@ import { DropZone } from "./ui";
 
 // Removed from the public build: __LOCAL__ is the constant false there, so the import is dead code.
 const Manage = __LOCAL__ ? lazy(() => import("./Manage")) : null;
+// Feedback toolbar for `npm run dev` only. import.meta.env.DEV is false in every `vite build`, so no build ships it.
+const Agentation = import.meta.env.DEV && __LOCAL__ ? lazy(() => import("agentation").then((m) => ({ default: m.Agentation }))) : null;
+
+/** Re-renders on every route change: HashRouter navigates with pushState, which fires no hashchange event. */
+function Feedback() {
+  useLocation();
+  return Agentation && <Suspense fallback={null}><Agentation useHashLocation endpoint="http://localhost:4747" /></Suspense>;
+}
 
 /** A fresh Reader per paper, so nothing from the previous paper renders under the new id. */
 function ReaderRoute() {
@@ -47,6 +55,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="*" element={<Gallery />} />
         </Routes>
         {__LOCAL__ && <DropZone />}
+        {Agentation && <Feedback />}
       </AppProvider>
     </HashRouter>
   </StrictMode>,

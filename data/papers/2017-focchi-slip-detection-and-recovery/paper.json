@@ -19,8 +19,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "Finds the slipping foot by comparison with the median stance-foot velocity, then ==new:estimates surface normal and friction and feeds them back to the controller==. ==result:Slip ends within 40 ms of detection==. ==caveat:Simulation only==.",

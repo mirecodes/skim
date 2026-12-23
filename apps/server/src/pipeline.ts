@@ -3,15 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { checkDigest, type Issue } from "../../../packages/schema/check-digest.js";
 import sharp from "sharp";
-import { AnalysisResult, Digest, Paper, VerificationResult, type Settings } from "../../../packages/schema/schema.js";
+import { AnalysisResult, Digest, FixResult, Paper, VerificationResult, type Settings } from "../../../packages/schema/schema.js";
 import { runClaude, type Usage } from "./claude.js";
 import { extract, fetchMeta, findIds, pdfText, renderPage, type ExternalMeta } from "./extract.js";
 import { compressFigure, cropFraction } from "./images.js";
 import { assertId, loadAll, loadLibrary, slug, writePaper } from "./library.js";
 import { HANDOFF, PROMPTS, REPO, paperDir, readJson, sha256File, writeJson } from "./store.js";
 
-export const STAGES = ["identify", "metadata", "extract", "analyze", "crop", "check", "verify", "finish"] as const;
-export type Stage = (typeof STAGES)[number] | "translate";
+export const STAGES = ["identify", "metadata", "extract", "analyze", "crop", "check", "verify", "fix", "finish", "translate"] as const;
+export type Stage = (typeof STAGES)[number];
 
 const SCHEMA_DIR = path.join(REPO, "packages/schema");
 const schemaFile = (n: string) => JSON.parse(fs.readFileSync(path.join(SCHEMA_DIR, `${n}.schema.json`), "utf8"));
@@ -183,26 +183,100 @@ export function applyVerification(d: Digest, v: VerificationResult) {
   return { digest, remaining };
 }
 
-/** Replaces the string at a path such as "chapters[3].blocks[2]" or "contributions[1]"; null removes it. */
-function setAt(root: unknown, p: string, fix: string | null) {
+/** Finds a path such as "chapters[3].blocks[2]", "contributions[1]" or "figures.F2.finding". */
+function locate(root: unknown, p: string): { parent: any; last: string | number } | null {
   const keys = [...p.matchAll(/([A-Za-z_]\w*)|\[(\d+)\]/g)].map((m) => (m[2] !== undefined ? Number(m[2]) : m[1]));
-  if (!keys.length) return false;
+  if (!keys.length) return null;
   let parent: any = root;
   for (const k of keys.slice(0, -1)) {
     parent = Array.isArray(parent) && typeof k === "string" ? parent.find((x: any) => x?.key === k) : parent?.[k];
-    if (parent == null) return false;
+    if (parent == null) return null;
   }
-  const last = keys.at(-1)!;
+  return { parent, last: keys.at(-1)! };
+}
+const TEXT_FIELDS = ["md", "text", "definition", "finding"];
+const isRow = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** The text a fix replaces: a string, a block's text, or a table row as a JSON array. */
+export function textAt(root: unknown, p: string): string | null {
+  const at = locate(root, p);
+  const t = at?.parent[at.last];
+  if (typeof t === "string") return t;
+  if (isRow(t)) return JSON.stringify(t);
+  if (t && typeof t === "object") for (const f of TEXT_FIELDS) if (typeof t[f] === "string") return t[f];
+  return null;
+}
+
+/** Replaces the text at a path (see textAt); null removes an array item. */
+function setAt(root: unknown, p: string, fix: string | null) {
+  const at = locate(root, p);
+  if (!at) return false;
+  const { parent, last } = at;
   const target = parent[last];
   if (fix === null) {
     if (Array.isArray(parent) && typeof last === "number") { parent.splice(last, 1); return true; }
     return false;
   }
   if (typeof target === "string") { parent[last] = fix; return true; }
+  if (isRow(target)) {
+    try {
+      const row = JSON.parse(fix);
+      if (isRow(row) && row.length === target.length) { parent[last] = row; return true; }
+    } catch {}
+    return false;
+  }
   if (target && typeof target === "object") {
-    for (const field of ["md", "text", "definition", "finding"]) if (typeof target[field] === "string") { target[field] = fix; return true; }
+    for (const field of TEXT_FIELDS) if (typeof target[field] === "string") { target[field] = fix; return true; }
   }
   return false;
+}
+
+/** Last pass: a faster model fixes only the spots the checks still flag. Whatever stays wrong goes to needs-review. */
+export async function fix(c: JobCtx) {
+  const aFile = path.join(c.jobDir, "analysis.json"), iFile = path.join(c.jobDir, "issues.json");
+  const a = readJson(aFile, AnalysisResult);
+  const issues: Issue[] = JSON.parse(fs.readFileSync(iFile, "utf8"));
+  const byPath = new Map<string, string[]>();
+  for (const i of issues) if (i.level === "error") byPath.set(i.where, [...(byPath.get(i.where) ?? []), i.message]);
+  const problems = [...byPath].map(([p, msgs]) => ({ path: p, problems: msgs, text: textAt(a.digest, p) })).filter((x) => x.text !== null);
+  if (!problems.length) return c.log(byPath.size ? `fix: ${byPath.size} problems, none in text that can be rewritten` : "fix: nothing to fix");
+
+  const fdir = path.join(c.jobDir, "fix");
+  fs.rmSync(fdir, { recursive: true, force: true });
+  fs.mkdirSync(fdir);
+  writeJson(path.join(fdir, "problems.json"), problems);
+  fs.copyFileSync(path.join(c.jobDir, "text.md"), path.join(fdir, "text.md"));
+  fs.cpSync(path.join(c.jobDir, "figures-png"), path.join(fdir, "figures"), { recursive: true });
+  const { output, usage } = await runClaude({
+    cwd: fdir,
+    prompt: fs.readFileSync(path.join(PROMPTS, "fix.md"), "utf8"),
+    schema: schemaFile("fix"),
+    settings: { ...c.settings, model: c.settings.fixModel, effort: "medium" },
+    signal: c.signal,
+  });
+  c.addUsage(usage);
+  const r = FixResult.parse(output);
+  writeJson(path.join(c.jobDir, "fix.json"), r);
+
+  const { digest, applied } = applyFixes(a.digest, r);
+  a.digest = digest;
+  writeJson(aFile, a);
+  const left = [...issues.filter((i) => i.message.startsWith("Verifier:") && !applied.has(i.where)), ...checkDigest(digest, fs.readFileSync(path.join(c.jobDir, "text.md"), "utf8"))];
+  writeJson(iFile, left);
+  c.log(`fix (${c.settings.fixModel}): ${applied.size} of ${problems.length} spots rewritten; ${left.filter((i) => i.level === "error").length} problems left`);
+}
+
+/** Applies the fix pass. Removals go last and from the end, so they do not shift the other paths. */
+export function applyFixes(d: Digest, r: FixResult) {
+  const digest: Digest = structuredClone(d);
+  const applied = new Set<string>();
+  const order = [...r.fixes.filter((f) => f.fix !== null), ...r.fixes.filter((f) => f.fix === null).sort((a, b) => b.path.localeCompare(a.path, undefined, { numeric: true }))];
+  for (const f of order) {
+    const before = structuredClone(digest);
+    if (setAt(digest, f.path, f.fix) && Digest.safeParse(digest).success) applied.add(f.path);
+    else Object.assign(digest, before);
+  }
+  return { digest, applied };
 }
 
 /** Saves the paper. External metadata wins over Claude's. Projects, tags, star and notes of an existing paper are kept. */
@@ -262,7 +336,7 @@ export function finish(c: JobCtx, existingId: string | null): { paperId: string;
       ...(link(m.video) ? { video: link(m.video) } : {}),
     },
     projects: old?.projects ?? [],
-    tags: old?.tags ?? tagIds,
+    tags: [...new Set([...(old?.tags ?? []), ...tagIds])], // the user's tags stay; Claude's picks are added
     // A digest that still needs review does not replace a summary that was already there.
     tldr: { ...old?.tldr, en: state === "ready" || !old ? a.digest.tldr : old.tldr.en },
     koSource: old?.koSource ?? null,
@@ -288,9 +362,16 @@ export function finish(c: JobCtx, existingId: string | null): { paperId: string;
 export async function translate(c: Omit<JobCtx, "pdf">, id: string) {
   const dir = paperDir(c.settings.dataDir, assertId(id));
   const en = readJson(path.join(dir, "digest.en.json"), Digest);
-  fs.mkdirSync(c.jobDir, { recursive: true });
-  writeJson(path.join(c.jobDir, "digest.json"), en);
-  const { output, usage } = await runClaude({ cwd: c.jobDir, prompt: fs.readFileSync(path.join(PROMPTS, "translate.md"), "utf8"), schema: schemaFile("digest"), settings: c.settings, signal: c.signal });
+  const tdir = path.join(c.jobDir, "translate"); // only the digest, not the PDF's text and pages
+  fs.mkdirSync(tdir, { recursive: true });
+  writeJson(path.join(tdir, "digest.json"), en);
+  const { output, usage } = await runClaude({
+    cwd: tdir,
+    prompt: fs.readFileSync(path.join(PROMPTS, "translate.md"), "utf8"),
+    schema: schemaFile("digest"),
+    settings: { ...c.settings, model: c.settings.translateModel, effort: "medium" },
+    signal: c.signal,
+  });
   c.addUsage(usage);
   const ko = Digest.parse(output);
   const same = (x: unknown[], y: unknown[]) => x.length === y.length;

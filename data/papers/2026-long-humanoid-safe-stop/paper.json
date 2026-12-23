@@ -20,7 +20,8 @@
     "rsl"
   ],
   "tags": [
-    "recoverability"
+    "safety-viability",
+    "biped-humanoid"
   ],
   "tldr": {
     "en": "==new:Two separate estimators judge whether stopping is safe, and both must agree==. ==result:3.89% false-positive rate and 99.78% precision==. ==caveat:Measured in-distribution only==.",

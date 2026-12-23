@@ -32,6 +32,14 @@ test("checkDigest catches broken rules", () => {
   assert.ok(msgs.some((m) => /^Number .* is not in the paper's text$/.test(m)));
 });
 
+test("values read from a plot pass when they name their figure", () => {
+  const d = example();
+  const errs = (tldr: string) => checkDigest({ ...d, tldr }, "Fig. 3 shows 100% success").filter((i) => i.where === "tldr" && i.level === "error").map((i) => i.message);
+  assert.deepEqual(errs("==result:100% success against ~92% (Fig. 3) without context=="), []);
+  assert.deepEqual(errs("==result:100% success against ~92% without context=="), ["Estimate ~92 does not say which figure it was read from"]);
+  assert.deepEqual(errs("==result:100% success against 92% without context== (Fig. 3)"), ["Number 92 is not in the paper's text"]); // no ~: a printed number
+});
+
 test("highlight syntax", () => {
   const m = [..."a ==new:x y== b ==caveat:z==".matchAll(MARK_RE)].map((x) => [x[1], x[2]]);
   assert.deepEqual(m, [["new", "x y"], ["caveat", "z"]]);

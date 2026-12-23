@@ -16,8 +16,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "slip"
+    "slip",
+    "failure-detection"
   ],
   "tldr": {
     "en": "==new:A foot sensor with eight piezoresistive cells and an IMU== is paired with anomaly detection. On a Go1 it reaches ==result:85.9% accuracy against 69.3% for the baseline==.",

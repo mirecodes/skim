@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "fixes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The path from problems.json"
+          },
+          "fix": {
+            "description": "Corrected full text; for a table row a JSON array of cells; null removes it",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "What was wrong, in a few words"
+          }
+        },
+        "required": [
+          "path",
+          "fix",
+          "note"
+        ]
+      }
+    }
+  },
+  "required": [
+    "fixes"
+  ]
+}

@@ -20,8 +20,8 @@
     "rsl"
   ],
   "tags": [
-    "failure-detection",
-    "pitfall-collapse"
+    "unstable-ground",
+    "failure-detection"
   ],
   "tldr": {
     "en": "The robot ==new:presses each foothold with a planned load and rejects it if the foot sinks more than 3 cm==. It ==result:crosses collapsing planks and rocks== without special sensors.",
