@@ -106,7 +106,11 @@ export function plan(s: Settings): Plan {
 
 async function viteBuild(outDir: string) {
   await new Promise<void>((resolve, reject) => {
-    const p = spawn(path.join(REPO, "node_modules/.bin/vite"), ["build", "--config", path.join(REPO, "apps/web/vite.config.ts"), "--mode", "public", "--outDir", outDir, "--emptyOutDir"], { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(path.join(REPO, "node_modules/.bin/vite"), ["build", "--config", path.join(REPO, "apps/web/vite.config.ts"), "--mode", "public", "--outDir", outDir, "--emptyOutDir"], {
+      cwd: REPO,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, NODE_ENV: "production" }, // npm run dev sets "development", which puts source paths into the bundle
+    });
     let log = "";
     p.stdout.on("data", (d) => (log += d));
     p.stderr.on("data", (d) => (log += d));

@@ -30,6 +30,7 @@ test("the public build contains no private data", { timeout: 120_000 }, async ()
   trashPaper(data, pdfs, trashed.id, false);
 
   const s = { ...defaultSettings({ dataDir: data, pdfDir: pdfs }), publish: { ...defaultSettings({ dataDir: data, pdfDir: pdfs }).publish, figures: "none" as const } };
+  process.env.NODE_ENV = "development"; // as in npm run dev
   const site = await buildSite(s, out);
   assert.deepEqual(site.problems, []);
   const index = PublishedIndex.parse(JSON.parse(fs.readFileSync(path.join(out, "data/index.json"), "utf8")));
