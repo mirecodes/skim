@@ -1,9 +1,9 @@
 /** The analysis stages for one PDF, and the translation job. Claude never writes files; this module does. */
 import fs from "node:fs";
 import path from "node:path";
-import { checkDigest, type Issue } from "../../../packages/schema/check-digest.js";
+import { checkDigest, rowKey, type Issue } from "../../../packages/schema/check-digest.js";
 import sharp from "sharp";
-import { AnalysisResult, Digest, FixResult, Paper, VerificationResult, type Settings } from "../../../packages/schema/schema.js";
+import { AnalysisResult, Digest, FixResult, MARK_RE, Paper, VerificationResult, type Settings } from "../../../packages/schema/schema.js";
 import { runClaude, type Usage } from "./claude.js";
 import { extract, fetchMeta, findIds, pdfText, renderPage, type ExternalMeta } from "./extract.js";
 import { compressFigure, cropFraction } from "./images.js";
@@ -139,17 +139,40 @@ export async function verify(c: JobCtx) {
   const { output, usage } = await runClaude({ cwd: vdir, prompt: fs.readFileSync(path.join(PROMPTS, "verify.md"), "utf8"), schema: schemaFile("verification"), settings: c.settings, signal: c.signal });
   c.addUsage(usage);
   const v = VerificationResult.parse(output);
+  for (const cl of v.claims) cl.path = cleanPath(cl.path);
   writeJson(path.join(c.jobDir, "verification.json"), v);
 
+  const verified = verifiedRows(a.digest, v);
+  writeJson(path.join(c.jobDir, "verified-rows.json"), verified); // the fix stage checks again
   const { digest, remaining } = applyVerification(a.digest, v);
   a.digest = digest;
   writeJson(aFile, a);
   const recrop = new Set(v.figures.filter((f) => f.betterCrop && digest.figures.some((d) => d.key === f.key)).map((f) => f.key));
   if (recrop.size) await crop(c, recrop);
 
-  const issues: Issue[] = [...remaining, ...checkDigest(digest, fs.readFileSync(path.join(c.jobDir, "text.md"), "utf8"))];
+  const issues: Issue[] = [...remaining, ...checkDigest(digest, fs.readFileSync(path.join(c.jobDir, "text.md"), "utf8"), new Set(verified))];
   writeJson(path.join(c.jobDir, "issues.json"), issues);
   c.log(`verify: ${v.overall}; ${issues.filter((i) => i.level === "error").length} problems left after fixes`);
+}
+
+/** The verifier sometimes adds a remark, as in "tldr (result)"; with it the fix would find no place to go. */
+export const cleanPath = (p: string) => p.replace(/\s*\(.*$/s, "").trim();
+
+/** Results rows the verifier found in the paper, named one by one or as a whole table, with nothing in them reported wrong. */
+export function verifiedRows(d: Digest, v: VerificationResult): string[] {
+  const supported = new Set(v.claims.filter((c) => c.verdict === "supported").map((c) => c.path));
+  const bad = v.claims.filter((c) => c.verdict !== "supported").map((c) => c.path);
+  return d.chapters.flatMap((ch, ci) =>
+    ch.blocks.flatMap((b, bi) => {
+      if (b.type !== "results") return [];
+      const table = `chapters[${ci}].blocks[${bi}]`;
+      return b.rows.flatMap((r, ri) => {
+        const row = `${table}.rows[${ri}]`;
+        const ok = [row, table, `${table}.rows`].some((p) => supported.has(p)) && !bad.some((p) => p.startsWith(row));
+        return ok ? [rowKey(b.title, r)] : [];
+      });
+    }),
+  );
 }
 
 /** Applies caption checks, better crops and text fixes. Returns what could not be fixed. */
@@ -261,7 +284,9 @@ export async function fix(c: JobCtx) {
   const { digest, applied } = applyFixes(a.digest, r);
   a.digest = digest;
   writeJson(aFile, a);
-  const left = [...issues.filter((i) => i.message.startsWith("Verifier:") && !applied.has(i.where)), ...checkDigest(digest, fs.readFileSync(path.join(c.jobDir, "text.md"), "utf8"))];
+  const vFile = path.join(c.jobDir, "verified-rows.json");
+  const verified = new Set<string>(fs.existsSync(vFile) ? JSON.parse(fs.readFileSync(vFile, "utf8")) : []);
+  const left = [...issues.filter((i) => i.message.startsWith("Verifier:") && !applied.has(i.where)), ...checkDigest(digest, fs.readFileSync(path.join(c.jobDir, "text.md"), "utf8"), verified)];
   writeJson(iFile, left);
   c.log(`fix (${c.settings.fixModel}): ${applied.size} of ${problems.length} spots rewritten; ${left.filter((i) => i.level === "error").length} problems left`);
 }
@@ -359,6 +384,22 @@ export function finish(c: JobCtx, existingId: string | null): { paperId: string;
 
 /* ---------- translation ---------- */
 
+/** Puts back highlight kinds a translation dropped ("==x==" for "==result:x=="), using the English string at the same place. */
+export function restoreMarks<T>(en: unknown, ko: T): T {
+  if (typeof en === "string" && typeof ko === "string") {
+    const left = [...en.matchAll(MARK_RE)].map((m) => m[1]);
+    const any = /==(?:(new|result|caveat):)?(.+?)==/g;
+    const found = [...ko.matchAll(any)].map((m) => m[1]);
+    if (found.length !== left.length || !found.includes(undefined as never)) return ko;
+    for (const k of found) if (k && left.includes(k)) left.splice(left.indexOf(k), 1);
+    // ponytail: several dropped kinds in one string are put back in English order; Korean could in theory swap them
+    return ko.replace(any, (all, k, text) => (k ? all : `==${left.shift()}:${text}==`)) as T;
+  }
+  if (Array.isArray(ko)) return ko.map((x, i) => restoreMarks((en as unknown[] | undefined)?.[i], x)) as T;
+  if (ko && typeof ko === "object") return Object.fromEntries(Object.entries(ko).map(([k, x]) => [k, restoreMarks((en as Record<string, unknown> | undefined)?.[k], x)])) as T;
+  return ko;
+}
+
 export async function translate(c: Omit<JobCtx, "pdf">, id: string) {
   const dir = paperDir(c.settings.dataDir, assertId(id));
   const en = readJson(path.join(dir, "digest.en.json"), Digest);
@@ -373,7 +414,7 @@ export async function translate(c: Omit<JobCtx, "pdf">, id: string) {
     signal: c.signal,
   });
   c.addUsage(usage);
-  const ko = Digest.parse(output);
+  const ko = restoreMarks(en, Digest.parse(output));
   const same = (x: unknown[], y: unknown[]) => x.length === y.length;
   if (ko.lang !== "ko" || !same(ko.chapters, en.chapters) || !same(ko.figures, en.figures) || ko.figures.some((f, i) => f.key !== en.figures[i].key))
     throw new Error("Translation changed the structure of the digest");

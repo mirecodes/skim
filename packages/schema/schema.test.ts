@@ -40,6 +40,18 @@ test("values read from a plot pass when they name their figure", () => {
   assert.deepEqual(errs("==result:100% success against 92% without context== (Fig. 3)"), ["Number 92 is not in the paper's text"]); // no ~: a printed number
 });
 
+test("a figure panel counts as a mention of the figure, a longer number does not", () => {
+  const errs = (md: string) => {
+    const d = example();
+    const key = d.figures[0].key;
+    d.chapters = [{ ...d.chapters[0], lead: "", blocks: [{ type: "text", md: md.replace("N", key.slice(1)) }, { type: "figure", key }] }];
+    return checkDigest(d).filter((i) => i.message.includes("is not mentioned")).length;
+  };
+  assert.equal(errs("as shown in Fig. NA."), 0);
+  assert.equal(errs("as shown in Fig. N."), 0);
+  assert.equal(errs("as shown in Fig. N1."), 1);
+});
+
 test("highlight syntax", () => {
   const m = [..."a ==new:x y== b ==caveat:z==".matchAll(MARK_RE)].map((x) => [x[1], x[2]]);
   assert.deepEqual(m, [["new", "x y"], ["caveat", "z"]]);

@@ -90,7 +90,8 @@ export async function fetchMeta(ids: { arxiv: string | null; doi: string | null 
   return null;
 }
 
-const CAPTION_RE = /^\s*(Fig\.?|Figure|FIGURE|Table|TABLE|Algorithm)\s*([IVX\d]+[a-z]?)\s*[.:|]/;
+/** Also "Fig. 1 Slip recovery", a bare "TABLE IV", and captions in the right column. A false hit only costs a page image. */
+export const CAPTION_RE = /(?:^|\s{2,})(Fig\.?|FIG\.?|Figure|FIGURE|Table|TABLE|Algorithm)\s*([IVX\d]+[a-z]?)\s*(?:[.:|]|$|\s[A-Z(])/;
 
 /** Writes text.md, captions.md and pages/pNN.png (only pages with captions, with a grid). */
 export async function extract(pdf: string, jobDir: string) {

@@ -12,11 +12,19 @@ const numbersIn = (s: string) => normalize(s).match(/\d+(?:\.\d+)?/g) ?? [];
 const ESTIMATE = /[~≈∼]\s?\d+(?:\.\d+)?/g;
 const FIG_REF = /\bFig(?:ure|\.)?\s*\d+/i;
 
-/** @param sourceText full text of the PDF; without it the number check is skipped */
-export function checkDigest(d: Digest, sourceText?: string): Issue[] {
+/** Names a results row by its content, so it still matches after other rows or blocks are removed. */
+export const rowKey = (title: string, row: string[]) => JSON.stringify([title, ...row]);
+
+/**
+ * @param sourceText full text of the PDF; without it the number check is skipped
+ * @param verified rowKeys the verifier found in the paper; their numbers may be missing from the text (tables that are images)
+ */
+export function checkDigest(d: Digest, sourceText?: string, verified?: ReadonlySet<string>): Issue[] {
   const out: Issue[] = [];
   const add = (level: Issue["level"], where: string, message: string) => out.push({ level, where, message });
-  const known = sourceText ? new Set(numbersIn(sourceText)) : null;
+  // Prose quotes the same tables, so numbers in verified rows count everywhere.
+  const inRows = [...(verified ?? [])].flatMap((k) => (JSON.parse(k) as string[]).slice(1).flatMap(numbersIn));
+  const known = sourceText ? new Set([...numbersIn(sourceText), ...inRows]) : null;
 
   /** Printed numbers must be in the text. "~92%" is read from a plot: it need not be, but it must name its figure. */
   const numbers = (where: string, s: string, figSource: boolean) => {
@@ -73,7 +81,8 @@ export function checkDigest(d: Digest, sourceText?: string): Issue[] {
       if (b.type === "figure") {
         used.add(b.key);
         if (!figs.has(b.key)) add("error", w, `${b.key} is not in figures`);
-        if (!new RegExp(`Fig(?:ure|\\.)?\\s*${b.key.slice(1)}\\b`).test(seen)) add("error", w, `${b.key} is not mentioned in the text before it`);
+        // (?!\d) and not \b: "Fig. 5A" mentions F5, "Fig. 51" does not.
+        if (!new RegExp(`Fig(?:ure|\\.)?\\s*${b.key.slice(1)}(?!\\d)`).test(seen)) add("error", w, `${b.key} is not mentioned in the text before it`);
       }
     });
   });
