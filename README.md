@@ -41,19 +41,16 @@ npm start                 # 빌드 후 http://127.0.0.1:4317 을 브라우저로
 
 ## GitHub Pages에 올리기
 
-처음 한 번:
+사이트: https://mirecodes.github.io/skim/ (설정은 끝나 있다. 저장소 `mirecodes/skim`, 그림 전부 공개)
 
-1. GitHub에 저장소를 만든다 (무료 계정은 공개 저장소만 Pages 가능).
-2. 관리 → Settings → 발행: 저장소(`사용자/이름`)와 **그림 공개 범위**를 정하고 저장.
-3. 관리 → Publish → **Preview changes** → **Publish to GitHub Pages**.
-4. GitHub 저장소 Settings → Pages → Branch를 `gh-pages` / `/ (root)`로 지정.
-
-그다음부터는 3번만 하면 된다. 터미널로는:
+논문을 추가하거나 요약한 뒤:
 
 ```sh
-npm run publish:pages                  # 미리보기만
-npm run publish:pages -- --yes --push  # gh-pages에 커밋하고 올리기
+npm run publish:pages -- --yes --push            # 사이트 갱신 (gh-pages 브랜치를 새로 만들어 올린다)
+git add -A && git commit -m "Update papers" && git push   # data/를 main에도 저장
 ```
+
+`--yes --push` 없이 실행하면 무엇이 바뀌는지만 보여 준다. 앱에서는 관리 → Publish. 사이트 반영까지 1~2분 걸린다.
 
 숨긴 논문, 휴지통, 검토가 필요한 요약, 메모, PDF, 읽기 상태는 올라가지 않는다. 하나라도 섞이면 발행이 멈춘다.
 
