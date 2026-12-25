@@ -1,0 +1,824 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A blind quadruped ==new:replans its contact schedule and footholds when a foot misses the ground==, and a 2DOF tail with its own NMPC corrects body tilt in the air. In simulation with a 17.5 degree initial roll, ==result:the tail raises success on the highest cliff from 17% to 85%==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Most legged controllers follow a fixed contact schedule and nominal footholds. When the ground suddenly drops by about a leg length, both become invalid, and legs in the air cannot produce the forces needed to correct the body.",
+    "proposal": "The paper combines two parts. ==new:A gait planner detects missed contacts and changes schedule, footholds and terrain map online==. A separate NMPC then drives a 2DOF tail, using the leg forces already solved by the leg controller.",
+    "validation": "Four Gazebo experiments use a Spirit 40 model. ==result:With the planner, success is over 95% on drops up to 1.5 leg lengths, while the fixed-schedule version fails mostly once the drop exceeds ~0.8 leg lengths (Fig. 8)==. ==caveat:There is no hardware test, and the robot state is taken from simulator ground truth==."
+  },
+  "contributions": [
+    "A four-stage contact state machine and gait planner that ==new:reacts to missed contact, landing and early lift for each leg separately==.",
+    "A terrain estimator that builds an elevation map from foot positions only and lowers the map when a foot passes below it.",
+    "A sequential distributed NMPC in which ==new:the tail controller takes the leg forces as known==, so an existing leg controller can be reused.",
+    "A warmstart scheme with an adjustable first time step, which lets the leg and tail NMPCs run asynchronously."
+  ],
+  "terms": [
+    {
+      "term": "Proprioception",
+      "definition": "Sensing from the robot's own body. Here it means leg extension, foot position and foot contact force, without cameras or lidar."
+    },
+    {
+      "term": "Hybrid event",
+      "definition": "A switch in contact state, such as touchdown or liftoff, that changes the robot's dynamics."
+    },
+    {
+      "term": "Missed contact",
+      "definition": "A foot that should have landed according to the clock but finds no ground, detected by leg extension over a threshold."
+    },
+    {
+      "term": "Reposition",
+      "definition": "The stage after a missed contact. The leg rotates towards the direction of motion to prepare a wide support polygon for landing."
+    },
+    {
+      "term": "GRF",
+      "definition": "Ground reaction force at a foot."
+    },
+    {
+      "term": "NMPC",
+      "definition": "Nonlinear model predictive control: a trajectory optimization that is solved again and again over a moving horizon."
+    },
+    {
+      "term": "Sequential distributed NMPC",
+      "definition": "Two linked optimizations. The leg problem is solved first, and its forces enter the tail problem as fixed values."
+    },
+    {
+      "term": "Centralized NMPC",
+      "definition": "One optimization that solves leg forces and tail torques together. It is the comparison method for solving time."
+    },
+    {
+      "term": "Finite element",
+      "definition": "One time step of the discretized NMPC horizon. A gait cycle has 12 of them in the timing experiment."
+    },
+    {
+      "term": "Maximum roll error",
+      "definition": "Largest roll deviation in a trial. A trial fails when it is above 45 degrees."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.195,
+        "x1": 0.9,
+        "y1": 0.411
+      },
+      "what": "The tailed quadruped falling off an unforeseen cliff, and the simplified model used for control.",
+      "howToRead": "Left: overlaid poses of one descent, from faint to solid. Right: the body and the tail tip are the two masses; red arrows are the foot forces and the tail torques τ1 and τ2.",
+      "finding": "The tail is long and carries a point mass at its tip. It is mounted at the top center of the body and turns in roll and pitch.",
+      "originalCaption": "Fig. 1. Left: A quadruped robot successfully traverses an unforeseen cliff using animal-inspired proprioception and tail. Right: Schematic diagram of the control modeling of the tailed robot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.058,
+        "x1": 0.478,
+        "y1": 0.226
+      },
+      "what": "Block diagram of the whole control scheme.",
+      "howToRead": "Red blocks are the contributions and blue blocks are the robot interface. The lower dashed box is the gait planner, the upper one holds the leg and tail MPC. State estimates return along the bottom.",
+      "finding": "Contact sensing feeds the terrain estimate, both feed the gait planner, and the leg MPC passes its solution to the tail MPC.",
+      "originalCaption": "Fig. 2. Block diagram of the proposed control scheme. The system consists of three main parts: proprioception-based gait planner (bottom left red blocks), sequential distributed NMPC for leg and tail control (top left red blocks), and robot interface (blue blocks on right). Among them, the red blocks are the main contributions of this paper.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.562,
+        "y0": 0.06,
+        "x1": 0.862,
+        "y1": 0.248
+      },
+      "what": "The contact sensing state machine that runs for each leg.",
+      "howToRead": "Circles are stages and arrow labels are the switching conditions. The normal cycle is stance, swing, touchdown, stance; the lower path is taken when contact is missed.",
+      "finding": "Leg extension over a threshold during touchdown leads to reposition. Contact force over a threshold leads back to stance.",
+      "originalCaption": "Fig. 3. Illustration of the contact sensing finite state machine. The finite state machine detects the contact state of each leg of the robot according to the listed conditions. It notifies the robot if the contacts are running on a predetermined schedule or experiencing an unexpected loss of contact.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.507,
+        "y0": 0.06,
+        "x1": 0.917,
+        "y1": 0.227
+      },
+      "what": "The gait stage of a leg over three gait periods, for the nominal gait and two adapted gaits.",
+      "howToRead": "The horizontal axis is time in gait periods and the vertical axis is the stage. Compare the middle row (missed contact, then landing) and the bottom row (early lift) with the nominal top row.",
+      "finding": "After an event the schedule shifts in time and then moves back to the clock-based gait.",
+      "originalCaption": "Fig. 4. Illustration of gait planning for the robot during falling and landing. The gait plan is based on three discrete events in the contact schedule: 1) miss contact, 2) landing, and 3) early lift. Top: nominal clock-based gait. Middle: gait plan responds to missed contact and landing, then converges back to the clock-based gait. Bottom: gait plan lifts the trapped leg early and then converges back to the clock-based gait.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.493,
+        "y1": 0.224
+      },
+      "what": "Solving time of the NMPC variants, and the tail path under NMPC and feedback control.",
+      "howToRead": "Left: solving time against horizon length, with the mean as a line and the standard deviation as a shaded band. Right: tail roll against tail pitch, colored by time; the solid line is NMPC and the dashed line is feedback.",
+      "finding": "==result:Distributed tail solving time stays low and steady, while the centralized one grows and scatters==. The NMPC swings the tail in a figure 8.",
+      "originalCaption": "Fig. 7. Left: Solving times for different types of NMPCs at different prediction horizon lengths when missing contacts. The curves show the mean of all trials initialized with each finite element of the gait cycle (12 in total), and the shaded area shows the standard deviation. Right: The tail swing trajectory of NMPC and feedback controller. The NMPC swung the 2DOF tail in an “8” shape to provide prolonged roll maneuvers and maintain pitch stability. It gains small inertia in large pitch positions and returns the roll joint rapidly to accommodate limited angular deflection. The feedback controller, on the other hand, swung only proportional to the current body orientation and angular velocity errors.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.493,
+        "y1": 0.218
+      },
+      "what": "Success rate with and without the gait planner, and one example descent.",
+      "howToRead": "Left: success rate against cliff height in leg lengths; red uses the planner and blue does not. Right: overlaid poses of the robot walking sideways off a cliff.",
+      "finding": "==result:The planner keeps success near the top at every height, while the version without it collapses before 1 leg length==.",
+      "originalCaption": "Fig. 8. Left: Batch simulation success rate statistics at different cliff heights with and without proprioception-based gait planner. Right: Control behavior of the proposed proprioception-based gait planner when the robot walked sideways down an unforeseen cliff. Proprioception recognized the loss of contact, and the gait planner modified the contact schedule, repositioned the legs, and lifted the trapped leg early. The robot landed in an appropriate posture, the gait planner provided supportive gait and control, and then gradually converged back to the clock-based gait.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.507,
+        "y0": 0.06,
+        "x1": 0.917,
+        "y1": 0.24
+      },
+      "what": "Effect of the tail on success rate and on maximum roll error.",
+      "howToRead": "Green is with tail and red is without; solid lines start level and dashed lines start with 17.5 degrees of roll. Left: success rate. Right: average maximum roll error of the successful trials only.",
+      "finding": "The tail matters most when the robot starts tilted: the dashed red success curve falls steeply while the dashed green one stays high.",
+      "originalCaption": "Fig. 9. Left: Batch simulation success rate statistics under different initial conditions and cliff heights with or without a tail. Right: Average maximum roll error for successful trials at different initial conditions and cliff heights with or without a tail.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "What goes wrong when the ground is not where the gait expects it?",
+      "kind": "intro",
+      "lead": "Large unexpected drops invalidate the contact schedule, and the legs alone cannot recover because their reach is limited. The paper adds two remedies: replanning from proprioception and a tail that works without ground contact.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Many controllers assume a predefined contact schedule or heuristic footholds. This works on fairly flat ground, but not where height changes are large enough to break the schedule.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier work offers three partial answers:\n\n- Cameras and lidar provide terrain maps, but the maps suffer from noise, obstacles, reflections and lighting.\n- Proprioception is reliable, but the response is still bound by leg kinematics.\n- Tails and reaction wheels act without ground contact. A tail has limited joint range, though, and must be coordinated with the legs.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The robot in Fig. 1 combines the last two ideas. ==new:Proprioceptive gait replanning and tail control are used together for unexpected drops==.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Proprioception-based Gait Planner",
+      "heading": "From a missed foothold to a new gait",
+      "kind": "method",
+      "lead": "Each leg detects its own missed contact, updates a terrain map and receives a new schedule and foothold. The gait then returns linearly to the clock-based one within two gait periods.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the full system. The planner takes the state estimate and the contact information. It outputs contact schedules, footholds, and body and swing-foot references for the NMPC.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Contact sensing finite-state machine"
+        },
+        {
+          "type": "text",
+          "md": "The usual stance and swing phases become four stages, shown in Fig. 3: stance, swing, touchdown and reposition.\n\n- Shortly before nominal stance, the leg starts touchdown.\n- If the leg extends past a threshold, contact is declared lost and the leg is repositioned, which avoids hyperextension.\n- If contact force passes a threshold, the leg enters stance.\n- A stance leg that reaches its joint limit lifts off early.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "3",
+              "page": 2
+            },
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "Only late contact is handled. The authors argue that early contact matters less, since a low commanded force until the planned contact time limits its effect. The threshold values are not reported.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Terrain estimation"
+        },
+        {
+          "type": "text",
+          "md": "The map is a 2D elevation grid, updated for each leg by Algorithm 1:\n\n- **No contact:** if the foot is below the mapped height, the cell is lowered to the foot height and marked as temporary. The body reference can then drop as well.\n- **Contact:** the cell takes the foot height, and all temporary cells of that leg are set to the same value.\n\nThe second rule ==caveat:assumes a simple vertical drop where the foot missed contact==. It lets the rear foot plan a direct touchdown later.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Unfilled cells are then inpainted from their neighbors, and an averaging filter smooths the map.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Gait planner"
+        },
+        {
+          "type": "text",
+          "md": "The planner changes the schedule as little as possible so that the NMPC warmstart stays useful. ==new:Three events trigger a change for the affected leg==, as shown in Fig. 4:\n\n- **Miss contact:** the whole current stance is treated as lost until landing.\n- **Landing:** a full stance stage follows, to absorb the fall energy.\n- **Early lift:** a full swing stage follows, to clear obstacles.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "After an event the applied gait phase is a weighted mix of the adaptive and nominal phases. The weight falls linearly from 1 to 0 over the event period, which is set to twice the nominal gait period.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 3
+            },
+            {
+              "section": "II-C",
+              "equation": "1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi(t)=(1-w)\\,\\phi_{nominal}+w\\,\\phi_{adaptive},\\qquad w(t)=\\max\\left(1-\\frac{t-t_{event}}{T_{event}},\\,0\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\phi(t)",
+              "meaning": "applied gait phase"
+            },
+            {
+              "symbol": "\\phi_{nominal}",
+              "meaning": "phase of the clock-based gait, mod(t − t_nominal, T_nominal) / T_nominal"
+            },
+            {
+              "symbol": "\\phi_{adaptive}",
+              "meaning": "phase of the shifted gait, mod(t − t_adaptive, T_nominal) / T_nominal"
+            },
+            {
+              "symbol": "w(t)",
+              "meaning": "weight of the adaptive gait"
+            },
+            {
+              "symbol": "t_{event}",
+              "meaning": "time of the event"
+            },
+            {
+              "symbol": "T_{event}",
+              "meaning": "event period, equal to 2 T_nominal"
+            }
+          ],
+          "purpose": "Brings an adapted leg back to the central clock-based gait without a jump."
+        },
+        {
+          "type": "equation",
+          "tex": "p_l=\\begin{cases}p_{center}+p_{vel}+p_{centrifugal} & \\text{(stance)}\\\\ R_v\\,p_0 & \\text{(reposition)}\\end{cases}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "p_l",
+              "meaning": "desired foothold"
+            },
+            {
+              "symbol": "p_{center}",
+              "meaning": "point that minimizes the largest distance to the leg base during stance, for reachability"
+            },
+            {
+              "symbol": "p_{vel}",
+              "meaning": "offset from the velocity tracking error at touchdown"
+            },
+            {
+              "symbol": "p_{centrifugal}",
+              "meaning": "offset from touchdown velocity and reference angular velocity"
+            },
+            {
+              "symbol": "p_0",
+              "meaning": "nominal foot position with the leg stretched downwards"
+            },
+            {
+              "symbol": "R_v",
+              "meaning": "rotation of the leg towards the velocity direction, up to the joint limit"
+            }
+          ],
+          "purpose": "Chooses the foothold in normal stance and after a missed contact. The second case aims for a large support polygon at landing."
+        },
+        {
+          "type": "text",
+          "md": "Swing trajectories are cubic Hermite splines through the footholds and a swing apex. The apex starts from the nominal hip height and is shifted to lie between the predicted body height and the estimated terrain height.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Tailed Quadruped Robot Control",
+      "heading": "A tail controller that leaves the leg controller unchanged",
+      "kind": "method",
+      "lead": "The leg NMPC is solved first, and its forces enter a second NMPC that solves only the tail torques. This gives up some optimality but keeps existing leg controllers usable and each problem small.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Tailed robot centroidal dynamics"
+        },
+        {
+          "type": "text",
+          "md": "The model is one rigid body plus a point-mass tail. The state holds body position, body orientation as Euler angles, the tail joint angles and their velocities. The inputs are four foot forces and two tail torques. The equations come from Lagrange's method and are discretized with backward Euler.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "5-8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Sequential distributed NMPC"
+        },
+        {
+          "type": "text",
+          "md": "The leg NMPC from Quad-SDK takes the scheduled footholds and returns the ground reaction forces. ==new:The tail NMPC treats these forces as known and solves only for tail torque==. Any leg controller can be used if the approximate net torque it puts on the body is known.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}\\min_{x,u}\\;&\\sum_{i=0}^{N-1}\\|x_{i+1}-x_{i+1,ref}\\|_{Q_i}+\\|u_i-u_{i,ref}\\|_{R_i}\\\\ \\text{s.t. }&x_0=x_{initial},\\quad f_d(x_i,x_{i+1},u_i,p_{l,i},t_i)=0,\\\\ &x_i\\in\\mathbb{X},\\quad u_i\\in\\mathbb{U},\\quad u_l=u_{l,sol},\\\\ &C_iu_i\\le 0,\\quad D_iu_i=0\\end{aligned}",
+          "number": "9",
+          "symbols": [
+            {
+              "symbol": "x_i, u_i",
+              "meaning": "state and input at step i"
+            },
+            {
+              "symbol": "x_{i,ref}, u_{i,ref}",
+              "meaning": "desired state and nominal input"
+            },
+            {
+              "symbol": "x_{initial}",
+              "meaning": "current state, used as the initial condition"
+            },
+            {
+              "symbol": "N",
+              "meaning": "horizon length"
+            },
+            {
+              "symbol": "Q_i, R_i",
+              "meaning": "diagonal cost weights for state and input"
+            },
+            {
+              "symbol": "f_d",
+              "meaning": "discretized dynamics of body and tail"
+            },
+            {
+              "symbol": "p_{l,i}",
+              "meaning": "planned foot positions"
+            },
+            {
+              "symbol": "t_i",
+              "meaning": "duration of finite element i"
+            },
+            {
+              "symbol": "\\mathbb{X}, \\mathbb{U}",
+              "meaning": "feasible state and control sets"
+            },
+            {
+              "symbol": "u_l, u_{l,sol}",
+              "meaning": "leg forces, fixed to the leg NMPC solution"
+            },
+            {
+              "symbol": "C_i",
+              "meaning": "friction pyramid matrix"
+            },
+            {
+              "symbol": "D_i",
+              "meaning": "contact selection matrix"
+            }
+          ],
+          "purpose": "The tail NMPC. The constraint u_l = u_l,sol separates it from the centralized version, which solves leg forces and tail torques together."
+        },
+        {
+          "type": "text",
+          "md": "The first time step of the horizon has an adjustable length, so the later steps stay on fixed collocation points. ==new:Either NMPC can therefore start solving at any moment==, react to a new contact event at once and reuse its last solution. The horizon length and cost weights are not reported.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Evaluation",
+      "heading": "How much do the planner and the tail each add?",
+      "kind": "experiment",
+      "lead": "The planner alone handles drops up to 1.5 leg lengths when the robot starts level. When it starts tilted, the planner is no longer enough on high cliffs, and the tail recovers most of the loss.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Platform",
+              "definition": "Simulated Ghost Robotics Spirit 40 in Quad-SDK, Gazebo 9 with ODE, on an Intel Core i7-1165G7 with 16 GB of RAM. The simulation uses full multi-body dynamics."
+            },
+            {
+              "name": "Tail",
+              "definition": "2DOF (roll and pitch), about twice the body length, with a point mass of around 2% of robot weight. Each joint is limited to ±90 degrees. Tail-ground collision is switched off."
+            },
+            {
+              "name": "Sensing",
+              "definition": "Contact force comes from the Gazebo contact plugin, and robot state from simulator ground truth."
+            },
+            {
+              "name": "Terrain test",
+              "definition": "Manual driving over an unknown rough patch of about 4×4.5m. Metric: RMSE of the elevation map against the true terrain."
+            },
+            {
+              "name": "NMPC timing test",
+              "definition": "Leg, distributed tail and centralized NMPC at different horizon lengths, with a missed contact lasting 6 of the 12 finite elements in a gait cycle. Average of 12 trials per horizon."
+            },
+            {
+              "name": "Feedback tail controller",
+              "definition": "Swings the tail in proportion to body orientation and angular velocity. Only its tail path is compared."
+            },
+            {
+              "name": "Cliff test",
+              "definition": "An unforeseen drop of 25 to 60cm, about 0.6 to 1.5 leg lengths, over 100 trials with varied starting position. Run at 0.1×realtime."
+            },
+            {
+              "name": "No proprioception",
+              "definition": "Vanilla version that assumes flat ground at the lowest foot level, with nominal schedule and footholds."
+            },
+            {
+              "name": "Tail and no tail",
+              "definition": "Both use the proposed gait planner. The initial roll error is 0 or 17.5 degrees."
+            },
+            {
+              "name": "Failure",
+              "definition": "Maximum roll error above 45 degrees. The abduction joint limit is 40.5 degrees."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Terrain estimation"
+        },
+        {
+          "type": "text",
+          "md": "The map error is large and unstable at first, because only the starting footholds are known. It falls as more ground is covered. ==result:After a 52-meter walk the RMSE is 0.028m, down from a peak of ~0.09 m (Fig. 6)==. ==caveat:The whole walk stays within one patch of about 4×4.5m==, so this is probably not the error on a first pass.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "6",
+              "page": 5
+            },
+            {
+              "section": "IV-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Sequential distributed NMPC"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 (left) compares solving times after a missed contact. ==result:The distributed tail NMPC scales much better with horizon length than the centralized one==, and it is even faster than the leg NMPC. At the longest horizon the means are ~18 ms for the tail, ~23 ms for the legs and ~115 ms for the centralized problem (Fig. 7).",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "The authors give two reasons: the tail problem can start from the leg solution, and tail dynamics have no contact switches. A full control step still needs both NMPCs, but they run in parallel.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The tail path also differs (Fig. 7, right). The feedback controller makes one stroke, and its return cancels most of the gain. The NMPC combines roll and pitch into a figure 8, so that two strokes add up in roll and cancel in pitch. ==caveat:No success rate is reported for the feedback controller==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Gait planner on unforeseen cliffs"
+        },
+        {
+          "type": "text",
+          "md": "==result:With the planner, the robot walks off ledges up to 1.5 leg lengths with over 95% success==. Without it, success drops to ~15% at about 1 leg length and is ~12% at the highest cliff (Fig. 8). The schedule drifts too far from the real contacts, and the flat-ground assumption gives poor foothold and body references.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "In the example trial the robot notices the missing ground, repositions the falling legs, lifts the trailing legs early and lands in balance. ==caveat:Higher cliffs saturate the motors==, so the robot fails there even if its orientation is kept.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Adding the tail"
+        },
+        {
+          "type": "text",
+          "md": "From a tilted start, the planner alone is not enough. The initial roll pushes the legs towards their abduction limit, and the robot lands in a poor pose. ==result:On the highest cliff the tail raises success from 17% to 85%==, as shown in Fig. 9.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "results",
+          "title": "Highest cliff, 1.5 leg lengths, all with the gait planner",
+          "columns": [
+            "Initial roll error",
+            "Tail",
+            "Success rate",
+            "Average maximum roll error"
+          ],
+          "rows": [
+            [
+              "0 degrees",
+              "No",
+              "~95% (Fig. 9)",
+              "~36 degrees (Fig. 9)"
+            ],
+            [
+              "0 degrees",
+              "Yes",
+              "~99% (Fig. 9)",
+              "~31 degrees (Fig. 9)"
+            ],
+            [
+              "17.5 degrees",
+              "No",
+              "17%",
+              "~42 degrees (Fig. 9)"
+            ],
+            [
+              "17.5 degrees",
+              "Yes",
+              "85%",
+              "~36 degrees (Fig. 9)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-D",
+            "figure": "9",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "With an initial roll error, ==result:the tail lowers the average maximum roll error by up to 25% compared to no tail==. ==caveat:The average includes successful trials only==, so the no-tail value at high cliffs comes from the few trials that survived. From a level start the tail changes the success rate very little.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "It works in simulation; hardware and harder terrain are open",
+      "kind": "conclusion",
+      "lead": "Gait replanning handles the unexpected drop, and the tail handles the tilt that legs in the air cannot correct. The authors name hardware tests, better tail modeling and more varied terrain as the next steps.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Hardware will demand more from state and contact estimation, because control, terrain map and planner all depend on them. The tail model needs its gearbox and finer constraints for tail-body and tail-ground collisions. The NMPC must also be solved with limited onboard computing.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:The method assumes simple terrain variation==. In narrow ravines or on stepping stones a leg may trip and never touch the ground. The map then gets no touchdown data, but the controller still lowers the body because it knows contact was lost.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Leg extension during touchdown is a simple signal for a missed foothold, and contact force confirms the landing.",
+    "Discrete event rules with a linear return to the clock gait are enough for large drops, as long as the robot starts level.",
+    "Passing solved leg forces to a separate tail NMPC keeps solving time short and leaves the leg controller unchanged.",
+    "With a limited joint range, a 2DOF tail gains from combined roll and pitch motion, because a single stroke is undone by its return.",
+    "The tail pays off mainly when the body is already tilted at the moment contact is lost."
+  ],
+  "limitations": [
+    {
+      "text": "All results are from simulation; hardware evaluation is future work.",
+      "by": "author"
+    },
+    {
+      "text": "The method assumes simple terrain variation. Slender ravines and stepping stones can trip the legs without any touchdown.",
+      "by": "author"
+    },
+    {
+      "text": "State comes from simulator ground truth and contact force from a simulator plugin, so sensitivity to sensing errors is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "Cliff trials run at 0.1×realtime to give the NMPC time to solve. Success at real-time speed is not shown.",
+      "by": "reading"
+    },
+    {
+      "text": "The planner is compared only with a vanilla version that assumes flat ground, not with event-based or learned blind controllers.",
+      "by": "reading"
+    },
+    {
+      "text": "The tail is always tested with the gait planner, and feedback or centralized tail control has no success rate. The claimed synergy is not isolated.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-A says the terrain error converges to below 30cm, but the Fig. 6 caption gives a final RMSE of 0.028m and the plot ends near 0.03 m. The text probably means 30 mm.",
+    "Section IV-A gives the terrain height standard deviation as 50cm (1.25 leg lengths), while the height axis of Fig. 5 is marked at 0.1 m and the RMSE in Fig. 6 never exceeds about 0.09 m.",
+    "Section IV-C reports a success rate of over 95% up to 1.5 leg lengths, but the curve in Fig. 8 ends at about 95% at the highest cliff.",
+    "The text after Eq. 8 names the Jacobian J_u,t twice; the first should be J_u,b.",
+    "The symbol ϕ is used for the gait phase in Eq. 1 and for the tail joint angles in Eq. 5."
+  ]
+}

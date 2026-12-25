@@ -1,0 +1,847 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "하나의 강화학습 정책이 ==new:legged manipulator의 팔로 넘어지는 충격을 줄이는 동시에 로봇을 다시 밀어 일으켜 세운다==. 이 정책은 privileged critic과 마지막 2 s에만 활성화되는 task reward로 학습되며 시뮬레이션에서 ==result:팔을 고정한 정책의 95.2%보다 높은 98.9%의 넘어짐에서 회복한다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "넘어지면 legged manipulator의 팔과 payload가 쉽게 손상된다. 기존 넘어짐 제어기는 비탄성 접촉, 한 평면 안에서의 넘어짐 또는 가볍고 빠른 다리를 가정한다. 학습 기반 회복 제어기는 부드러운 동작과 과제 완수 사이의 균형을 맞추는 데 긴 튜닝이 필요하다.",
+    "proposal": "저자들은 Isaac Gym에서 PPO로 넘어짐과 회복을 함께 다루는 단일 정책을 학습시킨다. critic은 남은 시간과 privileged state를 볼 수 있고 actor는 시간에 무관하게 유지된다. 일어서기 보상은 에피소드 끝에서만 반영되며 충격과 노력에 대한 페널티는 정책이 제어하는 동안 반영된다.",
+    "validation": "이 정책을 2560개의 시뮬레이션 에피소드에서 구동기를 고정(freezing)하거나 감쇠(damping)시키는 방식 및 팔 없이 학습한 정책과 비교한다. ==result:base impulse와 base acceleration이 두 비상 제어기보다 모두 낮다==. ==caveat:ALMA 로봇의 하드웨어 실험은 측정 수치 없이 예시로만 제시된다==."
+  },
+  "contributions": [
+    "미리 정한 접촉 순서나 넘어지는 방향 없이 ==new:넘어지는 동안과 회복하는 동안 팔과 다리의 접촉을 스스로 조정하는== 무거운 legged manipulator용 단일 정책.",
+    "==new:시간에 따라 변하는 task reward==와 시간에 무관한 actor를 쓰는 finite-horizon 정식화. 이는 부드러운 동작과 회복 시간 사이의 튜닝을 줄인다.",
+    "base impulse, base acceleration, joint internal force에 대해 실제로 배치된 두 비상 제어기인 freezing, damping과 비교한 결과.",
+    "actor와 critic이 관측하는 정보에 대한 ablation.",
+    "같은 파이프라인을 눕기(휴식 자세)와 self-righting의 두 다른 과제에 적용하고 하드웨어에서도 보인 결과."
+  ],
+  "terms": [
+    {
+      "term": "ALMA",
+      "definition": "실험에 쓰인 로봇으로 베이스에 팔이 달린 약 58 kg의 사족보행 로봇이다."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "critic은 시뮬레이션에서만 얻을 수 있는 정보를 받고 actor는 실제 로봇이 측정할 수 있는 정보만 받는 학습 구성이다."
+    },
+    {
+      "term": "Time-invariant policy",
+      "definition": "에피소드에 남은 시간을 모르는 정책으로 같은 상태에서는 항상 같은 행동 분포가 나온다."
+    },
+    {
+      "term": "Freezing",
+      "definition": "구동기를 고정하는 기준 비상 제어기로 로봇에 원래 배치된 설정을 쓴다."
+    },
+    {
+      "term": "Damping",
+      "definition": "구동기를 감쇠시키는 기준 비상 제어기로 로봇에 원래 배치된 설정을 쓴다."
+    },
+    {
+      "term": "Tugged-arm policy",
+      "definition": "같은 보상과 MDP로 학습한 학습 기반 기준 정책이다. 팔은 접힌 자세로 고정되고 다리만 움직인다."
+    },
+    {
+      "term": "Body yank",
+      "definition": "두 time step 사이에 한 몸체에 작용하는 순수 힘의 변화량이다. 이를 페널티로 주면 갑작스러운 충격을 억제한다."
+    },
+    {
+      "term": "Value error",
+      "definition": "critic의 가치 추정값과 할인된 에피소드 return 사이의 평균 제곱 오차이다. 값이 낮을수록 PPO 업데이트의 baseline이 좋다."
+    },
+    {
+      "term": "구동기 이름",
+      "definition": "Fig. 7에서 LF, LH, RF, RH는 왼쪽/오른쪽 앞다리/뒷다리이다. HAA는 고관절 외전(hip abduction)이다. HFE와 KFE는 논문에 풀어 쓰여 있지 않으며 관례상 고관절 굴곡(hip flexion)과 무릎 굴곡(knee flexion)이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.26
+      },
+      "what": "비대칭 actor와 critic으로 이루어진 학습 파이프라인이다.",
+      "howToRead": "왼쪽의 environment에서 시작한다. 파란색 관측값은 노이즈가 더해진 뒤 actor로 가고 critic은 노란색의 시뮬레이션 전용 그룹도 함께 받는다. actor의 행동은 관절 목표값이 되어 environment로 돌아간다.",
+      "finding": "남은 시간, 발 접촉, MDP 정보는 critic에만 전달되므로 actor는 실제 로봇에서 실행할 수 있다.",
+      "originalCaption": "Fig. 2: Overview of the training pipeline. The actor observes minimal observation required for completing the fall recovery, and the critic has access to privileged information that improves the value function estimation. The actor's output is converted to the joint position targets for the robot's joint PD controller.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.484,
+        "y1": 0.1455
+      },
+      "what": "시뮬레이션의 시작 상태 예시와 기본 관절 구성이다.",
+      "howToRead": "패널 (a)~(c)는 정책이 제어를 넘겨받을 수 있는 상태를 보여준다. 패널 (d)는 정책의 행동이 정의되는 기준 자세이다.",
+      "finding": "시작 상태는 걸려 넘어지는 순간부터 이미 완전히 넘어진 로봇까지 폭넓게 분포한다.",
+      "originalCaption": "Fig. 3: 3a-3c Possible initial conditions for the policy training. Our pipeline expects the task controllers to detect and report the fall, and the policy is trained to reduce the damage after switching the controller. 3d The default joint configuration for the policy training.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.238,
+        "x1": 0.485,
+        "y1": 0.3615
+      },
+      "what": "정책과 두 비상 제어기의 base impulse와 base acceleration이다.",
+      "howToRead": "왼쪽은 0.05 Ns 미만의 step을 제외한 모든 time step에서의 base contact impulse 분포이며 면적이 작을수록 충격이 적다. 오른쪽은 시간에 따른 base acceleration으로 실선은 평균 점선은 95번째 백분위수이다. 파란색은 정책 주황색은 freezing 초록색은 damping이다.",
+      "finding": "==result:정책은 충격 횟수가 가장 적고 95번째 백분위수 acceleration의 peak도 두 baseline보다 낮다==.",
+      "originalCaption": "Fig. 5: Left: Distribution of contact impulse on the base over all time steps. Time steps with base contact impulse below 0.05 Ns are not included. Right: Base acceleration during the fall.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.423,
+        "x1": 0.475,
+        "y1": 0.5415
+      },
+      "what": "넘어지는 동안 관절에 걸리는 peak internal force이다.",
+      "howToRead": "왼쪽은 모든 time step에 대한 peak force 분포이고 오른쪽은 시간에 따른 95번째 백분위수이다. 파란색은 정책 주황색은 freezing 초록색은 damping이다. 주황색이 확실히 가장 나쁘므로 파란색과 초록색을 비교한다.",
+      "finding": "정책은 freezing보다 훨씬 낮지만 ==caveat:damping보다는 근소하게만 나을 뿐==이다. 두 분포는 거의 겹치며 95번째 백분위수는 약 0.4 s 이후에만 더 낮다(Fig. 6).",
+      "originalCaption": "Fig. 6: Left: Distribution of peak joint internal force on the base over all time steps. Right: 95th percentile of joint internal force during the fall.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.907,
+        "y1": 0.2075
+      },
+      "what": "첫 시도가 실패한 뒤 하드웨어에서 회복하는 ALMA의 12개 프레임이다.",
+      "howToRead": "(a)부터 (l)까지 순서대로 읽는다. 실패한 점프는 (b)와 (c) 팔로 받치는 동작은 (d)~(g) 서 있는 자세로 돌아가는 과정은 (h)~(l)에 있다.",
+      "finding": "균형을 잃은 뒤 로봇은 팔과 오른쪽 앞무릎으로 몸을 받치고 팔로 밀어 올린다.",
+      "originalCaption": "Fig. 4: ALMA robot adapting the fall recovery strategy after an unsuccessful quick recovery attempt.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.902,
+        "y1": 0.198
+      },
+      "what": "팔을 사용한 경우와 사용하지 않은 경우의 모든 구동기 평균 torque이다.",
+      "howToRead": "막대 한 쌍이 구동기 하나이며 파란색은 팔을 쓰는 정책 주황색은 tugged-arm policy이다. 오른쪽의 여섯 그룹은 팔 구동기이므로 파란색 막대만 있다.",
+      "finding": "가장 큰 절감은 부하가 가장 큰 왼쪽 뒷다리와 오른쪽 앞다리의 무릎에서 나타난다.",
+      "originalCaption": "Fig. 7: The mean drive torques of the policy with and without using the arm. Both policies converged to a non-symmetric strategy of using higher torques in the Left-Hind and Right-Front legs. However, the mean torques for these two legs are lower for the policy that uses the arm.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.254,
+        "x1": 0.482,
+        "y1": 0.339
+      },
+      "what": "학습된 세 정책의 시간에 따른 base height 분포이다.",
+      "howToRead": "가로축은 시간 세로축은 base height이며 밝은 픽셀일수록 에피소드가 많다. 선 있는 서 있는 높이의 밝은 선이 얼마나 일찍 나타나는지를 (a) time-variant (b) time-invariant (c) task reward를 세 배로 한 time-invariant에서 비교한다.",
+      "finding": "==result:time-invariant 정책은 일찍 일어서지만 time-variant 정책은 반쯤 선 채로 에피소드 후반까지 기다린다==.",
+      "originalCaption": "Fig. 8: The recovery profile (indicated with the distribution of base height) of the time-variant (8a) and time-invariant policy (8b) for the finite-horizon MDP. While both policies complete fall recovery within the specified time horizon, the time-invariant policy shows a more uniform behavior. Fig. 8c shows the recovery profile with the task rewards increased by three times. Its similarity to Fig. 8b indicates the robustness of the time-based reward scheme against reward scaling.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "넘어질 때 팔은 약점이 아니라 로봇을 지키는 수단이 될 수 있는가?",
+      "kind": "intro",
+      "lead": "팔과 payload가 쉽게 부서지기 때문에 넘어짐은 legged manipulator가 현장에 나가는 것을 막는다. 이 논문은 팔을 써서 피해를 줄이고 다시 일어서도록 돕는 하나의 정책을 학습시킨다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "넘어지는 동작과 일어서는 동작에는 모두 많은 접촉 변화가 따르며 이를 계획하기는 어렵다. 계획된 접촉 순서는 충격을 줄일 수 있지만 미끄러짐 없는 비탄성 접촉이나 sagittal 또는 frontal 평면의 넘어짐을 가정하는 경우가 많다. 계획을 따라갈 만큼 빠른 다리를 가정하는 방법도 있는데 이는 다리가 무겁고 관절 속도 제한이 엄격한 로봇에는 맞지 않는다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "계획 기반 회복은 정확한 상태와 접촉 추정에도 의존하는데 넘어진 뒤에는 이 추정이 불확실하다. 강화학습은 이러한 단순화를 상당 부분 피한다. 저자들은 자신들의 그룹이 앞서 발표한 학습 기반 회복 연구를 ==new:팔을 추가하고 넘어짐과 회복을 하나의 정책으로 다루도록== 확장한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존의 넘어짐 및 회복 제어기는 무엇을 가정하는가?",
+      "kind": "related",
+      "lead": "넘어짐 피해 저감은 주로 휴머노이드를 대상으로 강한 접촉 가정 아래 연구되었다. 학습 기반 회복은 이런 가정을 버리지만 여전히 힘든 보상 튜닝이 필요하다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "넘어짐 피해 저감"
+        },
+        {
+          "type": "text",
+          "md": "휴머노이드 연구는 운동량 변화, 충격력, acceleration 또는 이들의 조합을 최소화한다.\n\n- **고정 접촉 순서**: ukemi 동작이나 tripod fall이 이에 해당하며 계획해야 할 부분을 줄여 준다.\n- **적응형 순서**: MDP나 mixture of experts로 다음 접촉 몸체를 고르지만 넘어짐을 sagittal 평면으로 제한한다.\n- **이후 방법**: 평면 제한은 없앴지만 여전히 비탄성 접촉을 가정한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "작은 휴머노이드는 팔을 완전히 뻗어 넘어짐을 막을 수 있다. 그러나 ALMA처럼 약 58 kg인 로봇에서는 이 방식이 바람직하지 않다. singular 자세 때문에 충격 순간 구동기에 큰 응력이 걸리기 때문이다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "넘어짐 회복"
+        },
+        {
+          "type": "text",
+          "md": "최적화 기반 회복은 특정 로봇에 한정된 미리 정의된 순서, 상태 전이 또는 단순화 모델에 의존한다. ANYmal의 학습 기반 회복은 self-righting을 infinite-horizon 문제로 다루었다. 남은 문제는 동작 보상과 task 보상 사이의 균형이다. 저자들은 이를 ==new:원하는 회복 시간 이전에는 동작 제약을 완화하는 시간 가변 보상==으로 해결한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "하나의 정책은 어떻게 부드럽게 넘어지고 정해진 시간 안에 일어서는 법을 배우는가?",
+      "kind": "method",
+      "lead": "과제는 무작위 넘어짐에서 시작해 마지막 2 s에만 일어서기를 보상하는 finite-horizon MDP이다. privileged critic이 시간 의존성을 처리하므로 실제 배치되는 actor는 로봇 자신의 상태만 있으면 된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 학습 루프를 보여준다. 정책은 관절 목표값을 출력하고 시뮬레이터는 관측값과 보상을 돌려주며 PPO가 actor와 critic을 갱신한다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "입력: 무작위 넘어짐"
+        },
+        {
+          "type": "text",
+          "md": "이 방법은 넘어짐을 감지하지 않는다. 걷기나 던지기 등 사용 중인 제어기가 넘어짐을 알리고 제어를 넘겨야 한다. 이를 모사하기 위해 각 에피소드는 무작위 base 상태와 관절 상태에서 시작하며 actuator는 0.04 s에서 1.50 s 동안 꺼져 있다. 상한값은 로봇이 이미 완전히 넘어진 뒤에 감지되는 늦은 감지를 포함한다. 예시는 Fig. 3에 있다. 에피소드는 time horizon에서만 끝나며 그 길이는 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "actor와 critic의 관측값"
+        },
+        {
+          "type": "text",
+          "md": "- **Actor:** base 방향, base 각속도, 관절 상태에 Gaussian noise를 더한 값이다. Fig. 2에는 이전 행동도 나열되어 있다. base 선속도는 넘어진 뒤 추정이 불안정하므로 제외한다.\n- **Critic:** 노이즈 없는 같은 값에 더해 남은 에피소드 시간, 발 접촉, actuator 활성 여부 플래그, 활성화될 때까지 남은 시간을 본다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "task reward가 늦게 주어지므로 상태의 가치는 남은 시간에 따라 달라진다. 이를 알아야 하는 쪽은 critic뿐이다. 숨겨진 시간은 정책의 형태를 제한할 뿐 최적화 대상인 finite-horizon 문제 자체를 바꾸지는 않는다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "출력: 관절 위치 목표값"
+        },
+        {
+          "type": "equation",
+          "tex": "q^{\\mathrm{target}} = s\\,a + \\tilde{q}",
+          "symbols": [
+            {
+              "symbol": "q^{\\mathrm{target}}",
+              "meaning": "구동기의 PD 제어기로 보내는 관절 위치 목표값(기호는 여기서 추가했으며 논문에는 우변만 있다)"
+            },
+            {
+              "symbol": "s",
+              "meaning": "행동 스케일링 계수"
+            },
+            {
+              "symbol": "a",
+              "meaning": "정책이 출력하는 행동"
+            },
+            {
+              "symbol": "\\tilde{q}",
+              "meaning": "기본 관절 위치이며 Fig. 3d에 나와 있다"
+            }
+          ],
+          "purpose": "정책 출력을 구동기 명령으로 바꾼다. 기본 자세와 스케일은 옆으로 넘어진 뒤 무작위 행동만으로도 가끔 로봇이 뒤집힐 수 있도록 정해져 있으며 이는 초기 탐색에 도움이 된다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "보상: 언제 일어서고 어떻게 움직일 것인가"
+        },
+        {
+          "type": "text",
+          "md": "세 가지 task reward는 기본 자세를 요구하며 에피소드의 마지막 2.0 s에만 활성화된다. 나머지 항은 충격, 노력, 거친 동작에 페널티를 주며 시간에 따라 변하지 않는다. actuator가 꺼져 있는 동안에는 정책이 영향을 줄 수 없으므로 모든 보상이 0이다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\mathrm{joint}}=e^{-\\frac{\\sum_j (q_j^*-q_j[t])^2}{\\sigma_p N_j}},\\qquad r_{\\mathrm{height}}=e^{-\\frac{\\max(h^*-h_b[t],0)^2}{\\sigma_h}},\\qquad r_{\\mathrm{orient}}=-g_b\\cdot e_z",
+          "number": "Table I",
+          "symbols": [
+            {
+              "symbol": "q_j^*,\\,q_j[t]",
+              "meaning": "관절 j의 기본 자세 위치와 현재 위치"
+            },
+            {
+              "symbol": "N_j",
+              "meaning": "관절 수(논문에 명시적으로 정의되어 있지 않다)"
+            },
+            {
+              "symbol": "h^*,\\,h_b[t]",
+              "meaning": "base 목표 높이와 현재 높이이며 최대 보상은 0.5 m 이상에서 얻는다"
+            },
+            {
+              "symbol": "\\sigma_p,\\,\\sigma_h",
+              "meaning": "민감도 계수이며 값은 보고되지 않았다"
+            },
+            {
+              "symbol": "g_b",
+              "meaning": "base 좌표계로 투영한 중력 벡터"
+            },
+            {
+              "symbol": "e_z",
+              "meaning": "수직 단위 벡터(논문에 명시적으로 정의되어 있지 않다)"
+            }
+          ],
+          "purpose": "관절 자세, base 높이, 직립 방향에 대한 task reward이다. 각 항은 마지막 2 s 이전에는 0이므로 정책은 일어서는 방법을 자유롭게 택할 수 있다."
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\mathrm{coll}}=\\sum_{b\\in\\mathcal{B}}\\lVert\\lambda_b[t]\\rVert^2,\\qquad r_{\\mathrm{mom}}=\\sum_{b\\in\\mathcal{B}}\\lVert m_b a_b[t]\\rVert,\\qquad r_{\\mathrm{yank}}=\\sum_{b\\in\\mathcal{B}}\\lVert F_b[t]-F_b[t-1]\\rVert^2",
+          "number": "Table I",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{B}",
+              "meaning": "선택된 링크: shank, thigh, base, 모든 팔 링크"
+            },
+            {
+              "symbol": "\\lambda_b",
+              "meaning": "몸체 b에 작용하는 접촉력"
+            },
+            {
+              "symbol": "m_b,\\,a_b",
+              "meaning": "몸체 b의 질량과 acceleration"
+            },
+            {
+              "symbol": "F_b",
+              "meaning": "몸체 b에 작용하는 순수 힘"
+            }
+          ],
+          "purpose": "넘어짐 피해에 대한 페널티로 몸체 충돌, 운동량 변화, 갑작스러운 힘의 변화를 다룬다. 스케일은 음수이다."
+        },
+        {
+          "type": "results",
+          "title": "보상 항목과 스케일",
+          "columns": [
+            "항목",
+            "활성 구간",
+            "스케일"
+          ],
+          "rows": [
+            [
+              "Stand joint position",
+              "마지막 2 s",
+              "350"
+            ],
+            [
+              "Base height",
+              "마지막 2 s",
+              "600"
+            ],
+            [
+              "Base orientation",
+              "마지막 2 s",
+              "120"
+            ],
+            [
+              "Body collision",
+              "항상",
+              "-0.2"
+            ],
+            [
+              "Momentum change",
+              "항상",
+              "-5e-3"
+            ],
+            [
+              "Body yank",
+              "항상",
+              "-5e-2"
+            ],
+            [
+              "Action rate",
+              "항상",
+              "-3e-3"
+            ],
+            [
+              "Joint velocity",
+              "항상",
+              "-5e-4"
+            ],
+            [
+              "Torques",
+              "항상",
+              "-4e-7"
+            ],
+            [
+              "Joint acceleration",
+              "항상",
+              "-1e-8"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "실제 로봇으로의 전이"
+        },
+        {
+          "type": "text",
+          "md": "Isaac Gym은 200 Hz로 시뮬레이션하고 정책은 100 Hz로 동작한다. 전이를 돕는 네 가지 조치는 다음과 같다.\n\n- 다리 구동기에 대한 actuator 모델. 팔 구동기에는 대신 무작위 마찰과 torque 지연을 적용한다.\n- 접촉 법선을 다양하게 만들고 발 clearance를 유도하는 울퉁불퉁한 지형.\n- actor 관측값에 대한 Gaussian noise.\n- Uniform(−5, 5) kg에서 뽑은 추가 base 질량과 몸체-지면 사이의 무작위 마찰.",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "더 부드럽게 넘어지고 더 자주 회복하는가? 그리고 critic은 왜 중요한가?",
+      "kind": "experiment",
+      "lead": "이 정책은 두 비상 제어기보다 base impulse와 base acceleration을 낮추며 시뮬레이션된 넘어짐의 98.9%에서 회복한다. 학습은 critic이 privileged 정보를 가질 때만 되고 actor에게 시간을 숨기면 회복이 더 안정적이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "제안 방법",
+              "definition": "privileged critic을 쓰는 팔 보조 time-invariant 정책이다."
+            },
+            {
+              "name": "Freezing, damping",
+              "definition": "원래 배치된 설정을 쓰는 두 비상 제어기이다. 넘어짐 피해에 대한 baseline으로 쓴다."
+            },
+            {
+              "name": "Tugged-arm policy",
+              "definition": "같은 보상과 MDP로 학습했으며 팔이 고정된 학습 정책이다. 회복에 대한 baseline으로 쓴다."
+            },
+            {
+              "name": "시나리오",
+              "definition": "초기 넘어짐 구성과 base 질량을 무작위로 정한 2560개의 시뮬레이션 에피소드이다."
+            },
+            {
+              "name": "피해 지표",
+              "definition": "base의 contact impulse, base acceleration의 평균과 95번째 백분위수, 관절 internal force의 peak이다."
+            },
+            {
+              "name": "회복 성공",
+              "definition": "에피소드 끝에서 base가 0.5 m 위에 있고 최대 관절 속도가 0.01 rad/s 미만이다."
+            },
+            {
+              "name": "Ablation 지표",
+              "definition": "에피소드 return과 value error이며 20000 iteration(3.93 × 10^9 environment step) 뒤 세 개의 무작위 seed에 대한 평균이다."
+            },
+            {
+              "name": "기준 데이터",
+              "definition": "모든 수치는 시뮬레이터에서 나온다. 하드웨어 측정값은 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "IV-A to IV-C",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "넘어짐 피해 저감"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 base에 걸리는 부하를 비교한다. ==result:이 정책은 freezing이나 damping보다 0.05 Ns를 넘는 base impulse가 적다==. damping은 곧바로 아래로 넘어질 때와 옆으로 넘어질 때에 해당하는 두 개의 peak를 보인다. freezing은 꼬리가 길고 평평해서 매우 강한 충격이 여전히 생길 수 있다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "base acceleration의 95번째 백분위수 peak는 정책에서 약 36 m/s²이고 두 baseline에서는 약 55 m/s²이다(Fig. 5). ==caveat:논문은 어떤 피해 지표에 대해서도 수치를 인쇄해 두지 않았다==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "관절에서는 Fig. 6이 보여주듯 결과가 더 약하다. ==result:peak internal force는 freezing보다 유의하게 낮다==. ==caveat:그러나 damping보다는 근소하게만 낮다==. 저자들은 관절에 추가 부하를 주지 않고 base를 보호한다고 결론짓는다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "넘어짐 회복"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 실제 로봇의 회복 과정을 보여준다. 로봇은 먼저 오른쪽 다리로 뛰어올라 일어나려다 균형을 잃었다. 그다음 팔과 오른쪽 앞무릎으로 몸을 받치고 팔로 밀어 올려 선 자세로 돌아왔다. ==new:이러한 전략 변경은 스크립트로 정해 둔 것이 아니다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "팔 사용 여부에 따른 회복, 각각 2560개의 시뮬레이션 에피소드",
+          "columns": [
+            "정책",
+            "성공률",
+            "평균 다리 torque"
+          ],
+          "rows": [
+            [
+              "Arm-assisted (proposed)",
+              "98.9%",
+              "tugged-arm보다 9.17% 낮음"
+            ],
+            [
+              "Tugged-arm",
+              "95.2%",
+              "기준"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:팔을 쓰면 회복 성공률이 95.2%에서 98.9%로 오른다==. 팔이 없으면 옆으로 넘어진 뒤 로봇을 뒤집기 위해 다리가 더 많은 일을 해야 한다. Fig. 7은 두 정책 모두 왼쪽 뒷다리와 오른쪽 앞다리에 가장 큰 부하가 걸리며 팔이 이 두 다리의 부담을 덜어 준다는 것을 보여준다. ==caveat:9.17%는 다리 구동기만 포함한다==. 팔 구동기는 자체 torque를 더하며 한 팔꿈치 구동기에서는 최대 약 9 Nm에 이른다(Fig. 7).",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "관측값에 대한 ablation"
+        },
+        {
+          "type": "results",
+          "title": "actor와 critic이 관측하는 것",
+          "columns": [
+            "구성",
+            "Actor 관측",
+            "Critic 관측",
+            "Episode return",
+            "Value error"
+          ],
+          "rows": [
+            [
+              "1. No privileged critic",
+              "상태",
+              "상태",
+              "-3.88",
+              "0.0902"
+            ],
+            [
+              "2. Proposed",
+              "상태",
+              "상태, privileged, MDP",
+              "12.9",
+              "0.00379"
+            ],
+            [
+              "3. Time-variant actor",
+              "상태, 에피소드 길이",
+              "상태, privileged, MDP",
+              "12.9",
+              "0.00411"
+            ],
+            [
+              "4. Privileged actor",
+              "상태, privileged, MDP",
+              "상태, privileged, MDP",
+              "13.3",
+              "0.00336"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "**Privileged critic.** ==result:critic에 privileged 정보가 없으면 과제를 학습하지 못한다. return이 12.9인 데 비해 −3.88이다==. 저자들은 시간을 모르는 critic이 시간에 따라 변하는 가치를 표현하지 못해 정책 업데이트에 노이즈가 생긴다고 추정한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Actor가 보는 시간.** return은 같지만 Fig. 8이 보여주듯 행동은 다르다. 시간을 아는 actor는 반쯤 선 채로 hip 관절 한계에 기대어 있다가 task reward가 시작되기 직전에 일어선다. 실패한 시도 뒤에는 더 이상 시도하지 않을 수도 있다. ==result:time-invariant actor는 time-variant actor와 달리 일관되게 움직이며 항상 다시 시도한다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "**Privileged actor.** 제안한 구성은 모든 정보를 가진 actor에 비해 평균 return이 3.0% 낮다. 그 actor는 로봇에서 실행할 수 없으며 별도의 distillation 단계가 필요하다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "보상 스케일링과 다른 과제"
+        },
+        {
+          "type": "text",
+          "md": "task reward를 세 배로 키워 학습해도 Fig. 8의 마지막 패널처럼 비슷한 회복 profile이 나온다. 두 경우 모두 task reward가 시작되기 전에 로봇이 이미 일어서 있으므로 나머지 학습은 더 부드러운 동작에 쓰인다. ==caveat:스케일은 이 한 번만 바꿔 시험했다==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "파이프라인은 초기 단계, 지속 시간, 목표 자세, 보상 스케일을 바꾸면 다른 두 과제에도 적용된다.\n\n- **Resting:** 시작할 때 구동기가 켜져 있으며 로봇을 먼저 무작위 자세로 만든다. 보상은 낮은 torque보다 낮은 관절 속도를 선호한다.\n- **Self-righting:** 초기 단계가 2.0 s이므로 로봇은 항상 완전히 넘어진다. 목표는 기본 휴식 자세이다.\n\n두 과제 모두 하드웨어에서 실행되었으며 영상에 나온다. 성공률은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "팔은 넘어질 때와 일어설 때 도움이 되지만 손상은 아직 다루지 못한다",
+      "kind": "conclusion",
+      "lead": "privileged critic과 시간 기반 보상을 쓴 time-invariant 정책은 시뮬레이션에서 넘어짐 피해를 줄이고 안정적으로 회복하며 ALMA에서도 동작한다. 넘어져서 무언가 고장 났을 때는 적응하지 못한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "학습 환경은 base가 지면에 닿는 것을 피하지만 구동기 고장 같은 손상은 모델링하지 않는다. 저자들은 이런 경우에 빠르게 적응하는 정책 구조를 계획하고 있다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "보상이 시간에 의존하면 시간 정보를 critic에게 주고 actor에게는 주지 않는다. return은 같고 행동은 더 안정적이다.",
+    "에피소드 끝에서만 반영되는 task reward는 정책이 회복 방식을 자유롭게 택하게 하고 보상 튜닝을 줄여 준다.",
+    "actuator를 무작위 시간 동안 꺼 두는 것은 늦은 넘어짐 감지를 시뮬레이션하는 간단한 방법이다.",
+    "넘어짐 피해에서 분명한 이득은 base에 있다. 관절 힘에서는 단순한 damping도 거의 비슷하게 좋다.",
+    "return이 같아도 행동은 다를 수 있으므로 동작 profile도 함께 살펴야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "정책은 구동기가 작동을 멈추는 것처럼 넘어짐으로 생긴 손상에 적응하지 못한다.",
+      "by": "author"
+    },
+    {
+      "text": "정책은 넘어짐을 감지하지 않는다. task 제어기가 넘어짐을 알리고 제어를 넘겨주는 것에 의존한다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 실험은 이미지 시퀀스와 영상으로만 제시된다. 시행 횟수, 성공률, 측정된 충격은 보고되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "피해 결과는 수치가 인쇄되지 않은 그래프로만 나타나므로 개선 폭은 추정할 수밖에 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "피해 baseline은 단순한 비상 제어기 두 개이다. 계획 기반이나 학습 기반 넘어짐 제어기와는 비교하지 않았으며 tugged-arm policy는 피해에 대해 평가하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "torque 절감은 다리만 센다. 팔 구동기는 자체 torque를 더하는데 9.17%에는 이것이 빠져 있다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "초록과 결론은 peak joint internal force가 낮아진 것을 baseline 대비 개선으로 나열하지만 Section IV-A는 damping 대비 이득을 근소하다고 말한다.",
+    "Section IV-A는 정책이 \"the damping controller and our fall-recovery controller\"보다 개선된다고 쓰지만 제안한 정책 자체가 fall-recovery controller이며 Fig. 6에는 네 번째 방법이 없다.",
+    "Fig. 6의 캡션은 joint internal force가 \"on the base\"라고 쓰지만 본문은 모든 관절에 걸린 힘을 설명한다.",
+    "Fig. 2는 이전 행동을 관측값으로 나열하지만 Section III-B의 actor 관측값에는 이에 대한 언급이 없다.",
+    "Section III-D는 behavior reward가 에피소드 내내 활성화된다고 쓰지만 나중에는 actuator가 꺼져 있는 동안 0이라고 말한다."
+  ]
+}

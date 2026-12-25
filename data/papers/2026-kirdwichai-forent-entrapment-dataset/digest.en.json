@@ -1,0 +1,1072 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "ForEnt is a forest dataset from a Unitree Go2 that ==new:labels when, how and how badly the robot gets trapped==: 69 events over about 1.7 km. ==result:An existing entanglement detector finds only 16.81% of positives on the full set, though it works on selected steady sequences==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Quadrupeds in forests get caught in vines, trip on logs, sink into soft soil or hang on branches. Existing forest datasets were collected for smooth, uninterrupted traversal, so these failures are rarely recorded or labeled.",
+    "proposal": "The authors walked a Unitree Go2 through eight forest sites and kept every failure. ==new:Each entrapment has a time interval, one of four mechanisms and one of three severity levels==, aligned with RGB-D, LiDAR, proprioception and third-person video.",
+    "validation": "Two existing methods are run on the data: Wild Visual Navigation for traversability and a Momentum-Based Observer for entanglement. ==result:Traversability accuracy falls to 10.51-19.89% on the waterlogged sequence, against up to 92.60% elsewhere==. ==caveat:All data come from one robot, one gait and one woodland area=="
+  },
+  "contributions": [
+    "A forest dataset built around failure: 11 sequences, 1698.44 m, 129.34 GB of raw data and ==new:69 entrapment events labeled by mechanism and severity==.",
+    "A two-phase annotation procedure: an automatic velocity-error filter proposes windows, then a human checks and labels them.",
+    "A test of Wild Visual Navigation with four feature extractors, using labels made from velocity error.",
+    "A test of a Momentum-Based Observer for entanglement on a robot that walks with a reinforcement learning gait."
+  ],
+  "terms": [
+    {
+      "term": "Entrapment",
+      "definition": "A state in which the robot cannot keep moving forward without outside help. It covers entanglement, trip, soft soil and suspension."
+    },
+    {
+      "term": "Entanglement",
+      "definition": "Vegetation catches one or more joints during swing, most often the knee, and destabilizes the body."
+    },
+    {
+      "term": "Suspension",
+      "definition": "The torso rests on a raised log or thick branch, so the legs are partly lifted and lose traction."
+    },
+    {
+      "term": "Severity levels",
+      "definition": "Level 1: recovered by teleoperation. Level 2: a person lifts and repositions the robot. Level 3: torque shutdown or sensor-mount damage ends the sequence."
+    },
+    {
+      "term": "WVN",
+      "definition": "Wild Visual Navigation, a self-supervised framework that predicts traversability from images. A small MLP is trained on top of frozen visual features."
+    },
+    {
+      "term": "MBO",
+      "definition": "Momentum-Based Observer. It estimates external joint torque from the gap between measured and expected dynamics, and flags entanglement when the residual is large."
+    },
+    {
+      "term": "KFE",
+      "definition": "Knee Flexion/Extension joint. The other two joints of each leg are Hip Abduction/Adduction (HAA) and Hip Flexion/Extension (HFE)."
+    },
+    {
+      "term": "True positive rate",
+      "definition": "The share of real entanglement that the detector flags. The paper does not say whether it is counted per event or per sample."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.194,
+        "x1": 0.914,
+        "y1": 0.607
+      },
+      "what": "All sensor streams for one trip and one vine entanglement.",
+      "howToRead": "The left half is a trip in Seq. 6, the right half an entanglement in Seq. 9. Rows show third-person frames, RGB and depth, knee joint positions, and one LiDAR scan. In depth, blue is near, red is far and black is missing. The joint plots span ±2 s around the middle third-person frame.",
+      "finding": "The camera and LiDAR show the scene before the event, and the knee trajectories show its onset. The regular gait pattern breaks down in both cases.",
+      "originalCaption": "Fig. 1. Multi-modal sensor data recorded during Seq. 6 at Site 4 and Seq. 9 at Site 6, illustrating examples of the two most frequent entrapment types in the ForEnt dataset.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.33,
+        "x1": 0.495,
+        "y1": 0.503
+      },
+      "what": "The Unitree Go2 Edu with its added sensors and protection.",
+      "howToRead": "Follow the red arrows to the sensors on the head and back, and to the protective film and foot covers.",
+      "finding": "The camera faces forward and the Livox LiDAR sits on the back in a 3D-printed cage. Film and silicone foot covers protect the legs from wear.",
+      "originalCaption": "Fig. 2. The Unitree Go2 Edu with its exteroceptive sensors, including the following: (A) A front-mounted RealSense D435i RGB-D camera; (B) An upward-mounted external Livox MID-360 LiDAR with a custom 3D printed cage; and (C) An onboard Unitree 4D LiDAR L1.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.074,
+        "x1": 0.913,
+        "y1": 0.406
+      },
+      "what": "Twelve views of the terrain at the eight sites.",
+      "howToRead": "Each panel gives its site number at the top left. Compare what is around the legs: logs, vines, mud, water or short grass.",
+      "finding": "The sites range from short grass at Site 7, with no entrapment, to piled branches and vines at Site 4, with 22 events.",
+      "originalCaption": "Fig. 3. Representative third-person views of the Unitree Go2 Edu traversing diverse physical and visual terrain features across the eight test sites.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.404,
+        "x1": 0.493,
+        "y1": 0.544
+      },
+      "what": "Timelines of entrapment and its severity in five sequences.",
+      "howToRead": "Each row is one sequence, named site.sequence. Blue is normal walking, yellow is Level 1, black is Level 2 and red is Level 3. The horizontal axis is time in seconds.",
+      "finding": "Most trapped time is Level 1. Physical intervention appears in three of the five sequences, and only 4.6 ends in a system failure.",
+      "originalCaption": "Fig. 4. Temporal distribution of entrapment across representative dataset sequences (labeled as site index prefix and sequence index suffix, separated by a period).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.064,
+        "x1": 0.913,
+        "y1": 0.36
+      },
+      "what": "Traversability predicted by WVN with DINO-ViT features over time.",
+      "howToRead": "Rows are sequences and columns are elapsed time. Blue is predicted traversable, red is not. Compare how the blue area follows the path as training goes on.",
+      "finding": "The model learns to separate the path in Seq. 4 and Seq. 6. In Seq. 11 ==caveat:it marks waterlogged soil as traversable because it looks like firm dirt==.",
+      "originalCaption": "Fig. 6. Examples of traversability estimation overlays generated by the WVN during training using DINO-ViT [24].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.106,
+        "y0": 0.064,
+        "x1": 0.472,
+        "y1": 0.294
+      },
+      "what": "MBO torque residual around one entanglement in Seq. 2.",
+      "howToRead": "The green line is the rear-left knee, the leg that was caught, and purple is the rear-right. The dashed line is the 2 Nm threshold and the red area is the labeled entanglement.",
+      "finding": "The rear-left residual exceeds 2 Nm repeatedly inside the labeled interval. It also peaks at ~5 Nm (Fig. 7) shortly before the label starts.",
+      "originalCaption": "Fig. 7. Residual momentum, defined as the difference between modeled and measured torque in the Momentum-Based Observer (MBO) [17], for the rear-left (RL) Knee Flexion/Extension (KFE) joint during an entanglement in Site 2, Seq. 2.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why does forest autonomy need a dataset of failures?",
+      "kind": "intro",
+      "lead": "Quadrupeds in forests are often stopped by vegetation and terrain, but public forest datasets show mostly smooth walking. ForEnt records and labels the moments when the robot gets stuck.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Ground robots are used to survey forests, for example to measure canopy cover, biomass and stem diameter. Legged robots cope better than wheels or tracks with roots, deadwood and uneven ground. They still get trapped when vines catch a swinging leg or when a foot sinks or slips on wet ground.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing forest datasets were made for ecological measurement, so their protocols aim for uninterrupted traversal. Failures are rarely captured and not labeled systematically. ForEnt does the opposite: ==new:it concentrates mobility breakdowns instead of maximizing distance==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors propose no new algorithm. They run existing methods on two tasks to show what the data reveal:\n\n- visual traversability estimation in dense vegetation\n- proprioceptive detection of entanglement in vines",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do existing field datasets leave out?",
+      "kind": "related",
+      "lead": "Of the ten other dataset entries the authors compare, only the two TartanDrive sets carry failure annotations, and those come from a wheeled vehicle on trails and grassland. None combines a legged robot, forest terrain and labeled failures.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The comparison groups datasets by platform. The table below keeps the entries that are closest to ForEnt in terrain, robot or labels.",
+          "sources": [
+            {
+              "section": "II",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Closest datasets, selected from Table I",
+          "columns": [
+            "Dataset",
+            "Platform",
+            "Environment",
+            "Primary focus",
+            "Failure annotations"
+          ],
+          "rows": [
+            [
+              "TartanDrive / TartanDrive 2.0",
+              "ATV",
+              "Off-road trails, grassland",
+              "Outdoor interaction",
+              "Yes"
+            ],
+            [
+              "M3ED",
+              "Spot",
+              "Street, forest",
+              "Event VIO",
+              "No"
+            ],
+            [
+              "Habitat 9210",
+              "ANYmal",
+              "Forest",
+              "Biomass estimation",
+              "No"
+            ],
+            [
+              "GrandTour",
+              "ANYmal",
+              "Industrial, urban, forest",
+              "Navigation",
+              "No"
+            ],
+            [
+              "DiTer / DiTer++",
+              "Go1/Go2",
+              "Park, street",
+              "SLAM, navigation",
+              "No"
+            ],
+            [
+              "M-SEVIQ",
+              "Go2",
+              "Park, street, indoor",
+              "Perception",
+              "No"
+            ],
+            [
+              "ForEnt",
+              "Go2",
+              "Forest",
+              "Failure analysis",
+              "Yes"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 4,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "The gap matters most for mid-sized robots of about 10-20 kg. They are cheaper, but their low ground clearance and mass make them easier to trap than Spot or ANYmal. According to the authors, ==new:no earlier dataset gives time-aligned, type-specific labels of vegetation entrapment in natural forest==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            },
+            {
+              "section": "II",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "It also matters for evaluation. Traversability estimators need examples of terrain that cannot be crossed, and entrapment detectors need examples of impaired motion. WVN and MBO had mostly been tested on data without such events.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experimental Setup",
+      "heading": "One robot, one fixed gait, and an operator who waits before helping",
+      "kind": "method",
+      "lead": "A Unitree Go2 with an RGB-D camera and a LiDAR is teleoperated with a fixed trotting gait. The operator keeps commanding forward motion for about 3 s after the robot gets stuck, so that the failure is recorded in full.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The robot is a Go2 Edu with 12 actuated joints, shown in Fig. 2. An onboard Jetson Orin Nano collects all streams into one ros2bag per sequence.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Locomotion and control protocol"
+        },
+        {
+          "type": "text",
+          "md": "The robot uses the Unitree RL-Lab trotting gait with a body height of 0.3 m, a gait frequency of 2 Hz and a maximum commanded speed of 1 m/s. These values never change, so ==caveat:the data show how this one gait fails, not how gait adaptation would help==. Joystick inputs are recorded so that commanded velocity can be recovered.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The operator steers along straight or serpentine paths, as in a forest survey, and follows a fixed policy:\n\n1. When the robot gets stuck, keep the forward command for approximately 3 seconds.\n2. Then try corrective inputs.\n3. After 10-15 seconds without progress, or after a fall, lift the robot onto flat ground next to the path and resume.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Sensors"
+        },
+        {
+          "type": "results",
+          "title": "Recorded sensor streams",
+          "columns": [
+            "Source",
+            "Data",
+            "Rate"
+          ],
+          "rows": [
+            [
+              "Livox Mid-360",
+              "3D LiDAR, 360° FOV, 40 m range",
+              "10 Hz"
+            ],
+            [
+              "Livox Mid-360 IMU",
+              "6-axis IMU",
+              "200 Hz"
+            ],
+            [
+              "RealSense D435i",
+              "RGB, 640×480, 69° HFOV, 8 ms fixed shutter",
+              "15 Hz"
+            ],
+            [
+              "RealSense D435i",
+              "Stereo depth, 85.2° HFOV, 58° VFOV, 0.3-3.0 m",
+              "15 Hz"
+            ],
+            [
+              "RealSense D435i IMU",
+              "6-axis IMU",
+              "200 Hz"
+            ],
+            [
+              "Unitree Go2",
+              "Joint encoders and torques, body IMU, foot contact force, battery",
+              "300 Hz"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Kinematic odometry from the Unitree SDK is recorded as well, as a separate baseline for state estimation during failures.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C, III-D",
+          "text": "Calibration and synchronization"
+        },
+        {
+          "type": "text",
+          "md": "Camera intrinsics come from Kalibr, with a mean projection error of 0.66 px. IMU noise was characterized from a 4-hour static recording. Extrinsics start from CAD measurements and are refined with Kalibr, then checked by projecting LiDAR points onto the RGB-D frames.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Camera and LiDAR share the Jetson's system clock. The third-person video is aligned afterwards using a sit-to-stand motion at the start and end of each sequence.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Dataset",
+      "heading": "What is in the 69 entrapments, and how were they labeled?",
+      "kind": "method",
+      "lead": "Trips and entanglements make up 54 of the 69 events, and two sequences have no event at all. Labels come from an automatic velocity-error filter followed by human review.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Sequences"
+        },
+        {
+          "type": "text",
+          "md": "The 11 sequences cover 8 sites in the Southampton Common Woodlands, UK. Fig. 3 shows the terrain: logs, vines, roots, mud, ditches, rocky slopes, leaf litter and bog. Sequences cut short by torque shutdowns or sensor-mount damage are kept on purpose, which is why some sites have more than one.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Sequences and entrapment events",
+          "columns": [
+            "Site",
+            "Seq.",
+            "Distance (m)",
+            "Size (GB)",
+            "Entanglement",
+            "Trip",
+            "Soft soil",
+            "Suspension",
+            "Total"
+          ],
+          "rows": [
+            [
+              "1",
+              "1",
+              "199.74",
+              "16.37",
+              "1",
+              "9",
+              "0",
+              "2",
+              "12"
+            ],
+            [
+              "2",
+              "2",
+              "165.25",
+              "10.56",
+              "3",
+              "2",
+              "1",
+              "0",
+              "6"
+            ],
+            [
+              "2",
+              "3",
+              "248.41",
+              "18.44",
+              "2",
+              "3",
+              "3",
+              "0",
+              "8"
+            ],
+            [
+              "3",
+              "4",
+              "227.32",
+              "14.49",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "4",
+              "5",
+              "245.24",
+              "18.87",
+              "4",
+              "4",
+              "0",
+              "3",
+              "11"
+            ],
+            [
+              "4",
+              "6",
+              "291.43",
+              "19.68",
+              "4",
+              "7",
+              "0",
+              "0",
+              "11"
+            ],
+            [
+              "5",
+              "7",
+              "143.67",
+              "12.04",
+              "2",
+              "4",
+              "0",
+              "3",
+              "9"
+            ],
+            [
+              "6",
+              "8",
+              "12.36",
+              "1.86",
+              "2",
+              "0",
+              "0",
+              "0",
+              "2"
+            ],
+            [
+              "6",
+              "9",
+              "73.99",
+              "7.97",
+              "3",
+              "3",
+              "0",
+              "1",
+              "7"
+            ],
+            [
+              "7",
+              "10",
+              "23.46",
+              "1.64",
+              "0",
+              "0",
+              "0",
+              "0",
+              "0"
+            ],
+            [
+              "8",
+              "11",
+              "67.57",
+              "7.42",
+              "0",
+              "1",
+              "1",
+              "1",
+              "3"
+            ],
+            [
+              "Total",
+              "",
+              "1698.44",
+              "129.34",
+              "21",
+              "33",
+              "5",
+              "10",
+              "69"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 11,
+              "col": 8,
+              "kind": "new"
+            },
+            {
+              "row": 11,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "In total there are 74198 RGB-D frames, 45090 LiDAR scans and 1305989 proprioceptive samples. ==caveat:Soft soil has only 5 events and suspension 10==, which is little for training or testing a detector of those types.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Four failure mechanisms"
+        },
+        {
+          "type": "text",
+          "md": "- **Entanglement:** vegetation holds a joint during swing, most often a knee. It is most common where vines hide under leaf litter.\n- **Trip:** a swinging leg hits a rigid obstacle, typically the raised edge of a fallen log.\n- **Soft soil:** stance feet sink into loose or waterlogged ground, and the added drag stalls the robot.\n- **Suspension:** the torso rests on a log or thick branch and the feet lose traction.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            },
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the recorded streams for the two most frequent types. The images and LiDAR scan come from before the event, and the joint data span its onset. The same event can therefore test both prediction and detection.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Annotation in two phases"
+        },
+        {
+          "type": "text",
+          "md": "First, a script marks every period longer than 3 s in which the forward velocity error exceeds the threshold below. Second, one human annotator checks each window against video and sensor logs, removes false alarms such as normal stops or turns, and assigns the type and severity.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\bar{v}_x - v_x > 0.3\\ \\text{m/s}\\quad\\text{for more than } 3\\ \\text{s}",
+          "symbols": [
+            {
+              "symbol": "\\bar{v}_x",
+              "meaning": "commanded forward velocity"
+            },
+            {
+              "symbol": "v_x",
+              "meaning": "estimated actual forward velocity"
+            }
+          ],
+          "purpose": "Finds candidate entrapment windows. The 0.3 m/s threshold was chosen by trial and error to ignore estimation noise and short slowdowns. The paper states the rule in the text without an equation number."
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Level 1: teleoperated recovery",
+              "definition": "Forward motion stops for over 3 s despite the command. The operator frees the robot by remote control, without touching it."
+            },
+            {
+              "name": "Level 2: physical intervention",
+              "definition": "The robot is still stuck after 10-15 s of recovery attempts, or it falls. A person lifts and repositions it."
+            },
+            {
+              "name": "Level 3: system failure",
+              "definition": "Torque safety shutdown or structural damage to a sensor mount. The sequence ends for a hard reboot or repair."
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows the labels over time for five sequences. Most trapped time is Level 1. ==caveat:The number of events per severity level is not reported==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Format"
+        },
+        {
+          "type": "text",
+          "md": "The dataset is on Zenodo. `raw/` holds the ros2bag files, `processed/` holds synchronized CSV, PNG and PCD files for use without ROS 2, and `calibration/` holds the sensor parameters. Third-person MP4 videos, message definitions and extraction scripts are included.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "5",
+              "page": 5
+            },
+            {
+              "section": "IV-D",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Evaluation",
+      "heading": "How do existing methods cope with real entrapment?",
+      "kind": "experiment",
+      "lead": "Both tested methods work in some conditions and fail badly in others. Visual traversability breaks down on waterlogged ground, and the entanglement observer misses most cases once the full dataset is used.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Visual traversability estimation"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method",
+              "definition": "WVN with an MLP trained on top of frozen features."
+            },
+            {
+              "name": "Feature extractors compared",
+              "definition": "DINO-ViT, ResNet-50, EfficientNet-B4 and SIFT."
+            },
+            {
+              "name": "Split",
+              "definition": "For each sequence, the MLP is trained on the first half and tested on the second half. Trajectories shorter than 30 m are excluded, which removes Seq. 8 and Seq. 10."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Self-supervised labels from the velocity error, smoothed with a Kalman filter, passed through a sigmoid and binarized at 0.1. The manual entrapment labels are not used."
+            },
+            {
+              "name": "Metric",
+              "definition": "Binary classification accuracy at a fixed decision threshold of 0.5, averaged over three random weight initializations."
+            }
+          ],
+          "source": {
+            "section": "V-A",
+            "page": 7
+          }
+        },
+        {
+          "type": "equation",
+          "tex": "v_{error}=0.5\\left((\\bar{v}_x-v_x)^2+(\\bar{v}_y-v_y)^2\\right)",
+          "symbols": [
+            {
+              "symbol": "v_{error}",
+              "meaning": "mean squared velocity error"
+            },
+            {
+              "symbol": "\\bar{v}_x,\\bar{v}_y",
+              "meaning": "commanded velocities in x and y"
+            },
+            {
+              "symbol": "v_x,v_y",
+              "meaning": "actual velocities in x and y"
+            }
+          ],
+          "purpose": "Turns poor velocity tracking into a traversability label, so no manual image labeling is needed. Unnumbered in the paper."
+        },
+        {
+          "type": "results",
+          "title": "Traversability classification accuracy (%)",
+          "columns": [
+            "Seq.",
+            "DINO-ViT",
+            "ResNet-50",
+            "EffNet-B4",
+            "SIFT"
+          ],
+          "rows": [
+            [
+              "1",
+              "75.63",
+              "47.95",
+              "44.50",
+              "50.69"
+            ],
+            [
+              "2",
+              "79.07",
+              "67.12",
+              "75.42",
+              "40.70"
+            ],
+            [
+              "3",
+              "81.74",
+              "78.92",
+              "78.59",
+              "35.92"
+            ],
+            [
+              "4",
+              "63.09",
+              "85.55",
+              "92.60",
+              "86.58"
+            ],
+            [
+              "5",
+              "71.32",
+              "74.61",
+              "64.08",
+              "77.72"
+            ],
+            [
+              "6",
+              "84.10",
+              "77.13",
+              "78.88",
+              "88.86"
+            ],
+            [
+              "7",
+              "28.36",
+              "16.23",
+              "20.11",
+              "53.24"
+            ],
+            [
+              "9",
+              "43.86",
+              "47.97",
+              "49.17",
+              "51.76"
+            ],
+            [
+              "11",
+              "14.07",
+              "19.89",
+              "11.16",
+              "10.51"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 8,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "No extractor wins everywhere. DINO-ViT is best on Seq. 1-3, SIFT on Seq. 5, 6, 7 and 9, EfficientNet-B4 on Seq. 4 and ResNet-50 on Seq. 11. ==result:On Seq. 11 all four score only 10.51-19.89%, against 63.09-92.60% on Seq. 4==.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors explain Seq. 11 with Fig. 6: waterlogged bog looks like firm soil, so the models rate it as traversable. ==caveat:Seq. 7 is also low, at 16.23-28.36% for the three learned extractors, and the paper does not discuss it==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "6",
+              "table": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Proprioceptive entanglement detection"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method",
+              "definition": "MBO, which the authors call the only model built specifically to detect entanglement in legged robots from proprioceptive disturbance estimation."
+            },
+            {
+              "name": "Assumptions",
+              "definition": "The torso behaves as an inertial frame, and swing and stance follow a fixed duty cycle."
+            },
+            {
+              "name": "Changes for the Go2",
+              "definition": "Observer gain of 5 and dry-friction parameter of 1.0. Stance is taken from measured foot force with a 0.1 N threshold, because the learned gait has no fixed duty cycle."
+            },
+            {
+              "name": "Detection rule",
+              "definition": "The torque residual is compared with a 2 Nm threshold."
+            },
+            {
+              "name": "Test sets",
+              "definition": "First, sequences selected for near-constant velocity and stable posture. Then the complete dataset."
+            },
+            {
+              "name": "Metric",
+              "definition": "True positive rate against the labeled entanglement intervals. False positive rate and precision are not reported."
+            }
+          ],
+          "source": {
+            "section": "V-B",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "In sequences that roughly meet the assumptions, MBO detects entanglement. Fig. 7 shows one such case in Seq. 2, where the residual of the trapped rear-left knee rises above 2 Nm.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "7",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "==result:Over the complete dataset the true positive rate drops to 16.81%, although selected steady sequences were detected==. The authors attribute this to the model's limits: uneven ground, vegetation and changing contact accelerate the body and break the inertial-frame assumption. ==caveat:No rate is given for the selected sequences, so the size of the drop is unknown==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 7
+            },
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "A benchmark for failure, not a solution to it",
+      "kind": "conclusion",
+      "lead": "The recordings show that blind reinforcement learning locomotion often breaks down on large logs and compliant vegetation. The dataset lets others train and test navigation methods offline without risking a robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors present ForEnt as a benchmark for offline training and validation of forest navigation. They name no specific future work and do not list limitations of the dataset.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Trips (33) and entanglements (21) dominate entrapment for a Go2 in this woodland. Soft soil and suspension are much rarer.",
+    "Keeping the forward command for about 3 s after the robot gets stuck is a simple way to record a clean failure signature.",
+    "Appearance alone does not separate bog from firm soil. This case calls for proprioceptive or other non-visual cues.",
+    "A momentum observer that assumes a steady torso does not transfer directly to a learned gait on rough forest ground.",
+    "The velocity-error filter plus human review is easy to reuse for labeling other failure datasets."
+  ],
+  "limitations": [
+    {
+      "text": "All data come from a single platform. The authors argue that the failure mechanisms are typical of mid-sized legged robots, but do not test this.",
+      "by": "author"
+    },
+    {
+      "text": "MBO's assumptions of an inertial torso and a fixed duty cycle do not hold for this gait and terrain, so its low score partly reflects a mismatch.",
+      "by": "author"
+    },
+    {
+      "text": "Coverage is narrow: 69 events, one woodland area, one fixed gait. Only 5 events are soft soil, and season and weather are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Traversability is scored by accuracy only. Class balance, a majority-class baseline and the spread over the three seeds are missing, so the numbers are hard to interpret.",
+      "by": "reading"
+    },
+    {
+      "text": "MBO is reported by true positive rate alone. Without false alarms, and without saying if it is per event or per sample, the result is hard to compare with.",
+      "by": "reading"
+    },
+    {
+      "text": "Candidate windows need more than 3 s of velocity error, so shorter trips and near-failures may be unlabeled. Agreement between annotators is not reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table II gives 300 Hz for proprioception, but the counts in Table III do not fit one rate. Dividing by the duration implied by 15 Hz RGB-D gives about 330 Hz for Seq. 1 and about 172 Hz for Seq. 6.",
+    "The Fig. 6 caption says the overlays were made during training, and Section V-A trains on the first half of each sequence. Seq. 11 lasts under 300 s, so its 180 s and 240 s frames lie in the test half.",
+    "Section V-A singles out Seq. 11 as the notable failure, but Table IV shows Seq. 7 at 16.23-28.36% for three of the four extractors.",
+    "Section IV-D describes two primary subdirectories, while the Fig. 5 caption lists three main directories.",
+    "The Fig. 2 caption refers to parts (A), (B) and (C), but the image has no such letters. The image also labels a Raspberry Pi 4b enclosure that the text never mentions."
+  ]
+}

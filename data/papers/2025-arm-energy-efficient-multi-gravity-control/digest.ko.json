@@ -1,0 +1,907 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "다리 로봇 정책을 구동계 전력 페널티로 학습시키며 ==new:가중치를 1차 토크 논증에 따라 중력으로 재조정한다==. 15.65 kg 사족보행 로봇에서 ==result:추가 보행 전력은 지구에서 baseline 30.4 W에 비해 23.4 W이고 달 중력 offload 장치에서는 19.2 W에 비해 12.2 W이다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "행성 탐사 로봇은 전력과 열 예산이 빠듯하다. 다리 보행의 전력 절감 보상은 지구 중력에서만 검증되었고 강화학습 제어기는 실제 다리 로봇으로 달 중력에서 검증된 적이 없다.",
+    "proposal": "저자들은 PPO 학습 중에 모델링한 구동계 전력을 페널티로 부과한다. ==new:토크와 관련된 각 보상 가중치에 지구 중력 대 목표 중력의 비를 거듭제곱하여 곱하므로== 지구에서 튜닝한 보상 한 세트를 다른 환경에서 재사용할 수 있다.",
+    "validation": "보행 정책과 base pose 정책을 시뮬레이션에서 1.62~19.62 m/s² 범위로 비교하고 보행은 실제 하드웨어에서도 시험한다. ==result:중력 스케일링을 적용한 power-optimized 정책은 시뮬레이션 달에서 3.93 W를 쓰며 최선의 baseline은 8.3 W이다==. ==caveat:19.62 m/s²에서는 스케일링 때문에 보행 전력이 45.7 W에서 172.3 W로 증가한다==."
+  },
+  "contributions": [
+    "==new:관절 토크에 대한 각 항의 의존성에 따라 보상 가중치를 중력에 맞춰 조정하는== 규칙을 두 가지 과제에서 시험하였다.",
+    "baseline 보상과 power-optimized 보상을 ==new:시뮬레이션의 네 가지 중력 수준과 실제 로봇의 두 가지 시험 조건에서== 비교하였다.",
+    "로봇의 base를 offload하는 수동 정력 스프링 장치로 ==new:모사된 달 중력에서 하드웨어 보행 시험을== 수행하였다."
+  ],
+  "terms": [
+    {
+      "term": "중력 계수 α_g",
+      "definition": "지구 중력을 목표 중력으로 나눈 값 g_E/g이다. 달에서는 약 6이고 Super-Earth에서는 0.5이므로 저중력일수록 페널티가 커진다."
+    },
+    {
+      "term": "Baseline",
+      "definition": "토크 제곱, action rate, 관절 가속도 같은 일반적인 정규화로 학습한 정책이다."
+    },
+    {
+      "term": "Power-optimized",
+      "definition": "baseline 정규화 대신 모델링한 전력 페널티(관절 전력과 winding loss)로 학습한 정책이다."
+    },
+    {
+      "term": "Gravity-scaled",
+      "definition": "토크에 의존하는 보상 가중치에 α_g 또는 α_g²를 곱한 것이다. baseline 세트에서는 토크 제곱 가중치만 바뀐다."
+    },
+    {
+      "term": "Winding loss",
+      "definition": "모터 권선에서 생기는 저항 발열로 관절 토크의 제곱에 비례한다."
+    },
+    {
+      "term": "Recuperation loss",
+      "definition": "제동 에너지 중 배터리로 돌아가지 않는 몫이다. Magnecko의 전자장치는 회생이 전혀 되지 않는다."
+    },
+    {
+      "term": "Super-Earth",
+      "definition": "중력이 19.62 m/s²로 지구의 두 배인 가상의 행성이다."
+    },
+    {
+      "term": "Magnecko",
+      "definition": "시험 로봇이다. 곤충형 다리를 가진 15.65 kg 사족보행 로봇으로 다리 길이는 0.5 m이고 능동 관절은 12개이다."
+    },
+    {
+      "term": "Standby power",
+      "definition": "모든 시스템을 켜고 구동 토크가 없을 때 소비되는 77 W이다. 모든 하드웨어 전력 값에서 이 값을 뺀다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.196,
+        "x1": 0.915,
+        "y1": 0.408
+      },
+      "what": "Magnecko가 지구 중력과 달 시험 환경에서 걷거나 base 자세를 유지하는 사진이다.",
+      "howToRead": "갈색 테두리의 위쪽 행은 지구 중력이고 파란 테두리의 아래쪽 행은 모사된 달 중력이다. 왼쪽 열은 보행이고 오른쪽 열은 base pose 제어이다.",
+      "finding": "두 과제를 두 조건 모두에서 실제 로봇으로 실행했지만 논문이 하드웨어 전력을 보고하는 것은 보행뿐이다.",
+      "originalCaption": "Fig. 1: Our robot can efficiently walk in earth gravity (top left) and in a lunar gravity test setup (bottom left) using gravity-scaled power-optimized control policies. Additionally, we created a base pose tracking controller that can operate in the same environments (top and bottom right).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.058,
+        "x1": 0.912,
+        "y1": 0.316
+      },
+      "what": "공유하는 보상 함수 하나와 중력별 학습 루프로 이루어진 학습 구성이다.",
+      "howToRead": "오른쪽의 보상 함수에서 시작한다. 보상은 중력 기반 스케일링 블록을 거쳐 지구 루프(초록) 또는 달 루프(파랑)로 들어간다. 각 루프에서 정책은 명령 c와 관측 o를 관절 목표로 변환하고 PPO가 보상 R로 정책을 갱신한다.",
+      "finding": "두 루프는 구조가 같다. 도식에서 차이는 중력과 보상 스케일링뿐이다.",
+      "originalCaption": "Fig. 2: Overview of our training setup: We use PPO [21] with an asymmetric actor-critic setup. Scaling the reward function with gravity based on first principles allows our setup to scale across multiple gravity levels.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.59,
+        "x1": 0.465,
+        "y1": 0.779
+      },
+      "what": "관절 구동계 하나에서 전력이 손실되는 위치이다.",
+      "howToRead": "빨간 상자는 액추에이터 하나를 확대한 것이다. 라벨이 기어박스, 모터 권선, 전자장치를 가리킨다.",
+      "finding": "손실은 세 가지이다. 권선 손실과 회생 손실은 보상에 들어가고 기어박스 손실은 식별한 관절 감쇠가 다룬다.",
+      "originalCaption": "Fig. 3: Power losses in the drivetrain. Recuperation loss occurs because not all the kinetic energy is effectively converted to electrical energy when the drivetrain is braking.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.916,
+        "y1": 0.326
+      },
+      "what": "달 중력 시험에 쓴 정력 스프링 유닛과 바퀴 달린 갠트리이다.",
+      "howToRead": "왼쪽: 스프링 코일 두 개가 가이드로 빠져나가는 로프 하나를 당긴다. 오른쪽: 유닛이 로봇 위의 갠트리에 놓여 있다. h는 로프 높이이고 r은 로봇의 가로 방향 편차이다.",
+      "finding": "로프는 base만 당긴다. 로봇이 중심에서 r만큼 벗어나면 당기는 힘에 수평 성분이 생긴다.",
+      "originalCaption": "Fig. 4: Our constant force spring offload system (left) allows us to test lunar locomotion policies on the real robot. We mounted the system on a wheeled gantry (right) to conduct locomotion tests and measure the robot's power consumption during locomotion.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "행성 탐사 다리 로봇에는 왜 전력 효율적이고 중력을 고려하는 제어가 필요한가?",
+      "kind": "intro",
+      "lead": "다리 로봇은 바퀴로 가기 어려운 달의 구덩이, 분화구 벽, 용암 동굴에 접근할 수 있지만 전력 예산이 작다. 이 논문은 중력 수준이 달라져도 이어 쓸 수 있는 효율적인 제어기를 어떻게 학습시킬지 묻는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "행성 탐사 로버는 거의 모두 바퀴를 썼다. 바퀴는 비교적 평평한 지면에서는 믿을 만하지만 가파른 입상 경사와 비정형 지형에서는 고전한다. 다리 로봇은 analog 임무에서 좋은 성과를 냈고 달 용암 동굴을 겨냥한 LunarLeaper 임무 구상에서는 다리 로봇이 선택되었다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "다리 로봇은 선 채로 base를 기울이고 돌릴 수도 있다. 이는 카메라, 안테나, 태양전지판의 방향을 맞추는 데 도움이 되므로 base pose 제어를 두 번째 과제로 삼았다. Fig. 1에서 로봇은 두 시험 조건 모두에서 두 과제를 수행한다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "제어기는 거친 지형을 위해 학습하지만 공정한 비교를 위해 ==caveat:모든 평가는 평평하고 단단한 지면에서 이루어진다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "효율적인 보행은 지구에서 연구되었고 저중력은 주로 시뮬레이션에 머물렀다",
+      "kind": "related",
+      "lead": "기존 연구는 우주용 다리 로봇이나 전력 효율적인 학습 보행 중 한쪽만 다룬다. 저자들은 중력 수준을 가로지르는 전력 기반 보상의 검증도 달 중력에서 실제 로봇으로 수행한 다리 보행 연구도 찾지 못했다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "우주에서의 다리 보행"
+        },
+        {
+          "type": "text",
+          "md": "analog 시험에서는 단단한 지면에서 35°, 화성 analog 토양에서 25° 경사에 도달했지만 지구 중력에서였다. 저중력 연구는 시뮬레이션이나 미세중력에서 차원을 줄인 하드웨어로 한정되었다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "전력 효율적인 보행"
+        },
+        {
+          "type": "text",
+          "md": "대부분의 방법은 시뮬레이션한 토크와 속도로 전력을 계산해 페널티로 부과한다. 로봇 데이터에서 전력 모델을 학습하는 방법(Valsecchi et al.)이나 최대 과제 보상을 유지한다는 제약 아래 전력을 최소화하는 방법(Mahankali et al.)도 있다. 모두 지구 중력에서 검증되었으므로 ==new:중력 수준을 가로질러 전력 보상을 시험하는 것==이 여기서 다루는 빈틈이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "구동계 전력에 페널티를 주고 그 페널티를 중력에 맞춰 재조정한다",
+      "kind": "method",
+      "lead": "관절 토크가 중력에 거의 비례한다고 가정하여 토크의 1차 항은 α_g로 2차 항은 α_g²로 스케일한다. 같은 PPO 구성이 각 중력에서 보행 정책과 base pose 정책을 학습시키고 스프링 장치가 달 정책을 실제 로봇에 연결한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "정책은 IsaacLab에서 PPO로 학습한다. Fig. 2와 같이 중력 수준마다 별도의 학습을 수행하며 스케일링된 보상만이 지구 설정과 이를 연결한다. actor와 critic은 은닉층이 512, 256, 128 유닛인 MLP이다. 학습은 3000 iteration이며 RTX4090에서 3 h가 걸린다. 관절 마찰, 감쇠, armature는 system identification으로 얻는다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            },
+            {
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "중력 기반 보상 스케일링"
+        },
+        {
+          "type": "text",
+          "md": "논증은 다물체 운동방정식에서 출발한다. 로봇 질량의 67 %가 base와 hip 액추에이터에 있으므로 다리 관성은 무시한다. base 가속도는 작다고 가정하므로 접촉력은 대부분 무게를 지탱한다. ==new:그러면 토크가 중력에 비례하여 커지고 이것이 각 페널티 가중치를 어떻게 바꿔야 하는지 결정한다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau \\propto g \\;\\Rightarrow\\; w_i=\\alpha_g\\,w_{iE}\\ \\text{(linear in }\\tau),\\qquad w_i=\\alpha_g^{2}\\,w_{iE}\\ \\text{(quadratic in }\\tau),\\qquad \\alpha_g=\\frac{g_E}{g}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\tau",
+              "meaning": "관절 토크(중력에 거의 비례한다)"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "목표 중력에서 보상 항 i의 가중치"
+            },
+            {
+              "symbol": "w_{iE}",
+              "meaning": "지구용으로 튜닝한 같은 항의 가중치"
+            },
+            {
+              "symbol": "\\alpha_g",
+              "meaning": "중력 계수"
+            },
+            {
+              "symbol": "g_E,\\ g",
+              "meaning": "지구 중력과 목표 중력"
+            }
+          ],
+          "purpose": "중력 수준이 달라져도 보상 항들의 상대적 크기를 일정하게 유지한다. 논문이 Eq. 1로 번호를 붙인 것은 2차 경우뿐이며 1차 경우는 본문에 주어진다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Power-optimized 보상"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 구동계 손실 세 가지를 보여준다. 기어박스 손실은 식별한 감쇠에 이미 들어 있으므로 보상에는 관절 전력 항과 권선 항만 추가한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "r_{Power}=r_{Joint}+r_{Winding},\\quad r_{Joint}=\\max(\\tau\\cdot\\dot q,0)-\\min(\\eta_{Recup}\\cdot\\tau\\cdot\\dot q,0),\\quad r_{Winding}=\\left(\\frac{\\tau}{G\\cdot k_t}\\right)^{2}\\cdot R",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "r_{Power}",
+              "meaning": "모델링한 전력이며 페널티로 쓴다"
+            },
+            {
+              "symbol": "r_{Joint}",
+              "meaning": "회생 항을 포함한 기계적 관절 전력"
+            },
+            {
+              "symbol": "r_{Winding}",
+              "meaning": "모터 권선의 저항 발열"
+            },
+            {
+              "symbol": "\\tau,\\ \\dot q",
+              "meaning": "관절 토크와 관절 속도"
+            },
+            {
+              "symbol": "\\eta_{Recup}",
+              "meaning": "회생 파라미터이며 로봇이 회생할 수 없으므로 0으로 둔다"
+            },
+            {
+              "symbol": "G",
+              "meaning": "기어비"
+            },
+            {
+              "symbol": "k_t",
+              "meaning": "모터 토크 상수"
+            },
+            {
+              "symbol": "R",
+              "meaning": "권선 저항"
+            }
+          ],
+          "purpose": "전력 페널티를 정의한다. 지구에서의 가중치는 −3·10⁻³이다. 관절 항은 α_g로 권선 항은 α_g²로 스케일한다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "정책의 입력, 출력, 학습"
+        },
+        {
+          "type": "text",
+          "md": "- **명령(3개 값):** 보행에서는 평면 x, y 속도와 yaw 속도이고 base pose 제어에서는 base 높이, pitch, yaw 속도이다.\n- **Actor 입력(66개 값):** 명령, IMU 각속도 8 step, 투영된 중력, 관절 위치, 관절 속도, 이전 action이다.\n- **Critic 입력(48개 값):** 같은 구성이지만 IMU 이력 대신 실제 base twist를 쓴다.\n- **출력(12개 값):** 50 Hz의 관절 위치 offset이며 PD 제어기가 추종한다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "6-7",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "q^{*}=\\sigma_a\\cdot a+q_{def}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "q^{*}",
+              "meaning": "목표 관절 위치"
+            },
+            {
+              "symbol": "\\sigma_a",
+              "meaning": "action scale이며 0.3이다"
+            },
+            {
+              "symbol": "a",
+              "meaning": "정책 출력이며 12개 값이다"
+            },
+            {
+              "symbol": "q_{def}",
+              "meaning": "기본 관절 위치"
+            }
+          ],
+          "purpose": "신경망 출력을 PD 목표로 변환한다."
+        },
+        {
+          "type": "results",
+          "title": "보상 항과 지구 가중치",
+          "columns": [
+            "그룹",
+            "항",
+            "수식",
+            "가중치"
+          ],
+          "rows": [
+            [
+              "공통",
+              "관절 한계",
+              "한계 위반의 합",
+              "−2.0"
+            ],
+            [
+              "공통",
+              "원치 않는 접촉",
+              "접촉 수 n_c",
+              "−2.0"
+            ],
+            [
+              "Baseline",
+              "토크",
+              "|τ|²",
+              "−α_g²·10⁻⁴"
+            ],
+            [
+              "Baseline",
+              "Action rate",
+              "|a_t − a_(t−1)|²",
+              "−0.08"
+            ],
+            [
+              "Baseline",
+              "관절 가속도",
+              "|q̈|²",
+              "−8·10⁻⁷"
+            ],
+            [
+              "Power-optimized",
+              "전력",
+              "r_Power (Eq. 2)",
+              "−3·10⁻³, 항별로 스케일"
+            ],
+            [
+              "보행",
+              "선속도 추종",
+              "exp(−(e_vx² + e_vy²)/0.25)",
+              "1.0"
+            ],
+            [
+              "보행",
+              "Yaw 추종",
+              "exp(−e_ψ̇²/0.25)",
+              "0.5"
+            ],
+            [
+              "보행",
+              "발 충격 속도",
+              "접촉 시 |v_F|²",
+              "−0.6"
+            ],
+            [
+              "Base pose",
+              "높이 추종",
+              "exp(−e_h²/0.1²)",
+              "1.0"
+            ],
+            [
+              "Base pose",
+              "Pitch 추종",
+              "exp(−e_θ²/0.15²)",
+              "1.0"
+            ],
+            [
+              "Base pose",
+              "Yaw 추종",
+              "exp(−e_ψ̇²/0.15²)",
+              "2.0"
+            ],
+            [
+              "Base pose",
+              "XY 속도",
+              "|v_x² + v_y²|",
+              "−0.6"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "학습 중에는 여러 조건을 무작위화한다.\n\n- 최대 0.7 m/s의 속도 교란과 최대 5 N의 일정한 힘\n- ±2 kg의 로봇 질량\n- 0.4~1.4의 정지 마찰과 0.1~1.4의 동마찰\n- 최대 23°의 경사, 최대 0.1 m의 임의 박스, 최대 0.1 m의 noise 지형\n\n두 개의 curriculum이 지형 난이도와 전력 페널티를 시간에 따라 높이므로 정책은 추종을 먼저 배우고 효율을 나중에 배운다. 좌우와 전후 대칭은 데이터 증강에 쓴다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "장치는 base만 들어 올리므로 하드웨어에서 다리는 여전히 지구 중력을 받는다. 이를 메우기 위해 다리의 중력 보상 토크를 학습과 배치 모두에서 액추에이터에 feedforward로 넣는다. 정책은 그 보상 주위에서만 동작한다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "중력 offload 장치"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4의 장치는 정력 스프링 코일 두 개와 무게중심 근처에 연결한 2 mm Dyneema 로프를 쓴다. 기생 질량은 약 1.5 kg이며 카운터웨이트의 13 kg에 비하면 작고 능동 시스템의 대역폭 한계도 피한다. 장치는 로봇을 따라가는 바퀴 달린 갠트리 위에서 움직인다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "스프링은 필요한 128.2 N 대신 117.2 N을 낸다. 0.8 kg 배터리를 빼면 7.9 N을 보충한다. 마지막 3.1 N은 달 정책을 학습할 때 시뮬레이션 로봇에 1.9 kg을 더해서 처리한다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "로프가 기울면 힘 오차가 더해진다. 1.9 m 높이에서 가로 편차가 0.15 m 미만이면 수직 오차는 0.37 N 아래로 유지되지만 ==caveat:수평 교란은 9.27 N까지 이를 수 있다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "8-9",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "스케일링은 정책을 쓸 만하게 유지하는가, 전력은 얼마나 절감되는가?",
+      "kind": "experiment",
+      "lead": "저중력에서는 스케일링한 power-optimized 보행 정책만 달에서 good 평가를 받고 화성과 달에서 전력을 가장 적게 쓴다. 하드웨어에서는 power-optimized 정책이 시험한 두 조건 모두에서 baseline을 앞서지만 지구 중력의 두 배에서는 스케일링이 전력을 더 쓰게 만든다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "지구 가중치를 쓴 일반적인 정규화이며 각 중력에서 다시 학습한다."
+            },
+            {
+              "name": "Gravity-scaled baseline",
+              "definition": "같은 세트에서 토크 제곱 가중치에 α_g²를 곱한 것이다."
+            },
+            {
+              "name": "Power-optimized",
+              "definition": "지구 가중치를 쓴 전력 페널티이며 각 중력에서 다시 학습한다."
+            },
+            {
+              "name": "Gravity-scaled and power-optimized",
+              "definition": "제안하는 방법이다. 관절 전력은 α_g로 winding loss는 α_g²로 스케일한다."
+            },
+            {
+              "name": "중력 수준",
+              "definition": "지구 9.81, 화성 3.73, 달 1.62, Super-Earth 19.62 m/s²이다. 지구에서는 스케일한 버전과 하지 않은 버전이 같다."
+            },
+            {
+              "name": "보행 시험",
+              "definition": "평평한 지형에서 0.4 m/s를 명령하며 실험당 15 s이다."
+            },
+            {
+              "name": "Base pose 시험",
+              "definition": "0.32 m 높이에서 시작해 평평한 pitch, 최대 pitch 0.5 rad, 최대 yaw 0.5 rad/s 순으로 진행하며 실험당 15 s이다. 보고된 수치는 시뮬레이션만이다."
+            },
+            {
+              "name": "시뮬레이션 전력",
+              "definition": "저자들 자신의 전력 모델로 계산하며 보상으로 쓴 모델과 같다."
+            },
+            {
+              "name": "품질 평가",
+              "definition": "저자들의 시각적 판단이며 good(✓), medium(∼), bad(✗)이다. 평가 기준은 보고되지 않았다."
+            },
+            {
+              "name": "하드웨어 전력",
+              "definition": "오실로스코프로 공급 전압과 전류를 측정해 15 s(약 22 보행 주기) 동안 평균하고 77 W standby를 뺀 값이다. 실행 횟수와 산포는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "시뮬레이션의 네 가지 중력 수준"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션 보행: 전력(W)과 품질 평가",
+          "columns": [
+            "중력",
+            "Baseline",
+            "Gravity-scaled baseline",
+            "Power-optimized",
+            "Gravity-scaled and power-optimized"
+          ],
+          "rows": [
+            [
+              "지구",
+              "66.6 (✓)",
+              "66.6 (✓)",
+              "39.9 (✓)",
+              "39.9 (✓)"
+            ],
+            [
+              "화성",
+              "18.9 (✓)",
+              "18.1 (✓)",
+              "59.6 (∼)",
+              "15.4 (✓)"
+            ],
+            [
+              "달",
+              "10.6 (∼)",
+              "8.3 (∼)",
+              "26.5 (✗)",
+              "3.93 (✓)"
+            ],
+            [
+              "Super-Earth",
+              "121.7 (✓)",
+              "161.7 (✓)",
+              "45.7 (✓)",
+              "172.3 (✓)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "스케일링이 없으면 전력 보상은 저중력에서 실패한다. 달 정책은 bad 평가를 받고 26.5 W를 쓴다. ==result:스케일링을 적용하면 good 평가를 받고 3.93 W만 필요하며 최선의 baseline은 8.3 W이다==. ==caveat:Super-Earth에서는 스케일한 버전이 172.3 W로 네 가지 중 가장 나쁘다==. 속도 추종 오차의 표준편차는 모든 보행 시험에서 0.05 m/s 아래였다.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션 base pose 제어: 전력(W)과 품질 평가",
+          "columns": [
+            "중력",
+            "Baseline",
+            "Gravity-scaled baseline",
+            "Power-optimized",
+            "Gravity-scaled and power-optimized"
+          ],
+          "rows": [
+            [
+              "지구",
+              "59.8 (∼)",
+              "59.8 (∼)",
+              "24.3 (✓)",
+              "24.3 (✓)"
+            ],
+            [
+              "화성",
+              "16.0 (✗)",
+              "19.6 (∼)",
+              "7.3 (∼)",
+              "5.0 (∼)"
+            ],
+            [
+              "달",
+              "3.4 (∼)",
+              "4.4 (∼)",
+              "5.9 (✗)",
+              "2.2 (✓)"
+            ],
+            [
+              "Super-Earth",
+              "89.9 (∼)",
+              "111.8 (∼)",
+              "31.4 (∼)",
+              "83.0 (∼)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "base pose 제어도 같은 양상을 보인다. ==result:스케일링을 적용한 power-optimized 정책은 달에서 2.2 W를 쓰며 최선의 baseline은 3.4 W이다==. ==caveat:화성과 Super-Earth에서는 medium 평가에 그치며==, Super-Earth에서는 스케일하지 않은 버전이 전력을 훨씬 적게 쓴다(83.0 W에 비해 31.4 W).",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "실제 로봇, 지구와 모사된 달"
+        },
+        {
+          "type": "text",
+          "md": "gravity-scaled baseline 보행 정책과 gravity-scaled power-optimized 보행 정책을 마찰이 높은 매트를 깐 평평한 면에서 실행하였다. ==caveat:이 장치는 진짜 달 중력이 아니다. 힘이 base에 하나만 작용하고 모터가 다리를 받쳐 든다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "실제 로봇 보행: 77 W standby를 제외한 추가 전력(W)",
+          "columns": [
+            "조건",
+            "Baseline",
+            "Power-optimized",
+            "감소율"
+          ],
+          "rows": [
+            [
+              "지구, 9.81 m/s²",
+              "30.4",
+              "23.4",
+              "23 %"
+            ],
+            [
+              "달 시험 환경, 1.62 m/s²",
+              "19.2",
+              "12.2",
+              "36 %"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "V",
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:power-optimized 정책은 두 조건 모두에서 baseline보다 전력을 적게 쓰며==, 지구에서 23 %(30.4 W에서 23.4 W) 달 환경에서 36 %(19.2 W에서 12.2 W) 줄었다. 방향은 시뮬레이션과 일치하지만 ==caveat:절대값은 맞지 않는다. 지구에서 시뮬레이션은 39.9 W이고 측정은 23.4 W이며 달에서는 3.93 W에 비해 12.2 W이다==.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            },
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Discussion",
+      "heading": "절감이 어디서 오는가, 스케일링 법칙은 어디서 무너지는가",
+      "kind": "conclusion",
+      "lead": "효율적인 정책은 base를 높이고 다리를 거의 곧게 펴서 걷고 이것이 지지 토크를 낮춘다. 스케일링 법칙은 저중력에서는 도움이 되지만 고중력에서는 수정이 필요하다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "base가 높으면 다리가 특이점 가까이에 놓이므로 관절이 몸을 지탱하는 데 필요한 토크가 줄어든다. 저자들은 이것을 절감의 주된 원천으로 꼽는다. 스케일링이 없으면 전력 보상으로 학습한 저중력 정책은 불규칙하고 매우 크고 빠른 다리 동작을 보인다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            },
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "스케일링이 바꾸는 정도는 baseline 정책이 power-optimized 정책보다 작다. 스케일하지 않은 보상이 Super-Earth에서 이겼으므로 저자들은 이 법칙을 다시 검토하고 더 넓은 중력 범위에서 시험해야 한다고 말한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:77 W의 standby 전력은 효율적인 달 보행의 추가 전력의 약 여섯 배이다==. 따라서 실제 임무에는 더 효율적인 온보드 전자장치도 필요하며 그중에서도 모터 제어기가 가장 중요하다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "스케일한 전력 보상은 저중력에서 작동하며 고중력과 연한 토양은 남은 과제이다",
+      "kind": "conclusion",
+      "lead": "전력 기반 보상은 두 과제 모두에서 효율적인 제어기를 만들지만 재조정하지 않으면 다른 중력 수준으로 잘 전이되지 않는다. 재조정은 Super-Earth의 경우 효율을 악화시킨다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "계획된 다음 단계는 다음과 같다.\n\n- 고중력에서도 효율을 유지하는 스케일링 법칙\n- 입상 지형에서의 중력 offload 시험\n- 질량이 비슷한 여러 로봇에 쓸 수 있고 offload 힘을 조절할 수 있는 장치",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 6
+            },
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "다른 중력에 맞춰 다시 학습할 때는 토크에 의존하는 페널티를 재조정한다. 1차 항은 g_E/g로 2차 항은 그 제곱으로 조정한다.",
+    "지구에서 튜닝한 전력 페널티는 저중력에서 너무 약하고 불규칙한 동작을 낳으므로 스케일하지 않고 재사용하면 표준 baseline보다 나빠질 수 있다.",
+    "지구 중력보다 높은 환경에서는 검증 없이 이 법칙을 쓰지 않는다. 19.62 m/s²에서는 스케일하지 않은 전력 보상이 훨씬 효율적이었다.",
+    "다리의 중력 보상을 feedforward 항으로 넣으면 base만 offload하는 장치로도 저중력 정책을 시험할 수 있다.",
+    "standby 전력이 77 W이므로 보행 효율은 이 로봇의 에너지 예산에서 작은 부분일 뿐이다."
+  ],
+  "limitations": [
+    {
+      "text": "스케일링은 Super-Earth에서 power-optimized 정책의 효율을 떨어뜨리므로 이 법칙은 시험한 전 범위에서 성립하지 않는다.",
+      "by": "author"
+    },
+    {
+      "text": "전력은 평평하고 단단한 지면에서만 측정했다. 거칠거나 입상인 지형에서의 경향은 가설이다.",
+      "by": "author"
+    },
+    {
+      "text": "장치는 base만 당기고 힘 조절이 없으며 최대 9.27 N의 수평 교란을 더한다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 시험은 gravity-scaled 정책끼리만 비교하므로 스케일링 자체의 이점은 시뮬레이션에서만 확인된다.",
+      "by": "reading"
+    },
+    {
+      "text": "정책 품질은 기준이 명시되지 않은 저자들의 시각적 평가이고 전력에 대한 실행 횟수, seed, 산포도 주어지지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "시뮬레이션 전력은 정책이 최소화하도록 학습한 모델과 같은 모델에서 나오므로 power-optimized 세트에 유리하다. 절대값은 하드웨어 측정과 뚜렷이 다르며 논문은 이를 논의하지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V는 power-optimized 보상이 두 과제와 모든 중력 수준에서 더 효율적이고 더 나은 정책을 냈다고 말한다. Table II에는 예외가 있다. 스케일하지 않으면 화성 보행(59.6 vs. 18.9 W)과 두 과제의 달에서 baseline보다 전력을 더 쓰고 스케일하면 Super-Earth 보행(172.3 vs. 121.7 W)에서 더 쓴다.",
+    "Section V는 최선의 power-optimized 정책이 모든 중력과 과제에서 정성 평가와 정량 평가 모두 최선의 baseline을 앞선다고 말한다. Table II에서는 지구, 화성, Super-Earth의 보행처럼 품질 평가가 동률인 경우가 여럿 있다.",
+    "초록은 이 접근이 시험한 모든 중력 수준에서 성공적으로 확장된다고 말하지만 결론은 Super-Earth의 경우 스케일링이 전력 효율을 악화시킨다고 말한다.",
+    "IMU 이력은 24개 값을 가진 8개 time step으로 서술되지만 인덱스 범위 t~t−8은 9개 step을 포함한다.",
+    "Eq. 3에서는 회생 파라미터가 클수록 제동 중 페널티가 커지는데 이는 회생 효율이 하는 일과 반대이다. 여기서는 파라미터를 0으로 두므로 영향이 없다."
+  ]
+}

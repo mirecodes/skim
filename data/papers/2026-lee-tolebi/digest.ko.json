@@ -1,0 +1,948 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "TOLEBI는 시뮬레이션에서 관절 고장을 주입하고 ==new:정책과 함께 학습하는 관절 상태 추정기==와 고장 시작 시점에 켜지는 보상을 사용해 휴머노이드 보행 정책을 학습한다. 시뮬레이션에서 ==result:평균 성공률은 관절 잠김에서 0.8127, 동력 상실에서 0.5267이며 baseline은 각각 0.0832와 0.2227이다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "다리 모터 하나를 잃은 biped는 사족보행 로봇보다 안정 여유가 훨씬 작아 곧바로 넘어질 수 있다. 학습 기반 고장 허용 제어기는 주로 사족보행 로봇을 대상으로 했고 모델 기반 제어기는 모델링한 고장만 다룬다.",
+    "proposal": "저자들은 강화학습 중에 관절을 한 번에 하나씩 마스킹하여 잠기거나 토크가 없는 상태로 만든다. ==new:GRU가 어느 관절이 고장인지 온라인으로 추정하고== 추가 행동이 보행 phase를 이동시킨다. 고장과 밀기 외란은 정책이 충분히 잘 걷게 된 뒤에야 추가한다.",
+    "validation": "정책은 4096개의 병렬 Isaac Gym 환경과 휴머노이드 TOCABI에서 평지 보행과 9 cm 계단 내려가기로 검증한다. ==result:두 고장 유형 모두에서 평균 성공률이 baseline을 넘는다==. ==caveat:고관절 roll 또는 무릎 pitch 관절이 동력을 잃으면 성공률은 0.0000에 머문다==."
+  },
+  "contributions": [
+    "모터 고장 상황에서 biped가 걷도록 하는 학습 프레임워크로 저자들은 ==new:biped 대상 최초의 학습 기반 프레임워크==라고 주장한다. 시뮬레이션 고장과 단계별 curriculum을 결합한다.",
+    "==new:정책과 동시에 학습되는== 관절 상태 추정기로 별도의 학습 단계가 없다.",
+    "궤적 모방, 접촉력 추종, 종료 페널티로 이루어진 fallibility reward로 정상 보행을 유지하는 것을 목표로 한다."
+  ],
+  "terms": [
+    {
+      "term": "Joint locking",
+      "definition": "액추에이터가 고착되어 관절이 움직이지 못하는 고장이다. 고장 순간의 관절 각도를 유지하는 PD 토크로 모사한다."
+    },
+    {
+      "term": "Power loss",
+      "definition": "관절이 자유롭게 움직이지만 토크를 내지 못하는 고장이다. 토크 명령을 0으로 설정하여 모사한다."
+    },
+    {
+      "term": "Joint status vector",
+      "definition": "추정기가 내놓는 13개의 값이다. 첫 값은 시스템 전체가 정상인지를 나타내고 나머지 12개는 각 다리 모터의 상태를 나타낸다. 출력이 0.7을 넘으면 해당 관절을 고장으로 본다."
+    },
+    {
+      "term": "Phase modulation",
+      "definition": "매 스텝 보행 phase에 더해지는 추가 정책 행동이다. 정책이 보행 주기의 일부를 빠르게 하거나 느리게 할 수 있다."
+    },
+    {
+      "term": "Fallibility rewards",
+      "definition": "고장 상황을 위한 세 가지 보상 항으로 궤적 모방, 접촉력 추종, 종료 페널티이다. 뒤의 두 항은 고장이 도입되기 전에는 가중치가 0이다."
+    },
+    {
+      "term": "Baseline",
+      "definition": "Kim et al. (2023)의 토크 기반 강화학습 정책이며 논문의 참고문헌 [16]이다."
+    },
+    {
+      "term": "Success rate",
+      "definition": "4096개의 병렬 시뮬레이션 환경 중 에피소드가 20초 이상 지속된 비율이다."
+    },
+    {
+      "term": "RMSE and MBE",
+      "definition": "명령 base 속도와 실제 base 속도 사이의 제곱평균제곱근 오차(root mean square error)와 평균 편향 오차(mean bias error)이다. MBE는 부호를 유지하므로 음수 값은 한 방향으로의 체계적 편차를 뜻한다."
+    },
+    {
+      "term": "TOCABI",
+      "definition": "실험에 사용한 100 kg 휴머노이드 로봇이다. 정책은 12개의 다리 관절을 제어한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.21,
+        "x1": 0.916,
+        "y1": 0.415
+      },
+      "what": "한 장으로 보는 아이디어로 시뮬레이션에서의 고장 주입과 실제 로봇의 고장 상태 보행을 보여 준다.",
+      "howToRead": "왼쪽은 모터 고장이 있는 시뮬레이션 학습이다. 화살표는 sim-to-real 전이를 뜻한다. 오른쪽은 실제 과제 두 가지로 직진 보행과 계단 내려가기이다. 노란 표시는 고장 난 모터이다.",
+      "finding": "고장을 주입해 학습한 하나의 정책을 실제 과제 두 가지에 모두 사용한다.",
+      "originalCaption": "Fig. 1: TOLEBI, A framework for learning fault-tolerant bipedal locomotion. Motor failures are injected during training in simulation to learn a fault-tolerant locomotion policy, and the policy is transferred to the real humanoid robot.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.072,
+        "x1": 0.908,
+        "y1": 0.302
+      },
+      "what": "학습과 배포 시 관측에서 관절 토크까지 이어지는 전체 파이프라인이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 녹색 GRU가 관측을 13개의 관절 상태 값으로 바꾸고 이 값은 관측 이력에 합쳐진다. 분홍색 정책은 12개의 토크와 phase 행동을 출력한다. 어두운 상자에서는 행동 하나가 마스킹되고(빨간색) 연한 파란 상자에서는 행동이 실제 로봇으로 곧바로 전달된다.",
+      "finding": "추정된 관절 상태는 정책의 입력이며 마스킹은 시뮬레이션에서만 일어난다.",
+      "originalCaption": "Fig. 2: Schematic description of the framework TOLEBI (faulT-tOlerant Learning framEwork for Bipedal locomotIon). A joint status estimator processes proprioceptive observations to infer joint status, storing the results in the observation history for policy training. During simulation, motor failure scenarios mask the corresponding actions, enabling robust fault-tolerant policy learning. The trained policy is deployed on the real humanoid robot for fault-tolerant locomotion.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.513,
+        "x1": 0.916,
+        "y1": 0.732
+      },
+      "what": "모터 고장 시 fallibility reward가 없을 때와 있을 때의 수직 발 접촉력이다.",
+      "howToRead": "왼쪽은 보상이 없는 경우이고 오른쪽은 있는 경우이다. 파란색은 오른발 주황색은 왼발이며 점선 기준선은 오른쪽 그래프에만 나타난다. 아래쪽 그래프는 보행 phase를 보여 준다. 착지 시 스파이크의 높이를 비교한다.",
+      "finding": "==result:보상을 쓰면 약 2000 N의 착지 스파이크가 사라지고== 힘이 기준선을 대체로 따른다.",
+      "originalCaption": "Fig. 3: Effect of the fallibility rewards. The reward mitigates early-contact impacts under motor failures and reduces impulsive forces that can reach up to 2000 N on the 100 kg robot TOCABI in real-world experiments.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.065,
+        "x1": 0.916,
+        "y1": 0.244
+      },
+      "what": "정상 상태와 고장 상태에서 직진 보행하는 실제 로봇의 base 속도이다.",
+      "howToRead": "왼쪽은 선속도 오른쪽은 각속도이다. 검은 점선은 명령이다. 실선은 정상 상태와 제안 방법을 쓴 고장 상태이고 점선은 같은 고장에서 방법을 쓰지 않은 경우이다.",
+      "finding": "==result:제안 방법을 쓰면 로봇이 0.3 m/s 근처로 계속 움직이지만 쓰지 않으면 속도가 0 근처이거나 그 아래에 머문다== 그리고 궤적이 일찍 끝난다.",
+      "originalCaption": "Fig. 4: Comparison of linear and angular velocity tracking performance in real-world experiments under different motor failure scenarios. The plots show base linear velocity (left) and base angular velocity (right) over time for the commanded velocity, healthy case, and motor failure cases (locked joint, power loss) with and without the proposed method. The results demonstrate that the proposed approach maintains stable velocity tracking even under motor failures.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.7,
+        "x1": 0.914,
+        "y1": 0.861
+      },
+      "what": "모터 고장 상태에서 MuJoCo와 실제 로봇이 계단을 내려가는 장면이다.",
+      "howToRead": "위쪽 줄은 MuJoCo이고 아래쪽 줄은 실제 로봇이다. 시간은 왼쪽에서 오른쪽으로 흐른다.",
+      "finding": "두 환경 모두에서 로봇이 계단을 내려간다. 그림은 어느 관절이 고장 났는지 밝히지 않는다.",
+      "originalCaption": "Fig. 5: Validation of stair descent under motor failure conditions. TOLEBI enables the humanoid robot TOCABI to successfully perform stair descent in both MuJoCo simulation and real-world experiments.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "biped에는 왜 전용 고장 허용 제어기가 필요한가?",
+      "kind": "intro",
+      "lead": "biped는 한쪽 다리에 고장이 나면 금방 넘어지며 사족보행 로봇의 해법을 그대로 쓸 수 없다. 논문은 관절 상태의 온라인 추정과 함께 보행과 고장 대응을 동시에 학습하자고 제안한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "외란과 하드웨어 고장은 보행 중에 예고 없이 나타날 수 있다. 다리 하나가 약해진 사족보행 로봇에게는 다른 다리 세 개가 남아 있다. biped는 그렇지 않아서 같은 고장으로도 균형을 잃을 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "모델 기반 제어기는 고장을 명시적으로 포함하지만 모델링한 경우에만 작동한다. 학습 기반 제어기는 더 유연하지만 보지 못한 데이터에서는 동작을 예측하기 어렵다. 저자들은 이 유연성을 유지하면서 고장을 학습 과정의 일부로 만들고자 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 계획을 보여 준다. ==new:시뮬레이션에서 모터 고장을 주입하여 휴머노이드를 위한 보행 정책 하나를 학습하고== 이를 실제 로봇 TOCABI로 옮겨 평지 보행과 계단 내려가기에 사용한다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "고장 허용성은 사족보행 로봇에서 연구되었고 biped에서는 연구되지 않았다",
+      "kind": "related",
+      "lead": "강화학습은 이미 견고한 biped 보행을 가능하게 했고 사족보행 로봇을 위한 고장 허용 학습도 이미 존재한다. 논문은 이 두 흐름을 결합한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "기존의 고장 허용 보행 연구는 두 갈래로 나뉜다.\n\n- **Model-based** 방법은 사족 및 육족 로봇을 위한 대체 보행 패턴을 설계하거나 자세 최적화와 whole-body control을 사용한다. 수작업 모델링이 많이 필요하고 확장성이 낮다.\n- **Learning-based** 방법은 강화학습, 메타러닝, curriculum, 무작위 관절 마스킹, 멀티태스크 학습을 사용한다. 대부분 사족보행 로봇을 대상으로 한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 세 가지 기여를 주장한다. curriculum을 갖춘 biped용 고장 허용 프레임워크, ==new:정책과 동시에 학습되는 상태 추정기==, 정상 보행을 유지하는 fallibility reward이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Preliminaries",
+      "heading": "어떤 고장을 다루는가?",
+      "kind": "background",
+      "lead": "고장 상황의 보행은 유한 구간에서 할인 보상을 최대화하는 Markov decision process로 정식화된다. 움직이지 못하는 관절과 토크를 내지 못하는 관절의 두 가지 고장을 고려한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "고장은 무언가 액추에이터를 막는 외부 원인이나 전기적 또는 제어 결함이 전력이나 명령을 끊는 내부 원인에서 비롯된다. 논문은 이를 두 경우로 단순화한다.\n\n- **Joint locking**: 관절이 고착된다.\n- **Power loss**: 관절은 자유롭게 움직이지만 토크가 없다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "TOLEBI - A Fault-Tolerant Learning Framework for Bipedal Locomotion",
+      "heading": "관절을 마스킹하고 상태를 추정하여 보행을 적응시킨다",
+      "kind": "method",
+      "lead": "정책은 고유수용 감각과 추정된 관절 상태를 입력받아 다리 토크와 보행 phase 이동량을 출력한다. 고장과 밀기 외란은 단계적으로 추가되며 고장이 시작되면 추가 보상이 강한 착지와 넘어짐을 억제한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "개요"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 전체 루프를 보여 준다. 추정기는 고유수용 감각을 읽고 관절 상태를 관측에 추가한다. 이력 버퍼는 stride 2로 최근 10개 항목을 보관하여 적은 비용으로 정책에 단기 기억을 제공한다. 정책은 Isaac Gym에서 PPO로 학습한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "입력: 51개 값의 상태"
+        },
+        {
+          "type": "text",
+          "md": "상태는 다음으로 구성된다.\n\n- base 자세 (3)\n- 다리 관절 위치 (12)와 속도 (12)\n- 보행 phase의 sine과 cosine (2)\n- 명령 속도 (3)와 base 속도 (6)\n- 추정된 관절 상태 (13)",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 3
+            },
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "고장 시뮬레이션"
+        },
+        {
+          "type": "text",
+          "md": "각 학습 iteration에서 환경의 90%에 고장이 주어진다. 잠김과 동력 상실은 같은 확률이며 고장 관절은 12개의 다리 관절에서 균등하게 뽑는다. ==caveat:한 번에 한 관절만 고장 난다==. 정책이 토크를 직접 출력하므로 해당 관절의 토크를 덮어써서 고장을 모사한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_j=\\begin{cases}K_p\\,(q_j^0-q_j)-K_d\\,\\dot q_j, & \\text{if joint locking}\\\\ 0, & \\text{if power loss}\\\\ \\tau_j, & \\text{otherwise}\\end{cases}",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\tau_j",
+              "meaning": "관절 j의 토크 명령"
+            },
+            {
+              "symbol": "q_j^0",
+              "meaning": "고장 순간의 관절 위치"
+            },
+            {
+              "symbol": "q_j,\\ \\dot q_j",
+              "meaning": "현재 관절 위치와 속도"
+            },
+            {
+              "symbol": "K_p,\\ K_d",
+              "meaning": "미리 정해진 비례 및 미분 gain이며 값은 보고되지 않았다"
+            }
+          ],
+          "purpose": "학습 중에 정상 관절을 잠긴 관절 또는 동력이 없는 관절로 바꾼다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "관절 상태 추정"
+        },
+        {
+          "type": "text",
+          "md": "추정기는 hidden size 128과 learning rate 10⁻⁴를 갖는 단일 층 GRU이다. 실제 마스킹 인덱스를 정답으로 하는 binary cross-entropy loss로 학습하며 ==new:별도의 단계 없이 정책과 병렬로 학습한다==. 출력이 0.7을 넘으면 해당 관절을 고장으로 표시한다. ==caveat:잠김과 동력 상실은 구분하지 못한다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "출력: 12개의 토크와 phase 이동"
+        },
+        {
+          "type": "text",
+          "md": "정책은 13개 행동에 대한 Gaussian의 평균을 출력한다. 12개는 관절 토크이다. 마지막 하나는 보행 phase를 이동시키므로 모터가 고장 나면 정책이 걸음 타이밍을 바꿀 수 있으며 예를 들어 약해진 다리의 stance를 줄일 수 있다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "3",
+              "page": 4
+            },
+            {
+              "section": "V-C",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi_{t+1}=\\left(\\phi_t+\\frac{\\Delta t}{T_{ref}}+a_{\\delta\\phi,t}\\right)\\bmod 1.0",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\phi_t",
+              "meaning": "0에서 1까지 순환하는 보행 phase"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "시간 간격 (논문에 정의되어 있지 않다)"
+            },
+            {
+              "symbol": "T_{ref}",
+              "meaning": "기준 보행 주기 (논문에 정의되어 있지 않다)"
+            },
+            {
+              "symbol": "a_{\\delta\\phi,t}",
+              "meaning": "정책의 phase modulation 행동"
+            }
+          ],
+          "purpose": "보행 시계를 정해진 기본 속도로 진행시키고 정책이 정한 보정값을 더한다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "보상"
+        },
+        {
+          "type": "text",
+          "md": "전체 보상은 세 그룹을 더한 것이다.\n\n- **Task**: 명령 속도를 추종하고 발 접촉을 보행 주기에 맞춘다.\n- **Regulation**: 몸통을 세우고 토크, 관절 움직임, 접촉력과 이들의 급격한 변화를 제한한다.\n- **Fallibility**: 고장 상태의 보행을 위한 그룹이며 아래에 설명한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "table": "I",
+              "equation": "4-6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{fall}=w_q r_q+w_{f,ref}\\,r_{f,ref}+w_T r_T",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "r_q",
+              "meaning": "궤적 모방: 정상 관절 궤적에 가깝게 유지한다"
+            },
+            {
+              "symbol": "r_{f,ref}",
+              "meaning": "접촉력 추종: 기준 수직 발 힘을 따른다"
+            },
+            {
+              "symbol": "r_T",
+              "meaning": "종료 지표: 넘어짐이나 자기 충돌로 에피소드가 끝난다"
+            },
+            {
+              "symbol": "w_q",
+              "meaning": "정상 phase와 고장 phase 모두 0.35"
+            },
+            {
+              "symbol": "w_{f,ref}",
+              "meaning": "정상 phase에서 0.0, 고장 phase에서 0.3"
+            },
+            {
+              "symbol": "w_T",
+              "meaning": "정상 phase에서 0.0, 고장 phase에서 -100.0"
+            }
+          ],
+          "purpose": "자연스러운 보행을 유지하고 이른 발 접촉을 완화하며 고장이 활성화되면 넘어짐에 페널티를 준다."
+        },
+        {
+          "type": "text",
+          "md": "사족보행 로봇의 아이디어 두 가지는 여기서 통하지 않았다. 모방 보상을 없애면 웅크린 보행이 나왔고 이는 실제 로봇으로 전이되지 않았다. 고장 난 다리를 들어 올리도록 보상하면 biped가 다른 다리로 뛰어야 한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Curriculum"
+        },
+        {
+          "type": "text",
+          "md": "고장에 일찍 노출시키면 학습이 불안정해졌으므로 평균 에피소드 길이에 따라 난이도를 높인다.\n\n1. 고장 없는 정상 보행.\n2. 20초 초과: 모터 고장이 시작되고 fallibility 가중치가 바뀐다.\n3. 24초 초과: base에 밀기 외란이 추가된다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "실제 로봇으로의 전이"
+        },
+        {
+          "type": "text",
+          "md": "명령, 밀기 외란, base 속도 노이즈를 무작위화하며 질량, 관성, 모터 상수, 마찰, 감쇠, 구동 지연도 마찬가지이다. 범위는 Appendix에 있다.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experimental Results",
+      "heading": "어떤 고장에서 살아남으며 실제 로봇에서도 작동하는가?",
+      "kind": "experiment",
+      "lead": "전체 방법은 두 고장 유형 모두에서 평균 성공률이 가장 높고 ablation 중 속도 오차가 가장 낮다. 고관절 roll이나 무릎 pitch의 동력 상실은 한 번도 견디지 못하며 실제 로봇의 증거는 정성적이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline [16]",
+              "definition": "Kim et al. (2023)의 토크 기반 강화학습 정책이다."
+            },
+            {
+              "name": "마스킹 + 추정",
+              "definition": "관절 마스킹과 상태 추정으로 학습했지만 curriculum과 fallibility reward는 없는 정책이다."
+            },
+            {
+              "name": "Full (TOLEBI)",
+              "definition": "마스킹과 추정에 curriculum과 fallibility reward를 더한 것이다."
+            },
+            {
+              "name": "Ablations",
+              "definition": "전체 방법에서 한 요소를 뺀 것으로 관절 상태 관측, fallibility rewards, phase modulation, curriculum 중 하나이다."
+            },
+            {
+              "name": "시뮬레이션 시나리오",
+              "definition": "정상 상태와 고장 관절 하나로 hip yaw, hip roll, hip pitch, knee pitch, ankle pitch, ankle roll 중 하나가 잠기거나 동력을 잃은 경우이다."
+            },
+            {
+              "name": "실제 시나리오",
+              "definition": "명령 0.3 m/s로 직진하는 TOCABI와 9 cm 계단을 내려가는 TOCABI이다. 고장 관절과 시행 횟수는 보고되지 않았다."
+            },
+            {
+              "name": "지표",
+              "definition": "Success rate: 4096개 병렬 환경에서 20초 이상 지속된 에피소드의 비율이다. 선속도와 각속도의 RMSE와 MBE는 고장 시나리오에 대해 평균한 값이다."
+            },
+            {
+              "name": "학습 설정",
+              "definition": "256개 ReLU 유닛의 은닉층 두 개를 가진 actor와 critic, 4096개 환경, 시뮬레이션 500 Hz와 제어 250 Hz, 최대 32초 에피소드, iteration당 16,384개 샘플, mini-batch 크기 128, learning rate 10⁻⁵에서 3 × 10⁻⁶까지이다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "시뮬레이션 고장에서의 성공률"
+        },
+        {
+          "type": "results",
+          "title": "Isaac Gym에서의 성공률",
+          "columns": [
+            "시나리오",
+            "Baseline [16]",
+            "마스킹 + 추정",
+            "Full (TOLEBI)"
+          ],
+          "rows": [
+            [
+              "정상",
+              "0.9893",
+              "0.5237",
+              "0.9624"
+            ],
+            [
+              "잠김: hip yaw",
+              "0.2378",
+              "0.7063",
+              "0.9194"
+            ],
+            [
+              "잠김: hip roll",
+              "0.0000",
+              "0.6956",
+              "0.7974"
+            ],
+            [
+              "잠김: hip pitch",
+              "0.0000",
+              "0.3406",
+              "0.7073"
+            ],
+            [
+              "잠김: knee pitch",
+              "0.1462",
+              "0.4856",
+              "0.8130"
+            ],
+            [
+              "잠김: ankle pitch",
+              "0.0000",
+              "0.2683",
+              "0.6440"
+            ],
+            [
+              "잠김: ankle roll",
+              "0.1150",
+              "0.5398",
+              "0.9951"
+            ],
+            [
+              "잠김: 평균",
+              "0.0832",
+              "0.5060",
+              "0.8127"
+            ],
+            [
+              "동력 상실: hip yaw",
+              "0.6187",
+              "0.8989",
+              "0.9753"
+            ],
+            [
+              "동력 상실: hip roll",
+              "0.0000",
+              "0.0000",
+              "0.0000"
+            ],
+            [
+              "동력 상실: hip pitch",
+              "0.0000",
+              "0.5647",
+              "0.5784"
+            ],
+            [
+              "동력 상실: knee pitch",
+              "0.0000",
+              "0.0000",
+              "0.0000"
+            ],
+            [
+              "동력 상실: ankle pitch",
+              "0.0000",
+              "0.5205",
+              "0.6189"
+            ],
+            [
+              "동력 상실: ankle roll",
+              "0.7173",
+              "0.7949",
+              "0.9873"
+            ],
+            [
+              "동력 상실: 평균",
+              "0.2227",
+              "0.4632",
+              "0.5267"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 7,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "관절이 잠긴 경우 ==result:평균 성공률이 baseline의 0.0832에서 0.8127로 오른다==. 동력 상실에서는 0.2227에서 0.5267로 오른다. ==caveat:고관절 roll이나 무릎 pitch의 동력 상실에서는 어떤 방법도 살아남지 못하므로== 이 평균에는 작동하는 관절과 항상 실패하는 관절이 섞여 있다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "마스킹과 추정만으로는 정상 보행이 나빠져 성공률이 0.5237이다. ==result:curriculum과 fallibility reward를 더하면 0.9624로 회복되며== baseline의 0.9893보다 약간 낮다. 두 요소를 함께 추가했으므로 이 표만으로는 각각의 효과를 구분할 수 없다.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "각 요소의 기여"
+        },
+        {
+          "type": "results",
+          "title": "한 요소를 제거했을 때의 속도 추종 오차",
+          "columns": [
+            "조건",
+            "선속도 RMSE [m/s]",
+            "선속도 MBE [m/s]",
+            "각속도 RMSE [rad/s]",
+            "각속도 MBE [rad/s]"
+          ],
+          "rows": [
+            [
+              "관절 상태 관측 제거",
+              "0.1795",
+              "-0.0512",
+              "0.2074",
+              "-0.0831"
+            ],
+            [
+              "fallibility rewards 제거",
+              "0.1529",
+              "-0.0450",
+              "0.1911",
+              "-0.0799"
+            ],
+            [
+              "phase modulation 제거",
+              "0.2190",
+              "-0.1585",
+              "0.1499",
+              "-0.0614"
+            ],
+            [
+              "curriculum 제거",
+              "0.2017",
+              "-0.0411",
+              "0.1320",
+              "-0.0559"
+            ],
+            [
+              "Full (TOLEBI)",
+              "0.0833",
+              "-0.0346",
+              "0.1110",
+              "-0.0016"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:전체 방법의 선속도 RMSE는 0.0833 m/s이며 가장 좋은 ablation은 0.1529 m/s이다==. Table III과 저자들의 설명은 다음을 보여 준다.\n\n- phase modulation이 없으면 정책이 손상된 다리의 stance를 줄이지 못한다. 선속도 오차가 가장 크다.\n- 관절 상태가 없으면 각속도 오차가 모든 ablation 중 가장 크다. 저자들은 정상 조건에서 특히 낮은 성능을 보였다고 보고한다.\n- curriculum이 없으면 정상 상태에서도 로봇이 발을 제대로 들어 올리지 않는다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "III",
+              "page": 6
+            },
+            {
+              "section": "V-C",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 fallibility reward가 착지에 미치는 효과를 보여 준다. 보상이 없으면 이른 접촉이 100 kg 로봇에 최대 2000 N의 충격량을 만든다. ==result:보상을 쓰면 가장 높은 피크가 ~1300 N이다 (Fig. 3)==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "실제 로봇: 직진 보행"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 명령 0.3 m/s에서의 실행을 비교한다. ==result:제안 방법을 쓰면 관절이 잠겼든 동력을 잃었든 표시된 8초 동안 로봇이 명령 근처로 계속 걷는다==. 방법을 쓰지 않으면 로봇이 꾸준히 전진하지 못하며 궤적이 ~3.8초와 ~2.2초에서 멈춘다 (Fig. 4). ==caveat:오차 값과 시행 횟수는 제시되지 않았다==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "실제 로봇: 계단 내려가기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5와 같이 로봇은 관절이 잠기거나 동력을 잃은 상태에서도 MuJoCo와 실제 환경에서 9 cm 계단을 내려갔다. ==result:계단에 특화된 학습 없이도 작동했다==. ==caveat:성공률은 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "단일 고장은 처리하며 동시 다발 고장은 이후 과제로 남는다",
+      "kind": "conclusion",
+      "lead": "관절 마스킹, 상태 추정, 단계별 curriculum을 통해 모터 하나가 고장 난 상태로 걷고 TOCABI로 전이되는 정책을 얻는다. 여러 고장의 동시 발생과 비정형 지형은 아직 열려 있다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 이 정책이 실제 로봇의 직진 보행과 계단 내려가기에서 joint locking과 power loss를 처리한다고 결론짓는다. 이후 여러 고장의 동시 발생과 비정형 환경으로 확장할 계획이다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            },
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "어떤 파라미터를 얼마나 무작위화했는가?",
+      "kind": "appendix",
+      "lead": "명령, 밀기 외란, 센서 노이즈는 로봇의 물리 파라미터와 함께 무작위화된다. 대부분의 물리 파라미터는 0.6에서 1.4의 범위를 사용한다.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "무작위화 범위 (균등 분포)",
+          "columns": [
+            "파라미터",
+            "범위"
+          ],
+          "rows": [
+            [
+              "명령 선속도 x",
+              "[-0.3, 0.6] m/s"
+            ],
+            [
+              "명령 선속도 y",
+              "[-0.3, 0.3] m/s"
+            ],
+            [
+              "명령 각속도",
+              "[-0.5, 0.5] rad/s"
+            ],
+            [
+              "밀기 힘",
+              "[50, 250] N"
+            ],
+            [
+              "밀기 지속 시간",
+              "[0.1, 1] s"
+            ],
+            [
+              "Base 선속도 노이즈",
+              "[-0.025, 0.025] m/s"
+            ],
+            [
+              "Base 각속도 노이즈",
+              "[-0.02, 0.02] rad/s"
+            ],
+            [
+              "링크 질량",
+              "[0.6, 1.4] kg"
+            ],
+            [
+              "링크 관성",
+              "[0.6, 1.4] kg·m²"
+            ],
+            [
+              "링크 무게중심",
+              "[0.6, 1.4] m"
+            ],
+            [
+              "모터 상수",
+              "[0.9, 1.1]"
+            ],
+            [
+              "관절 마찰",
+              "[0.6, 1.4] N·m"
+            ],
+            [
+              "관절 감쇠",
+              "[0.6, 1.4] N·m·s/rad"
+            ],
+            [
+              "구동 지연",
+              "[0.5, 1.5] ms"
+            ]
+          ],
+          "source": {
+            "section": "Appendix A",
+            "table": "IV",
+            "page": 8
+          }
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "처음부터 고장을 넣어 학습하면 정상 보행이 나빠진다. 정책이 잘 걷게 된 뒤에 고장을 도입하면 그 손실 대부분을 피할 수 있다.",
+    "biped에서는 정책이 보행 타이밍을 바꿀 수 있는 것이 중요하다. 이것이 없으면 선속도 추종 오차가 모든 ablation 중 가장 컸다.",
+    "시뮬레이터가 제공하는 고장 라벨로 지도 학습하는 작은 GRU를 별도 학습 단계 없이 정책과 함께 학습할 수 있다.",
+    "기준 동작을 없애거나 고장 난 다리를 들어 올리는 등 사족보행 로봇의 요령은 biped에 그대로 적용되지 않는다.",
+    "전체 방법에서는 평균적으로 잠긴 관절이 동력을 잃은 관절보다 견디기 쉽지만 모든 관절에서 그런 것은 아니다. 토크가 없는 hip roll과 knee pitch는 여전히 해결되지 않았다."
+  ],
+  "limitations": [
+    {
+      "text": "한 번에 고장 난 관절 하나만 다루며 여러 고장의 동시 발생은 향후 과제이다.",
+      "by": "author"
+    },
+    {
+      "text": "비정형 환경에서의 보행은 향후 과제로 남겨 두었다.",
+      "by": "author"
+    },
+    {
+      "text": "hip roll과 knee pitch의 동력 상실에서 성공률이 0.0000이다. 논문은 전체 방법에서 이 문제를 논의하지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "관절 상태 추정기의 정확도와 검출 지연은 보고되지 않아 추정기의 품질은 ablation을 통해서만 판단할 수 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "실제 로봇 결과는 단일 궤적과 사진이다. 고장 관절, 시행 횟수, 실패는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "유일한 외부 baseline은 논문이 고장 대응용으로 학습했다고 기술하지 않은 정책이다. 사족보행 로봇에서 가져온 고장 허용 방법은 표에서 비교되지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V-C는 관절 상태를 제거하면 정상 조건에서 가장 크게 나빠진다고 하지만 Table III은 고장 시나리오에 대한 평균이며 정상 상태의 값은 없다.",
+    "Section V-C는 phase modulation을 제거하면 모든 ablation 중 MBE가 가장 높다고 하지만 이는 선속도에만 해당한다. 각속도에서는 관절 상태를 제거한 경우의 MBE가 가장 크다 (-0.0831 대 -0.0614).",
+    "Section V-D는 Fig. 4에서 시뮬레이션과 실제 실험의 비교를 설명하지만 그림과 캡션에는 실제 데이터만 있다.",
+    "궤적 모방은 고장을 위한 fallibility reward로 나열되어 있지만 Table I은 정상 phase에서도 같은 가중치 0.35를 준다.",
+    "Table IV는 링크 질량, 관성, 무게중심을 각각 kg, kg·m², m 단위의 [0.6, 1.4]로 제시한다. 절대값보다 배율로 보이지만 논문은 이를 명확히 밝히지 않는다."
+  ]
+}

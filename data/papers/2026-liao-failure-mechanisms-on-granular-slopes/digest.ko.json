@@ -1,0 +1,784 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "기울일 수 있는 입상체 베드 위에서 소형 hexapod로 실험해 ==new:경사진 모래의 전단 강도를 anchoring 시간과 보폭에 연결하는 힘 평형 모델==을 제시한다. ==result:속도는 평평한 모래의 15.7 cm/s에서 20도의 4.98 cm/s로 떨어지며==, 저자들은 이 손실의 원인을 더 깊은 침하가 아니라 늦은 anchoring과 뒤로 미끄러짐으로 해석한다.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "다리 달린 로봇은 모래 경사면에서 느려지거나 미끄러지거나 갇힌다. 기존 모델은 평평한 모래에서의 속도를 관입 깊이로 설명하지만 경사면을 다룬 로봇 연구 대부분은 힘을 직접 분해하지 않았다. 그래서 실패의 원인이 침하인지 전단 지지력 부족인지 불분명했다.",
+    "proposal": "저자들은 여러 경사각에서 입상체 베드의 법선 저항과 전단 저항을 측정한다. 이어서 ==new:가해지는 전단력과 저항하는 전단력의 평형으로 다리가 anchoring되는 시점을 예측하고==, 그 시간으로부터 미끄러짐, 보폭, 실패 지도를 도출한다.",
+    "validation": "C자형 다리를 가진 350 g 로봇이 0도에서 24도까지 다섯 가지 각도의 유리구슬 위를 올라간다. ==result:법선 저항은 경사에 따라 거의 변하지 않지만 20도의 전단력은 평평한 경우의 약 40%이다==. ==caveat:실패 지도는 모델 출력이며 로봇을 실제로 실패 상태까지 몰아 검증하지는 않았다==."
+  },
+  "contributions": [
+    "0도에서 24도까지 기울일 수 있는 동일한 입상체 베드에서 로봇 속도와 ==new:법선 저항 및 전단 저항을 짝지어 측정==했다.",
+    "경사가 관입 저항이 아니라 전단 저항을 약화시킨다는 증거를 제시했다. 따라서 침하는 속도 손실의 주된 원인일 가능성이 낮다.",
+    "전단 강도에서 anchoring 시간, 뒤로 미끄러짐, 순 보폭까지 이어지는 닫힌 형태의 모델을 세웠다.",
+    "지형 강도, 경사, 로봇 질량에 따라 ==new:침하 실패, 미끄러짐 실패, 준안정, 성공적 보행을 구분하는== 상 다이어그램을 만들었다."
+  ],
+  "terms": [
+    {
+      "term": "Anchoring time (t1)",
+      "definition": "착지 후 뒤로 미끄러짐이 더 이상 가속하지 않는 시점이다. 모델에서는 다리가 충분히 깊이 들어가 모래가 전단 하중을 지탱하는 순간이다."
+    },
+    {
+      "term": "Solidification",
+      "definition": "저항력이 하중과 같아질 때까지 입상체가 다리 아래에서 항복하며 흐르는 현상이다. 이후 국소적으로 다리가 밀 수 있는 고체처럼 거동한다."
+    },
+    {
+      "term": "kn",
+      "definition": "법선 관입 저항으로 단위 접촉 면적당 깊이에 대한 힘의 기울기이며 단위는 N/cm³이다. 힘은 kn에 깊이와 면적을 곱한 값이다."
+    },
+    {
+      "term": "ks",
+      "definition": "N/cm³ 단위의 유효 전단 강도이다. 전단력은 ks에 다리 폭과 깊이의 제곱을 곱한 값이다."
+    },
+    {
+      "term": "dn and ds",
+      "definition": "법선 평형 깊이와 전단 평형 깊이이다. 모래가 법선 하중(dn) 또는 전단 하중(ds)을 지탱하려면 다리가 얼마나 깊이 들어가야 하는지를 나타낸다."
+    },
+    {
+      "term": "s1, s2 and s",
+      "definition": "anchoring 전에 뒤로 미끄러진 거리, 추진 중 앞으로 나아간 변위, 순 보폭 s = s2 - s1이다."
+    },
+    {
+      "term": "Rotary walking",
+      "definition": "평평한 모래 위 C자형 다리에 대한 기존 모델이다. 다리는 모래가 고체화될 때까지 가라앉은 뒤 단단해진 지면을 중심으로 회전한다. 침하가 깊을수록 보폭은 짧아진다."
+    },
+    {
+      "term": "Metastable regime",
+      "definition": "예측된 순 보폭이 0보다 크고 다리 반지름 하나보다 작은 구간이다. 다음 발디딤이 흐트러진 모래에 놓이므로 로봇이 실패할 때까지 보폭이 줄어들 것으로 예상된다."
+    },
+    {
+      "term": "Angle of repose",
+      "definition": "입상체가 안정적으로 유지되는 가장 가파른 경사이다. 준비한 베드에서는 25도에 가까우며 실험을 24도에서 멈춘 이유이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "setup",
+      "page": 2,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.065,
+        "x1": 0.925,
+        "y1": 0.345
+      },
+      "what": "hexapod, 다리 형상, 기울일 수 있는 유동화 베드이다.",
+      "howToRead": "패널 a는 로봇이다. 패널 b는 다리 반지름 R, 힙 높이 h, 관입 깊이 d, 경사각 θ를 정의한다. 패널 c는 베드이며 매 실험 전에 아래에서 공기를 불어 넣어 입자를 초기화한다.",
+      "finding": "같은 베드가 모든 경사각에서 재현 가능하고 느슨하게 채워진 표면을 제공한다.",
+      "originalCaption": "Fig. 2. Robot and experimental setup for studying locomotion on granular slopes. (a) Hexapedal robot used in this study. (b) Diagram illustrating the key parameters of robot leg. Here R denotes robot leg radius, d denotes the leg penetration depth, ω denotes the leg angular velocity, and h denotes the hip height, measured as the distance from the leg axle to the bottom of the robot body. (c) Schematic of the tiltable granular trackway for testing robot locomotion on sand. In b and c, θ denotes the slope angle of the granular incline.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.07,
+        "x1": 0.9,
+        "y1": 0.43
+      },
+      "what": "다섯 가지 경사각에서의 등반 속도와 한 걸음의 네 단계이다.",
+      "howToRead": "패널 a는 경사에 따른 평균 속도이다. 패널 b는 한 보행 주기 동안의 속도이며 보라, 빨강, 주황, 초록, 파랑은 각각 0, 10, 15, 20, 24도이고 0 미만의 값은 아래로 미끄러짐을 뜻한다. 패널 c와 d는 각 단계를 15도에서 찍은 사진과 도식으로 보여 준다.",
+      "finding": "경사면에서는 착지 후 속도가 먼저 음수가 되고 ==result:뒤로 미끄러짐은 경사가 가파를수록 오래 지속되는 반면 이후의 속도 상승은 모든 각도에서 비슷해 보인다==.",
+      "originalCaption": "Fig. 3. Robot locomotion on sand slopes of varying inclinations. (a) Average robot up-slope speed as a function of slope angle. (b) Experimentally-measured robot speed vs. time over one stride period T. Purple, red, orange, green, and blue curves represent 0, 10, 15, 20, 24 degree inclinations, respectively. (c) Experimental image sequences showing the side view of the robot traveling on a 15-degree slope. Corresponding critical moments, t0, t1, t2, t3 are also labeled on the orange (15-deg) curve in (b). (d) Schematic of the leg-ground interaction during each phases. In c and d, images from up to bottom correspond to the critical timings, t0, t1, t2, and t3, labeled in b.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.07,
+        "x1": 0.915,
+        "y1": 0.34
+      },
+      "what": "경사진 베드에서 측정한 관입력과 전단력이다.",
+      "howToRead": "윗줄은 관입이고 아랫줄은 전단이다. 왼쪽에서 오른쪽으로 사진, 도식, 원시 힘 곡선, 경사각에 따른 피팅된 저항 순이다. 곡선 색은 빨강(0도)에서 파랑(24도)으로 간다. 패널 d와 h를 비교한다.",
+      "finding": "관입 곡선은 거의 겹치지만 ==result:전단 저항은 20도까지 꾸준히 떨어지는 반면 관입 저항은 일정하게 유지된다==.",
+      "originalCaption": "Fig. 4. Sand resistive force measurements on inclined granular surfaces. (a, e) Experimental setups for penetration and shear force measurements. (b, f) Schematics illustrating the penetration and shear plate motion. (c, g) Measured penetration and shear resistive forces, as functions of penetration and shear displacements. Red to blue colors represent inclination angle from 0° to 24°. (d, h) Measured sand penetration and shear resistance per unit area as functions of slope angles.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.285,
+        "x1": 0.42,
+        "y1": 0.79
+      },
+      "what": "한 걸음 안의 미끄러짐과 추진, 그리고 측정된 anchoring 시간 및 보폭에 대한 모델의 비교이다.",
+      "howToRead": "패널 a에서 노란 영역은 24도에서의 뒤로 미끄러짐이고 보라와 파란 영역은 각각 0도와 24도에서의 추진이다. 패널 b와 c에서 검은 표시는 측정값이고 빨간 점선은 모델이다.",
+      "finding": "모델은 두 경향을 모두 따르지만 ==caveat:20도와 24도에서는 보폭이 측정점보다 위에 놓인다==.",
+      "originalCaption": "Fig. 5. Predictive model to link anchoring timing to robot step length. (a) Comparison of robot speed vs. time on 0° and 24° sand slope in one representative step. Red and blue vertical dashed lines denote the anchoring timing t1 for 0° and 24°, respectively. The yellow shaded region indicates the backward slippage s1 on the 24° slope. The purple and blue shaded regions (net positive area under the velocity curve) denote the propulsion displacement s2 for 0° and 24°, respectively. (b) Experimentally-measured (black asterisks) and model-predicted (red dashed line) t1 as a function of slope angle. (c) Experimentally-measured (black asterisks) and model-predicted (red dashed line) robot net step length s as a function of sand slope angle.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.255,
+        "x1": 0.495,
+        "y1": 0.505
+      },
+      "what": "두 경사와 두 로봇 질량에 대해 예측한 실패 지도이다.",
+      "howToRead": "각 지도에서 가로축은 법선 저항이고 세로축은 전단 강도이다. 왼쪽은 평평한 모래이고 오른쪽은 24도이며 위쪽은 0.35 kg, 아래쪽은 1 kg이다. 파랑은 침하 실패, 빨강은 미끄러짐 실패, 노랑은 준안정, 초록은 성공이다. 별은 실험한 베드를 나타내고 검은 선은 다리 반지름 하나만큼의 보폭이다.",
+      "finding": "경사는 성공에 필요한 전단 강도를 높이며 ==result:1 kg에서는 실험한 베드가 성공 영역에서 준안정 영역으로 옮겨 간다==.",
+      "originalCaption": "Fig. 6. Model-predicted robot performance on (a) level sand when the total mass m = 0.35kg, (b) a 24° sand slope when m = 0.35kg, (c) level sand when equipped with a heavier load that m = 1kg, and (d) a 24° sand slope when m = 1kg. Blue regions denote sinkage-induced failure, red regions indicate total slippage failure, and yellow regions represent the metastable cases that experience potential locomotion risks. The light green regions correspond to successful locomotion. The black lines are the step length contours where s = R which show the boundary of the success region. The dark green stars mark the experimentally measured sand resistances reported in Fig. 4.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "로봇은 가라앉아서 실패하는가 아니면 미끄러져서 실패하는가?",
+      "kind": "intro",
+      "lead": "평평한 모래의 모델은 속도를 침하와 연결하지만 경사면에서는 중력이 전단 지지력까지 약화시킨다. 경사면을 다룬 기존 로봇 연구 대부분이 이 힘들을 직접 분해하지 않았으므로 실패의 원인은 열려 있었다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "모래 경사면은 사막, 해안, 다른 행성에도 있다. 입상체는 고체처럼도 유체처럼도 거동하므로 다리가 지지를 받을 수도 있고 가라앉거나 미끄러질 수도 있다. 평평한 모래에서는 기존 연구가 관입 깊이와 법선력으로 보폭과 속도를 예측한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "경사면에서는 중력이 모래 내부의 응력을 바꾸고 아래쪽으로의 항복을 유리하게 만든다. 로봇과 동물이 그곳에서 느려진다는 점은 알려져 있지만 로봇 연구 대부분은 다리와 경사면 사이의 힘을 분해하지 않았다. ==new:이 논문은 그 힘을 로봇 속도와 함께 측정해 침하와 미끄러짐을 구분한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Materials and Methods",
+      "heading": "기울일 수 있는 하나의 베드 위의 소형 hexapod와 두 개의 힘 프로브",
+      "kind": "method",
+      "lead": "로봇 실험과 힘 측정은 같은 종류의 베드를 사용하며 베드는 매 실험 전에 공기로 초기화된다. 덕분에 저자들은 같은 경사각에서 속도 손실과 입상체 강도 변화를 비교할 수 있다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "로봇"
+        },
+        {
+          "type": "text",
+          "md": "로봇은 길이 22 cm, 폭 10 cm, 무게 350 g이다. 반지름 4 cm, 폭 1 cm의 3D 프린팅 C자형 다리 6개를 갖고 Dynamixel XL330 서보로 구동한다. 다리 속도 2π rad/s로 일정하게 교번 삼각 보행(alternating tripod gait)으로 걷는다. 구성은 Fig. 2에 나와 있다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "보행 실험"
+        },
+        {
+          "type": "text",
+          "md": "베드는 127 cm × 65 cm이며 300 µm 유리구슬을 10 cm 두께로 채웠다. 매 실험 전에 아래에서 공기를 불어 구슬을 유동화해 균일하고 느슨한 충전 상태로 가라앉힌다. 선형 액추에이터 두 개가 최대 24도까지 경사를 설정한다. 모션 캡처 카메라 세 대가 로봇을 120 FPS로 추적한다. ==caveat:유리구슬은 자연 모래를 대신한다==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "힘 측정"
+        },
+        {
+          "type": "text",
+          "md": "로드셀이 달린 선형 액추에이터가 0, 5, 10, 15, 20, 24도에서 프로브를 5 cm/s로 움직인다.\n\n- 관입: 반지름 1 cm의 원판을 표면에 수직으로 밀어 넣는다.\n- 전단: 높이 2 cm, 폭 3 cm의 판을 완전히 꽂고 표면과 평행하게 경사 아래쪽으로 끈다. 각 각도에서 공기 중 실험으로 힘의 오프셋을 구한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            },
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "베드는 공기를 끈 뒤에야 기울인다. 25도 부근에서 표면이 저절로 항복하기 시작하므로 더 가파른 각도는 제외했다. 각도별 실험 횟수는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results and Discussion",
+      "heading": "경사는 전단 지지력을 약화시키므로 다리가 더 늦게 anchoring되고 더 멀리 미끄러진다",
+      "kind": "experiment",
+      "lead": "관입 저항은 속도 손실을 설명할 만큼 경사에 따라 변하지 않지만 전단 강도는 변한다. 전단 평형에 기반한 모델은 늦어지는 anchoring과 짧아지는 보폭을 경향상 재현하며 가장 가파른 경사에서는 보폭이 과대하다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "가설 1 (침하)",
+              "definition": "경사가 법선 저항을 낮추므로 다리가 더 깊이 가라앉고 추진 보폭 s2가 짧아진다."
+            },
+            {
+              "name": "가설 2 (미끄러짐)",
+              "definition": "경사가 전단 저항을 낮추므로 다리가 anchoring되기 전에 더 깊이 들어가야 한다. 미끄러짐 s1이 커지고 순 보폭 s2 - s1이 줄어든다."
+            },
+            {
+              "name": "로봇 시나리오",
+              "definition": "일정한 보행 속도로 0, 10, 15, 20, 24도를 오른다. 힘 프로브는 5도도 포함한다."
+            },
+            {
+              "name": "평균 속도",
+              "definition": "표면에 평행한 속도를 여러 걸음에 걸쳐 평균한 값이다."
+            },
+            {
+              "name": "Anchoring 시간 t1",
+              "definition": "착지 후 가속도가 음에서 양으로 바뀌는 시점이다."
+            },
+            {
+              "name": "기준 데이터",
+              "definition": "속도, anchoring 시간, 보폭은 모션 캡처로 구하고 힘은 로드셀로 구한다. 침하 가설 외에 다른 보행 모델과의 비교는 없다."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "경사면에서의 속도 손실"
+        },
+        {
+          "type": "results",
+          "title": "평균 등반 속도",
+          "columns": [
+            "경사각",
+            "평균 속도 (cm/s)"
+          ],
+          "rows": [
+            [
+              "0°",
+              "15.7 ± 0.97"
+            ],
+            [
+              "10°",
+              "11.0 ± 0.14"
+            ],
+            [
+              "15°",
+              "10.5 ± 0.23"
+            ],
+            [
+              "20°",
+              "4.98 ± 0.32"
+            ],
+            [
+              "24°",
+              "5.6 ± 1.6"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "III-A",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:속도는 10도와 15도에서 약 30% 줄고 20도 이상에서는 평평한 경우의 거의 3분의 1로 떨어진다==. 손실은 점진적이지 않다. 두 번째 하락의 대부분은 15도와 20도 사이에서 일어난다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 시간이 어디에서 소모되는지 보여 준다. 평평한 모래에서는 착지 직후 로봇이 가속한다. 경사면에서는 먼저 t1까지 뒤로 미끄러지며 t1은 경사각이 클수록 커진다. 그 뒤에는 모든 각도에서 속도가 거의 같은 비율로 상승한다. 따라서 추진 자체가 약해진 것이 아니라 더 늦게 시작된다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "침하로는 설명되지 않는다"
+        },
+        {
+          "type": "text",
+          "md": "기존 rotary walking 모델에서 보폭은 2·sqrt(R² - (dn + h - R)²)이므로 침하 깊이 dn이 클수록 보폭이 짧아진다. 측정된 힘은 모든 각도에서 깊이에 거의 선형으로 증가하며 그 기울기 kn의 변화는 무시할 만하다. 따라서 예측 보폭은 거의 달라지지 않는다. 영상에서도 모든 각도에서 최대 깊이가 비슷하다. ==result:가설 1은 지지되지 않는다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "전단 강도는 설명한다"
+        },
+        {
+          "type": "text",
+          "md": "전단 실험에서 힘은 빠르게 상승한 뒤 평탄해진다. 이 평탄 구간의 평균이 ks를 정의한다. Fig. 4가 보여 주듯이 ks는 경사에 따라 떨어진다. ==result:20도의 전단력은 평평한 모래의 약 40%에 불과하다==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "경사에 따른 입상체 저항",
+          "columns": [
+            "경사각",
+            "kn (N/cm³)",
+            "ks (N/cm³)"
+          ],
+          "rows": [
+            [
+              "0°",
+              "~0.33 (Fig. 4)",
+              "~0.25 (Fig. 4)"
+            ],
+            [
+              "5°",
+              "~0.32 (Fig. 4)",
+              "~0.24 (Fig. 4)"
+            ],
+            [
+              "10°",
+              "~0.31 (Fig. 4)",
+              "~0.21 (Fig. 4)"
+            ],
+            [
+              "15°",
+              "~0.30 (Fig. 4)",
+              "~0.18 (Fig. 4)"
+            ],
+            [
+              "20°",
+              "~0.32 (Fig. 4)",
+              "~0.10 (Fig. 4)"
+            ],
+            [
+              "24°",
+              "~0.35 (Fig. 4)",
+              "~0.11 (Fig. 4)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "4",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "24도의 값은 오차 막대가 크고 20도보다 낮지 않다. 약해진 모래는 두 가지 면에서 영향을 준다. 경사가 커질수록 아래쪽으로의 하중은 늘고 저항은 줄며 다리는 충분히 깊이 들어가기 위해 더 많은 회전과 더 긴 시간이 필요하다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "모델: 전단 강도에서 anchoring 시간까지"
+        },
+        {
+          "type": "text",
+          "md": "입력은 해당 경사각에서 측정한 ks와 로봇 질량, 다리 형상, 다리 속도이다. 다리 하나당 하중은 중력의 경사 아래 방향 성분에 가속도 항을 더한 값이며 세 개의 지지 다리가 나누어 진다. 모래는 ks·W·ds²로 저항한다. ==new:두 값을 같게 놓으면 다리가 미끄러지지 않게 되는 깊이가 나온다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "d_s=\\sqrt{\\frac{m\\left(g\\sin\\theta+\\frac{R\\omega}{\\Delta t}\\right)}{n\\,k_s(\\theta)\\,W}}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "d_s",
+              "meaning": "전단 평형 깊이"
+            },
+            {
+              "symbol": "m",
+              "meaning": "로봇 질량"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력 가속도"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "경사각"
+            },
+            {
+              "symbol": "R",
+              "meaning": "다리 반지름"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "다리 각속도"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "특성 탄성 응답 시간으로 기존 연구에서 가져온 0.2 s"
+            },
+            {
+              "symbol": "n",
+              "meaning": "지지 다리 수 3"
+            },
+            {
+              "symbol": "k_s(\\theta)",
+              "meaning": "해당 경사에서 측정한 전단 강도"
+            },
+            {
+              "symbol": "W",
+              "meaning": "다리 폭"
+            }
+          ],
+          "purpose": "모래가 전단 하중을 지탱하려면 다리가 도달해야 하는 깊이를 구한다. 하중은 늘고 ks는 줄기 때문에 이 깊이는 경사가 커질수록 증가한다."
+        },
+        {
+          "type": "text",
+          "md": "다리는 일정한 속도로 회전하므로 시간에 따른 깊이는 기하학에서 나온다. 이 관계를 역으로 풀면 깊이 ds가 anchoring 시간으로 바뀐다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "2-3",
+              "page": 5
+            },
+            {
+              "section": "III-D",
+              "equation": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "t_1=\\frac{\\arcsin\\left(\\frac{d_s+h}{R}-1\\right)-\\phi_0}{\\omega},\\qquad \\phi_0=\\arcsin\\frac{h-R}{R}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "t_1",
+              "meaning": "착지 후 anchoring 시간"
+            },
+            {
+              "symbol": "d_s",
+              "meaning": "식 1에서 얻은 전단 평형 깊이"
+            },
+            {
+              "symbol": "h",
+              "meaning": "다리 축에서 몸체 바닥까지의 힙 높이이며 값은 보고되지 않았다"
+            },
+            {
+              "symbol": "R",
+              "meaning": "다리 반지름"
+            },
+            {
+              "symbol": "\\phi_0",
+              "meaning": "착지 시 다리 각도"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "다리 각속도"
+            }
+          ],
+          "purpose": "필요한 깊이를 미끄러짐이 끝나고 추진이 시작되는 시간으로 변환한다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "모델: anchoring 시간에서 보폭까지"
+        },
+        {
+          "type": "text",
+          "md": "t1 이전에는 로봇이 중력을 받아 자유롭게 미끄러진다고 가정하며 이때 미끄러짐 s1은 ½·g·sin θ·t1²이다. t1 이후에는 반 보행 주기의 나머지 동안 다리가 단단한 모래를 민다. 평평한 모래에서의 보폭 s*는 짧아진 밀기 시간에 맞춰 줄이고 t1에서의 아래쪽 속도에 대해 보정한다. 출력은 순 보폭이다.",
+          "sources": [
+            {
+              "section": "III-E",
+              "equation": "4-6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "s=s_2-s_1=-\\frac{1}{2}g\\sin\\theta\\,t_1\\,(T-t_1)+s^{*}\\left(\\frac{T/2-t_1}{T/2}\\right)^2",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "s",
+              "meaning": "순 보폭"
+            },
+            {
+              "symbol": "s_1",
+              "meaning": "anchoring 전에 뒤로 미끄러진 거리"
+            },
+            {
+              "symbol": "s_2",
+              "meaning": "추진 중 변위"
+            },
+            {
+              "symbol": "s^{*}",
+              "meaning": "평평한 모래에서의 보폭"
+            },
+            {
+              "symbol": "T",
+              "meaning": "보행 주기이며 T/2는 평평한 모래에서의 추진 시간"
+            },
+            {
+              "symbol": "t_1",
+              "meaning": "식 3에서 얻은 anchoring 시간"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력 가속도"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "경사각"
+            }
+          ],
+          "purpose": "anchoring 시간만으로 순 보폭과 그에 따른 속도를 예측한다. 첫째 항은 미끄러짐에 의한 손실이고 둘째 항은 짧아진 밀기이다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 모델과 실험을 비교한다. 예측 anchoring 시간은 0도에서 한 보행 주기의 ~0.03이던 것이 24도에서 ~0.10으로 늘어나며 측정된 경향을 따른다(Fig. 5). 저자들은 이를 가설 2의 근거로 해석한다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 보폭도 잘 일치한다고 보고하지만 오차 값은 제시하지 않는다. 예측 보폭은 ~6.8 cm에서 ~5 cm로 줄어든다(Fig. 5). ==caveat:24도에서 측정된 보폭은 ~1 cm에서 ~4.8 cm까지 퍼져 있으며 모두 예측보다 낮다(Fig. 5)==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Model Generalization and Broader Applicability",
+      "heading": "어떤 지형, 경사, 질량에서 어떤 실패가 일어나는가?",
+      "kind": "method",
+      "lead": "모델을 다양한 법선 강도와 전단 강도에 걸쳐 실행해 성공과 실패의 지도를 만든다. 경사는 주로 미끄러짐 위험을 키우며 질량이 늘면 두 실패 경계가 모두 더 단단한 모래 쪽으로 이동한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "입력은 지형 강도의 쌍 (kn, ks), 경사각, 로봇 질량이다. 출력은 모래가 하중을 지탱할 수 있는지와 예측 순 보폭 s에 따라 정해지는 네 가지 영역 중 하나이다.\n\n- 침하 실패: kn이 하중에 비해 너무 낮아 다리가 모래 속을 헤엄치듯 지나간다.\n- 미끄러짐 실패: 순 보폭이 음수이다.\n- 준안정: 0 < s < R이다. 로봇이 이미 흐트러뜨린 모래를 딛게 되며 시간이 지나면 실패할 것으로 예상된다.\n- 성공: s > R이다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 ==new:평평한 모래와 24도에 대한 0.35 kg과 1 kg의 지도==를 보여 준다. 경사면에서는 더 많은 전단 강도가 필요하므로 성공 영역이 줄어든다. 필요한 법선 강도도 질량에 따라 커진다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "실험한 베드에 대해 ==result:모델은 24도에서 0.35 kg 로봇을 성공 영역에 두지만 1 kg 로봇은 결국 미끄러짐으로 끝나는 준안정 영역에 둔다==. 평평한 모래의 지도에서도 1 kg 로봇은 침하 경계에 가까운 준안정 영역에 있다. ==caveat:1 kg 로봇은 실험하지 않았다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 지도를 최단 경로 대신 더 안전한 경로를 고르는 데 쓰고 로봇 무게, 다리 크기, 보행 방식을 정하는 데도 쓸 것을 제안한다. 두 용도 모두 시연되지 않았다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "모래에서 등반을 제한하는 것은 침하가 아니라 전단 강도의 상실이다",
+      "kind": "conclusion",
+      "lead": "이 논문은 등반이 느려지는 이유를 약해진 전단 지지력에서 찾는다. 이것이 anchoring을 늦추고 미끄러짐을 더하며 밀기를 짧게 만든다. 이렇게 얻은 모델은 실험한 베드 밖의 지형에서 위험을 추정하는 도구로 제안된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "인과 사슬은 경사에서 ks 감소, ds 증가, t1 지연, 순 보폭 단축으로 이어진다. 저자들은 실패 지도를 변형 가능한 경사면에서의 계획과 안전한 운용을 위한 지침으로 본다. 한계나 향후 실험은 나열하지 않는다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "입상체 경사면에서는 전단 강도를 먼저 살펴야 한다. 관입 저항만으로는 위험을 놓친다.",
+    "착지부터 뒤로 미끄러짐이 끝날 때까지의 시간은 다리가 얼마나 잘 anchoring되는지 보여 주는 간결하고 측정 가능한 지표이다.",
+    "속도는 안식각 약 25도보다 훨씬 낮은 15도와 20도 사이에서 급격히 떨어졌다.",
+    "질량이 늘면 로봇에 필요한 법선 강도와 전단 강도가 모두 커지므로 적재 하중도 경사 위험의 일부이다.",
+    "실패 지도는 경향을 파악하는 용도로 쓴다. 그 경계는 실험으로 확인되지 않았다."
+  ],
+  "limitations": [
+    {
+      "text": "준비한 표면이 25도 부근에서 불안정해지므로 24도를 넘는 각도는 시험하지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "실패 지도는 검증되지 않았다. 0.35 kg 로봇은 예측된 성공 영역에 머물며 실패 사례나 1 kg 사례는 실행하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "모델의 적합도는 눈으로 판단한다. 오차 지표나 실험 횟수가 제시되지 않았고 20도와 24도에서 예측 보폭이 과대하다.",
+      "by": "reading"
+    },
+    {
+      "text": "로봇 한 대, 보행 속도 하나, 균일한 유리구슬의 느슨한 베드 하나만 시험했다. 자연 모래는 입자 모양, 충전 상태, 수분이 다양하다.",
+      "by": "reading"
+    },
+    {
+      "text": "미끄러짐 항은 anchoring 전에 자유롭게 미끄러진다고 가정하고 그 단계의 모래 저항을 무시하므로 미끄러짐을 과대평가할 것이다.",
+      "by": "reading"
+    },
+    {
+      "text": "모델을 실제 경로에 쓰려면 해당 지점 경사에서의 ks가 필요하다. 로봇이 걸으면서 이를 어떻게 측정할지는 논문에 나오지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "식 6은 Fig. 5c의 모델 선을 재현하지 못하는 것으로 보인다. T = 1 s, t1 ~0.10 s, 24도에서 중력 항만으로 약 -18 cm이므로 순 보폭은 음수가 되지만 그래프는 ~5 cm를 보여 준다. 그려진 선은 식 6의 둘째 항만에 가깝다.",
+    "본문은 20도의 평균 속도를 4.98 cm/s, 24도를 5.6 cm/s로 제시하지만 Fig. 3a에서는 둘 다 ~4 cm/s로 보인다.",
+    "Fig. 6의 24도 지도에서 별은 ks ~0.08 N/cm³에 놓여 있지만 Fig. 4h는 24도에서 ~0.11 N/cm³를 보여 준다.",
+    "Fig. 4g의 평평한 모래 전단 평탄값 ~1.5 N을 폭 3 cm, 깊이 2 cm의 판과 Fs = ks·W·d²에 적용하면 ks는 약 0.13 N/cm³이며 Fig. 4h의 ~0.25 N/cm³의 대략 절반이다.",
+    "III-D절은 처음에 경사 방향 힘을 m(g + a)·sin θ로 쓰지만 하중 식과 식 1은 m(g·sin θ + a)를 쓴다.",
+    "III-E절은 Fig. 5a의 평평한 모래 영역을 빨간색이라고 하지만 캡션은 보라색이라고 한다."
+  ]
+}

@@ -1,0 +1,691 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "An ensemble of decision trees reads 3.6 s of joint positions, velocities and efforts from a Spot robot and ==new:predicts slip before a human annotator would mark it==. On field data, ==result:the F-score is 82% at 720 ms look-ahead, against 84% with no look-ahead==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Quadrupeds slip and fall on slippery, uneven ground, and recovering after the fact costs time or the mission. Cameras and lidar work poorly in dark, foggy or occluded places, while proprioception normally reports a slip only once it happens.",
+    "proposal": "The authors learn a slip probability from the recent history of joint signals and switch Spot to a crawl or amble gait when it exceeds 0.5. ==new:An anomaly detector first narrows the recordings, so a human checks only suspicious frames== when labeling slips.",
+    "validation": "The model is cross-validated on six runs of about 30 minutes each from caves and a subway terminal, then run on the robot. ==result:Labeling effort falls by 67% compared with checking every frame==. ==caveat:The robot trial used zero look-ahead and is reported only qualitatively==."
+  },
+  "contributions": [
+    "A control architecture that switches the gait of a legged robot in real time from a predicted slip probability.",
+    "A slip model that uses ==new:only proprioceptive history to forecast slip ahead of time==, without camera or lidar.",
+    "A semi-supervised labeling and training pipeline that reduces the frames an expert must inspect.",
+    "Evaluation on data from real caves and an abandoned subway terminal, plus a deployment on Spot."
+  ],
+  "terms": [
+    {
+      "term": "Proprioceptive history",
+      "definition": "The last k samples of 36 joint signals: position, velocity and effort for 12 joints. The chosen window is 3.6 s, or 60 samples."
+    },
+    {
+      "term": "Look-ahead",
+      "definition": "Time between the newest sample given to the model and the slip marked by the expert. Zero means detecting the slip at the current time."
+    },
+    {
+      "term": "Crawl mode",
+      "definition": "A conservative gait in which three feet are always on the ground."
+    },
+    {
+      "term": "Amble mode",
+      "definition": "A conservative gait in which one foot touches down at a time."
+    },
+    {
+      "term": "Isolation forest",
+      "definition": "An unsupervised outlier detector made of trees with random splits. The average path length of a sample through the trees measures how normal it is."
+    },
+    {
+      "term": "Borderline oversampling",
+      "definition": "Creates new samples of the rare class near the class boundary, which is found with the support vectors of an SVM."
+    },
+    {
+      "term": "Mean decrease in impurity",
+      "definition": "Importance score of an input feature, based on how much splits on it reduce class mixing in the trees."
+    },
+    {
+      "term": "Safe mode",
+      "definition": "The state returned when slip probability is above 0.5. The robot uses crawl or amble for the next 60 s."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.513,
+        "y0": 0.214,
+        "x1": 0.915,
+        "y1": 0.515
+      },
+      "what": "Photos of Spot at the data collection sites.",
+      "howToRead": "Panels a and f are Valentine Cave, b is Wells Cave, and c, d and e are the Los Angeles subway terminal. Compare the ground and the lighting.",
+      "finding": "The sites range from rough lava and slippery limestone to flat, featureless floors, mostly in poor light.",
+      "originalCaption": "Fig. 1. Spot field data collection from different sites: a) and f) Valentine Cave in Lava bed with rough ground surface, steep uniform-slopes and boulders, b) Wells cave, a limestone cave with a slippery surface and steep slopes, c) and d) Abandoned LA subway terminal with dusty terrain, cluttered and narrow doorways) e) LA subway with wide spaces and feature-less surfaces",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.7,
+        "x1": 0.475,
+        "y1": 0.891
+      },
+      "what": "The online loop from joint sensing to gait switching.",
+      "howToRead": "Start at the cave photo and follow the arrows right to sensing and the slip model, then down to the threshold test. The branch going up is the optional costmap update from the robot position.",
+      "finding": "A slip probability above the threshold activates the safe mode for 60 s.",
+      "originalCaption": "Fig. 2. Overview of the slip- aware traversability architecture for legged robots. (Parts of the figure adapted from: [15])",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.143,
+        "y0": 0.064,
+        "x1": 0.858,
+        "y1": 0.199
+      },
+      "what": "The offline pipeline that produces the slip model.",
+      "howToRead": "Read left to right from the green data store. The diamond is the human check, and rejected candidates return to anomaly detection. Labels on the arrows are the data passed on.",
+      "finding": "The human sees only frames that the anomaly detector has already flagged.",
+      "originalCaption": "Fig. 3. Pipeline for training the learning-based slip prediction model. First, an unsupervised anomaly detection marks anomalous sequences in the robot state history. A human annotator confirms if the event is a slip. The minority class then gets up-sampled and the features reduced. With this data an isolation forest model gets trained. For evaluation the probability of slip is predicted based on a sequence of robot states. If the probability is above a certain threshold a ’Safe Mode’ gets returned.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.064,
+        "x1": 0.915,
+        "y1": 0.224
+      },
+      "what": "Average joint signals around slip and around normal walking.",
+      "howToRead": "Rows are position, velocity and effort; columns are the 12 joints. Red is slip and blue is no slip, with bands for the standard deviation. The horizontal axis is time to slip, from -1.5 to 1.5 s.",
+      "finding": "Mean positions differ clearly between the two classes, but the bands overlap, so a single threshold on one signal would not separate them well.",
+      "originalCaption": "Fig. 4. Mean and standard deviation of different input features for a time window of 50 samples around slip (in red). The mean and standard deviation of an equally sized window around no-slip are shown in blue (the samples around which the no-slip window is created are sampled randomly).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.281,
+        "x1": 0.91,
+        "y1": 0.396
+      },
+      "what": "Precision, recall and F-score for different history lengths.",
+      "howToRead": "The horizontal axis is history length from 0 to 6 s. Black uses all features and red only the important ones. Look for where the curves stop rising.",
+      "finding": "Scores rise with history and level off after about 3.6 s. The reduced feature set does as well as the full one.",
+      "originalCaption": "Fig. 5. Evaluation of using different lengths of proprioceptive history information on the model performance. Black curves show the performance of models using complete history information and red curves show the performance of models using only the important information in the history of same length.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.613,
+        "x1": 0.91,
+        "y1": 0.725
+      },
+      "what": "Precision, recall and F-score for different look-ahead times.",
+      "howToRead": "The horizontal axis is look-ahead from 0 to 1.2 s. Black uses all features and red only the important ones. A flat curve means early prediction costs little.",
+      "finding": "Precision stays almost flat, while recall and F-score fall slowly as the look-ahead grows.",
+      "originalCaption": "Fig. 7. F-score of slip predictions into the future using a complete 3.6s history of robot state history (black) and using only the important instances of the robot state history in the 3.6s window (red). The important features are obtained using mean decrease in impurity by using this feature.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.066,
+        "x1": 0.889,
+        "y1": 0.206
+      },
+      "what": "Ten frames of Spot walking in a cave after a detected slip.",
+      "howToRead": "Follow the numbers 1 to 10. The robot moves from left to right beside a sloped surface.",
+      "finding": "The robot continues in crawl mode after the detection. The frames give no timing or success rate.",
+      "originalCaption": "Fig. 8. Time series of frames showing the Spot robot in crawl mode during field deployment near a sloped surface in a cave after detecting a slip event.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why predict slip from the robot's own joints?",
+      "kind": "intro",
+      "lead": "Reacting after a slip can be too late, so the robot should change gait before it falls. The authors argue that joint signals are enough to do this and avoid the weaknesses of cameras, lidar and foot sensors.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The motivating case is a rescue robot in a limestone mine, with low friction, slopes, rubble and little light. A fall there costs recovery time or ends the mission. A safer gait chosen early could prevent it.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing options each have a gap:\n\n- **Cameras and lidar** see terrain ahead, but suffer in low light, fog and occlusion, and do not measure the contact itself.\n- **Force or tactile sensors on the feet** measure slip directly, but repeated impacts damage them.\n- **Thresholds and state machines** on onboard signals work in the scenario they were tuned for and extrapolate poorly.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Proprioception is light to process and works in the dark, but it cannot look ahead of the robot. The paper addresses this by ==new:learning to forecast slip from the time history of joint signals alone==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Problem Formulation",
+      "heading": "Slip prediction as binary classification of a time window",
+      "kind": "background",
+      "lead": "The task is to map the last k sensor samples to the probability of a slip n steps later. Searching over all possible models is intractable, so the next section restricts the search to a tree ensemble.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The input at each time step has d = 36 values: position, velocity and effort of the two hip axes and one knee axis of four legs. The label is 1 when the robot slips and 0 otherwise. The robot state is only its two-dimensional position, used for the costmap.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{slip}(y_{t+n}) = J(\\mathbf{x}_{t-k:t};\\theta)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "p_{slip}",
+              "meaning": "probability of slip, between 0 and 1"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "binary slip label at time t+n"
+            },
+            {
+              "symbol": "n",
+              "meaning": "look-ahead, n ≥ 0"
+            },
+            {
+              "symbol": "\\mathbf{x}_{t-k:t}",
+              "meaning": "proprioceptive history from time t-k to t"
+            },
+            {
+              "symbol": "k",
+              "meaning": "length of the history"
+            },
+            {
+              "symbol": "J",
+              "meaning": "slip prediction model"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "model parameters"
+            }
+          ],
+          "purpose": "Defines the model: a window of past joint signals in, the probability of a future slip out."
+        },
+        {
+          "type": "equation",
+          "tex": "J^*,\\theta^* = \\operatorname*{argmax}_{J,\\theta}\\left[y_{t+n}\\log J(\\mathbf{x}_{t-k:t},\\theta) + (1-y_{t+n})\\log\\left(1-J(\\mathbf{x}_{t-k:t},\\theta)\\right)\\right]",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "J^*,\\theta^*",
+              "meaning": "optimal model and its parameters"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "true slip label at time t+n"
+            },
+            {
+              "symbol": "J(\\mathbf{x}_{t-k:t},\\theta)",
+              "meaning": "predicted slip probability for the history window"
+            }
+          ],
+          "purpose": "States the ideal objective, the log-likelihood of the labels. The paper approximates it with a tree ensemble instead of solving it directly."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Predictive Proprioception for Agile Robot Exploration (PrePARE)",
+      "heading": "From raw joint logs to a gait switch",
+      "kind": "method",
+      "lead": "Offline, an anomaly detector and a human label the slips, and a tree ensemble learns to predict them. Online, a probability above 0.5 puts the robot in a conservative gait for 60 s.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Architecture"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the online loop. Joint sensing feeds the slip model, and its output is compared with a threshold τ. Above it, ==new:the predicted slip probability itself triggers crawl or amble mode== for 60 s. If no further slip is detected in that time, the robot returns to its normal gait.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The authors chose τ = 0.5 after a preliminary analysis of true and false positive rates, whose data are not reported. The slip probability and robot position can also raise the cost of slippery regions in a traversability map. No results are reported for this option.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Input data"
+        },
+        {
+          "type": "text",
+          "md": "A Boston Dynamics Spot with 12 degrees of freedom recorded six runs of about 30 minutes each. Fig. 1 shows most of the sites:\n\n- Valentine Cave, a lava tube with steep, rugged surfaces.\n- Wells Cave, a limestone cave with rubble, narrow passages and low ceilings.\n- An abandoned subway terminal in Los Angeles, with dusty, cluttered and also wide, featureless areas.\n- Mammoth Cave at Lava Beds, a lava tube with sandy slopes and rubble piles.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "text": "Labeling with a human in the loop"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the training pipeline. An isolation forest marks unusual samples without labels. A window of one second centered on each marked sample is kept so that nearby slips are not lost. ==new:A human then watches only these windows in a replay simulation== and marks the frames with slip.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "text": "Balancing and training"
+        },
+        {
+          "type": "text",
+          "md": "Slips are rare, so new slip samples are generated near the class boundary until both classes are equally large. This is done only on training data. Weak input features are then removed.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The predictor is an ensemble of P decision trees, each trained on a bootstrap sample. Every node splits on the feature and value that give the lowest Gini impurity. A grid search covers P from 50 to 1000 trees and a maximum depth from 5 to 25. The selected values are not reported.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{slip}(y_{t+n}) = \\frac{1}{P}\\sum_{p=1}^{P} E_p(\\mathbf{x}_{t-k:t},\\Theta^*_p)",
+          "symbols": [
+            {
+              "symbol": "P",
+              "meaning": "number of trees in the ensemble"
+            },
+            {
+              "symbol": "E_p",
+              "meaning": "the p-th decision tree"
+            },
+            {
+              "symbol": "\\Theta^*_p",
+              "meaning": "learned split features and values of tree p"
+            },
+            {
+              "symbol": "\\mathbf{x}_{t-k:t}",
+              "meaning": "proprioceptive history window"
+            },
+            {
+              "symbol": "y_{t+n}",
+              "meaning": "slip label at time t+n"
+            }
+          ],
+          "purpose": "Last line of Algorithm 2. The slip probability is the average output of all trees."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "How early and how reliably can slip be predicted?",
+      "kind": "experiment",
+      "lead": "With 3.6 s of history the model keeps 95% precision up to 720 ms before the annotated slip, and recall drops only from 80% to 77%. The early warning is shown on recorded data only, because the robot trial ran without look-ahead.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "All features",
+              "definition": "Tree ensemble that uses the complete history: 60 samples of 36 signals, or 2160 inputs for 3.6 s."
+            },
+            {
+              "name": "Important features",
+              "definition": "The same model without the time points of each signal that have low importance. The number kept is not reported."
+            },
+            {
+              "name": "External baseline",
+              "definition": "None. No threshold method or other learned detector is compared."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "Recorded Spot walks on challenging field terrain. Results are pooled, not split by site."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Frames marked as slip by a human in a replay simulation, among those flagged as anomalies. The number of slips is not reported."
+            },
+            {
+              "name": "Validation",
+              "definition": "Five-fold cross-validation with 80% training and 20% test data. Test data are not oversampled."
+            },
+            {
+              "name": "Precision",
+              "definition": "Defined in the paper as TPR / (TPR + FPR), using rates and not counts."
+            },
+            {
+              "name": "Recall and F-score",
+              "definition": "Recall is TPR / (TPR + FNR). F-score is the harmonic mean of precision and recall."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "equation": "3-5",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "Do joint signals carry slip information?"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares the signals around slips with those around random normal samples. The distributions overlap but differ in shape and level, which supports learning a model from them.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "text": "Does anomaly detection save labeling work?"
+        },
+        {
+          "type": "text",
+          "md": "The detector flags more than 98% of the actual slips. With the one-second windows included, ==result:the human has 67% less data to search than the full recording==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "How much history is needed?"
+        },
+        {
+          "type": "text",
+          "md": "Models were trained with zero to six seconds of history. As Fig. 5 shows, performance rises until 3.6 s and then levels off, so this length is used afterwards. ==result:F-score is 84% with 3.6 s, against ~72% (Fig. 5) without history==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "text": "Which inputs matter?"
+        },
+        {
+          "type": "text",
+          "md": "For most signals, recent samples matter more than old ones. Many joint positions matter more than velocities and efforts. Removing the weak inputs gives comparable or better performance than the full model.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "How far ahead can it predict?"
+        },
+        {
+          "type": "results",
+          "title": "Slip prediction with 3.6 s of history",
+          "columns": [
+            "Look-ahead",
+            "Precision",
+            "Recall",
+            "F-score"
+          ],
+          "rows": [
+            [
+              "0 ms",
+              "95%",
+              "80%",
+              "84%"
+            ],
+            [
+              "720 ms",
+              "95%",
+              "77%",
+              "82%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 shows a slow decline up to 1.2 s, where the F-score is still ~81% (Fig. 7). ==result:At 720 ms, precision equals the 95% reached without look-ahead==. ==caveat:Recall of 77% means that about one slip in four is missed==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "One prediction takes 10 ms on a PC. The authors conclude that more than 700 ms remain to plan a recovery or a gait change. The time Spot needs to change gait is not reported.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Does it work on the robot?"
+        },
+        {
+          "type": "text",
+          "md": "The model ran in real time on Spot and switched it to a safer gait. Fig. 8 shows one case near a slope in a cave. ==caveat:The deployed model used a look-ahead of zero==, so that observers could match each alarm to a visible slip. Numbers of trials, detections, false alarms and falls are not reported.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "8",
+              "page": 6
+            },
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "Joint history can warn of slip before an expert sees it",
+      "kind": "conclusion",
+      "lead": "The authors conclude that proprioceptive history alone can predict slip ahead of a human annotator, with little computation. They see it as a step toward autonomous exploration of extreme terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The pipeline is meant to reduce expert work and to cope with the rarity of failures. The authors present the robot trials as evidence of real-time capability. They name no specific limitations or next steps.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Joint positions, velocities and efforts over 3.6 s are enough to forecast slip on field data, without vision or foot sensors.",
+    "Running an unsupervised anomaly detector before human labeling is a practical way to find rare failures in long logs.",
+    "Extending the look-ahead to 720 ms costs 3 points of recall and 2 points of F-score.",
+    "Recent samples and joint positions carry most of the information, so the input can be pruned without loss.",
+    "The benefit of early gait switching is still unproven: no trial measures fewer slips or falls."
+  ],
+  "limitations": [
+    {
+      "text": "Proprioception cannot look ahead of the robot, so it gives no information about terrain not yet touched.",
+      "by": "author"
+    },
+    {
+      "text": "The robot was deployed with zero look-ahead, so the 720 ms early warning was never tested in closed loop.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no external baseline, such as a threshold detector or another learned model, so the scores are hard to place.",
+      "by": "reading"
+    },
+    {
+      "text": "Precision is computed from rates. Since slips are rare, precision computed from counts on real walking data could be much lower, with many more false alarms.",
+      "by": "reading"
+    },
+    {
+      "text": "The paper does not say whether folds are separated by run or site. Overlapping windows from the same walk in training and test data could inflate the scores, and transfer to a new site is not shown.",
+      "by": "reading"
+    },
+    {
+      "text": "Labels come from visual inspection of a replay, with no measured foot slip. The look-ahead is therefore relative to when a human notices the slip, not to its physical onset.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The caption of Fig. 3 says an isolation forest is trained as the slip model, while Section III uses the isolation forest only for anomaly detection and a supervised decision tree ensemble for prediction.",
+    "The abstract says slip is predicted up to 720 ms ahead of a potential fall, but Section IV measures the look-ahead to the expert-annotated slip. Falls are not labeled or evaluated.",
+    "Section IV reads 95% precision as the share of predicted slips that are real. This does not follow from Eq. 3, which uses true and false positive rates, when the classes are imbalanced.",
+    "The printed F-scores (84% and 82%) are lower than the harmonic mean of the printed precision and recall (about 87% and 85%). Averaging over folds may explain this, but the paper does not say so.",
+    "The abstract gives average precision as greater than 0.95, while Section IV gives 95%.",
+    "The conclusion says the model was deployed across multiple sites, but the results show only one instance in a cave.",
+    "The caption of Fig. 7 mentions only the F-score, but the figure also shows precision and recall."
+  ]
+}

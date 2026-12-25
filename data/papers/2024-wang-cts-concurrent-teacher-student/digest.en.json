@@ -1,0 +1,853 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "CTS trains a privileged teacher and a proprioceptive student at the same time, and ==new:both groups update one shared policy network with PPO==. In simulation, ==result:velocity tracking error is 7.9% to 21.85% lower than with two-stage teacher-student training==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A blind legged robot has to infer terrain and contact from proprioception alone. The usual remedy trains a teacher with privileged information first and then a student that imitates it. The student sees less than the teacher, so it cannot copy it perfectly, and pure imitation may not give the best blind policy.",
+    "proposal": "The parallel agents are split into a teacher group and a student group. Each group has its own encoder, but ==new:they share the policy and critic, and student experience also drives the PPO update==. A reconstruction loss pulls the student encoder toward the teacher encoder during the same run.",
+    "validation": "The method is compared with four other blind policies on a simulated A1 over four terrains with 5 seeds. ==result:Under pushes, survival is 4.57% to 6.47% higher than with two-stage training==. The student policy also runs on A1, Aliengo and the point-foot biped P1, but ==caveat:the hardware tests are demonstrations without success rates or baselines==."
+  },
+  "contributions": [
+    "A single-stage architecture in which ==new:teacher and student are trained concurrently by PPO with a shared policy and critic==.",
+    "A training scheme that ==new:sums the PPO objectives of both groups== and then updates the student encoder by latent reconstruction.",
+    "A simulation comparison with two-stage teacher-student, ROA, an explicit estimator and a plain asymmetric baseline.",
+    "Deployment of the approach on two quadrupeds of different size and on a point-foot biped, with a small set of added biped rewards."
+  ],
+  "terms": [
+    {
+      "term": "Privileged information",
+      "definition": "Quantities known in simulation but not used on the robot: base linear velocity, terrain height samples, foot contact forces, joint torques and joint accelerations."
+    },
+    {
+      "term": "Teacher group",
+      "definition": "The 6144 of 8192 parallel agents whose latent vector comes from the privileged encoder, which sees the full state."
+    },
+    {
+      "term": "Student group",
+      "definition": "The other 2048 agents. Their latent vector comes from the proprioceptive encoder, which sees a short observation history. This is the policy that is deployed."
+    },
+    {
+      "term": "Latent representation",
+      "definition": "A 32-dimensional vector, L2-normalized onto a unit hypersphere, that tells the policy about terrain and robot state."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "The critic receives the full state during training, while the policy network receives only proprioception and the latent vector."
+    },
+    {
+      "term": "Two-stage teacher-student (T-S)",
+      "definition": "The teacher is trained by RL first. The student is then trained by supervised learning with latent reconstruction and action imitation losses."
+    },
+    {
+      "term": "ROA",
+      "definition": "Regularized Online Adaptation, an earlier single-stage method. When its policy runs on the proprioceptive encoder, only that encoder is updated, not the policy."
+    },
+    {
+      "term": "EstimateNet",
+      "definition": "A policy trained together with a network that explicitly estimates body velocity and foot height. The paper also writes it EstimatorNet."
+    },
+    {
+      "term": "Terrain level",
+      "definition": "Difficulty index from 0 to 9 in the training curriculum. Its average over all agents is used as a measure of mobility."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.162,
+        "y0": 0.747,
+        "x1": 0.838,
+        "y1": 0.91
+      },
+      "what": "The CTS architecture, with two encoders feeding one policy and one critic.",
+      "howToRead": "Read left to right. The upper row is the student group with the proprioceptive encoder, the lower row the teacher group with the privileged encoder. The \"or\" switch selects the latent vector by group. Red and orange arrows carry gradients of the reconstruction loss and of PPO. Red outlines mark the modules that are deployed.",
+      "finding": "==new:Policy and critic are shared by both groups==. The PPO gradient reaches the privileged encoder, while the proprioceptive encoder learns only from the reconstruction error.",
+      "originalCaption": "Fig. 2: Overview of the learning framework. The teacher and student policies are trained concurrently using PPO within an asymmetric actor-critic framework. Agents in both groups share the same critic and policy network, with actions determined by observations and latent representations from either privileged or proprioceptive encoder. The privileged encoder is trained via policy gradient, while the proprioceptive encoder undergoes supervised learning to minimize reconstruction loss.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.653,
+        "x1": 0.911,
+        "y1": 0.921
+      },
+      "what": "The four simulated terrain types used for training and evaluation.",
+      "howToRead": "Each panel is one terrain, named below it: slopes, rough slopes, stairs and discrete obstacles.",
+      "finding": "The same four terrain types serve for training and for the comparison, so the simulation results do not test unseen terrain types.",
+      "originalCaption": "Fig. 3: Terrains in simulation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.118,
+        "y0": 0.066,
+        "x1": 0.45,
+        "y1": 0.266
+      },
+      "what": "Average terrain level during training for six policies.",
+      "howToRead": "The x axis is the training iteration and the y axis the average terrain level; higher is better. Shading is the standard deviation over 5 seeds. The T-S curve starts at iteration 3000 because its teacher is trained first.",
+      "finding": "The CTS teacher overlaps the oracle. ==result:The CTS student ends below its teacher but above the two-stage student==.",
+      "originalCaption": "Fig. 4: Learning curves of average terrain level.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.693,
+        "x1": 0.473,
+        "y1": 0.911
+      },
+      "what": "Velocity tracking error of five methods on each terrain.",
+      "howToRead": "One panel per terrain; lower is better. Points are means over 5 seeds and lines the standard deviation. The y ranges differ between panels.",
+      "finding": "==result:CTS has the lowest mean error of all five methods on every terrain==. The gap to T-S is smallest on stairs, where the deviation lines overlap.",
+      "originalCaption": "Fig. 5: Evaluation of average tracking error in four types of terrains. Linear velocity commands were uniformly sampled from [−1.0, 1.0] m/s.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.528,
+        "y0": 0.066,
+        "x1": 0.906,
+        "y1": 0.284
+      },
+      "what": "Survival rate after a random push on each terrain.",
+      "howToRead": "One panel per terrain; higher is better. Colours are the same five methods as in Fig. 5. The y axes do not start at zero, which enlarges the differences.",
+      "finding": "CTS survives more often than T-S everywhere, but ==caveat:EstimateNet has a higher mean than CTS on three of the four terrains==.",
+      "originalCaption": "Fig. 6: Evaluation of push recover in four types of terrains. Push by applying force inducing a velocity change of approximately 2.5m/s of the robots.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.162,
+        "y0": 0.066,
+        "x1": 0.838,
+        "y1": 0.225
+      },
+      "what": "A quadruped climbs stairs and then steps off an edge, with joint angles of its right front leg.",
+      "howToRead": "Photos run left to right in time. Below, blue is the knee angle and orange the hip angle. Background colours mark walking, stumbling, climbing and the missed step; arrows link photos to moments in the curve.",
+      "finding": "The leg lifts quickly after hitting the stair, and the front legs extend when the ground is missing.",
+      "originalCaption": "Fig. 8: Quadruped locomotion with stairs and missing step adaptation. The curves record the joint angles of the robot's right front leg.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.162,
+        "y0": 0.244,
+        "x1": 0.838,
+        "y1": 0.428
+      },
+      "what": "The point-foot biped climbs stairs, with joint velocities of its right leg.",
+      "howToRead": "Photos run left to right in time. Below, blue is the hip and orange the knee. The y axis is joint velocity, although the caption says joint angle. The green circle marks the stumble.",
+      "finding": "After the right foot hits the edge and lands early, the next steps are high enough to climb the stairs.",
+      "originalCaption": "Fig. 9: Biped locomotion with stairs. The curves record the joint angles of the robot's right leg.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why should the student do more than imitate the teacher?",
+      "kind": "intro",
+      "lead": "A student with only proprioception cannot reproduce what a teacher with full state does, so imitation alone may not give the best blind policy. CTS trains both together and gives the student a reinforcement learning objective.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "In the common teacher-student scheme, a teacher with privileged information is trained by RL. A student then learns by supervision to reproduce the teacher's latent vector, its actions, or both. This transfers well to real robots, but the student is never trained on the task reward itself.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two related lines of work are discussed:\n\n- **ROA** merges the training of both encoders into one stage. In the iterations that use the proprioceptive encoder, however, the policy network is not updated by RL.\n- **Representation learning**, such as DreamWaQ (variational autoencoder) and HIM (contrastive learning), learns a latent state from observation history. The authors note that these methods rely on regression targets that the network must match accurately.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "CTS joins the two ideas. ==new:Teacher and student learn at the same time, and the student is guided by RL objectives rather than by imitation alone==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Concurrent Teacher-Student Reinforcement Learning for Legged Locomotion",
+      "heading": "Two encoders, one policy, one training run",
+      "kind": "method",
+      "lead": "Teacher and student differ only in the encoder that produces the latent vector; the policy and the critic are the same networks. PPO updates the shared parts from both groups, and a reconstruction loss then trains the student encoder.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Input and output"
+        },
+        {
+          "type": "text",
+          "md": "Blind locomotion is treated as a partially observable Markov decision process.\n\n- **Observation**: angular velocity, gravity vector in the base frame, joint positions and velocities, the command, and previous actions. The command is a desired planar velocity and yaw rate.\n- **Full state**: the observation plus base linear velocity, terrain height samples, foot contact forces, joint torques and joint accelerations.\n- **Action**: an offset from the nominal position of each actuated joint. It is scaled and sent as the reference of a joint PD controller.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 2
+            },
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Architecture"
+        },
+        {
+          "type": "text",
+          "md": "As Fig. 2 shows, the parallel agents are divided into two groups. Teacher agents encode the full state with the privileged encoder. Student agents encode a short observation history with the proprioceptive encoder. ==new:Both latent vectors feed the same policy network and the same critic==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The latent vector has 32 dimensions and is L2-normalized onto a unit hypersphere. All modules are multi-layer perceptrons with ELU activation. The encoders have hidden layers [512, 256]; the policy and the critic have [512, 256, 128]. The policy sees the current observation and the latent vector, while the critic sees the full state and the latent vector.",
+          "sources": [
+            {
+              "section": "II-B",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Training: PPO on both groups, then reconstruction"
+        },
+        {
+          "type": "text",
+          "md": "Each iteration collects trajectories from both groups with the latest networks and estimates returns and advantages with GAE. Several PPO epochs follow. They ascend ==new:the sum of the teacher and student objectives==, so student experience shapes the shared policy directly.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "3-6",
+              "page": 3
+            },
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}L^{\\mathrm{ppo},g}&=\\frac{1}{|\\mathcal{D}^{g}|T}\\sum_{\\tau\\in\\mathcal{D}^{g}}\\sum_{t=0}^{T}\\min\\left(r_t^{g}\\hat{A}_t^{g},\\ \\mathrm{clip}(r_t^{g},1-\\epsilon,1+\\epsilon)\\hat{A}_t^{g}\\right),\\quad g\\in\\{\\mathrm{t},\\mathrm{s}\\}\\\\ \\boldsymbol{\\theta}&\\leftarrow\\boldsymbol{\\theta}+\\alpha_{\\mathrm{ppo}}\\nabla_{\\boldsymbol{\\theta}}\\left(L^{\\mathrm{ppo,t}}+L^{\\mathrm{ppo,s}}\\right)\\end{aligned}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "g",
+              "meaning": "group index used here to merge both equations: t for teacher, s for student"
+            },
+            {
+              "symbol": "\\mathcal{D}^{g}",
+              "meaning": "set of trajectories collected by the group"
+            },
+            {
+              "symbol": "T",
+              "meaning": "trajectory length"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "one trajectory"
+            },
+            {
+              "symbol": "r_t^{g}",
+              "meaning": "probability ratio of new to old policy for the group"
+            },
+            {
+              "symbol": "\\hat{A}_t^{g}",
+              "meaning": "advantage estimated with GAE"
+            },
+            {
+              "symbol": "\\epsilon",
+              "meaning": "PPO clip range"
+            },
+            {
+              "symbol": "\\boldsymbol{\\theta}",
+              "meaning": "parameters of the shared policy and the privileged encoder"
+            },
+            {
+              "symbol": "\\alpha_{\\mathrm{ppo}}",
+              "meaning": "PPO learning rate"
+            }
+          ],
+          "purpose": "The clipped PPO objective of each group and the joint update from Algorithm 1. Each group is averaged over its own data before the sum."
+        },
+        {
+          "type": "equation",
+          "tex": "r_t^{\\mathrm{t}}=\\frac{\\pi_\\theta\\left(a_t^{\\mathrm{t}}\\mid o_t^{\\mathrm{t}},E_\\theta^{\\mathrm{t}}(s_t^{\\mathrm{t}})\\right)}{\\pi_{\\theta_{\\mathrm{old}}}\\left(a_t^{\\mathrm{t}}\\mid o_t^{\\mathrm{t}},E_{\\theta_{\\mathrm{old}}}^{\\mathrm{t}}(s_t^{\\mathrm{t}})\\right)},\\qquad r_t^{\\mathrm{s}}=\\frac{\\pi_\\theta\\left(a_t^{\\mathrm{s}}\\mid o_t^{\\mathrm{s}},E_\\theta^{\\mathrm{s}}(o_{t-H:t}^{\\mathrm{s}})\\right)}{\\pi_{\\theta_{\\mathrm{old}}}\\left(a_t^{\\mathrm{s}}\\mid o_t^{\\mathrm{s}},E_\\theta^{\\mathrm{s}}(o_{t-H:t}^{\\mathrm{s}})\\right)}",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "\\pi_\\theta,\\ \\pi_{\\theta_{\\mathrm{old}}}",
+              "meaning": "shared policy network now and at the time of data collection"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "action"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "proprioceptive observation"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "full state"
+            },
+            {
+              "symbol": "o_{t-H:t}",
+              "meaning": "observation history"
+            },
+            {
+              "symbol": "E_\\theta^{\\mathrm{t}},\\ E_\\theta^{\\mathrm{s}}",
+              "meaning": "privileged and proprioceptive encoder"
+            }
+          ],
+          "purpose": "Shows what PPO changes. The teacher ratio includes a changing encoder; the student ratio uses the same encoder above and below, so only the policy changes."
+        },
+        {
+          "type": "text",
+          "md": "The critic is fitted by mean squared error to the returns of both groups. After the PPO epochs, separate epochs train the student encoder to match the privileged encoder on the student group's data.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "7-8",
+              "page": 3
+            },
+            {
+              "section": "II-C",
+              "equation": "8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L^{\\mathrm{rec}}(\\theta^{\\mathrm{s}})=\\frac{1}{|\\mathcal{D}^{\\mathrm{s}}|T}\\sum_{\\tau\\in\\mathcal{D}^{\\mathrm{s}}}\\sum_{t=0}^{T}\\left\\|E_\\theta^{\\mathrm{s}}(o_{t-H:t}^{\\mathrm{s}})-E_\\theta^{\\mathrm{t}}(s_t^{\\mathrm{t}})\\right\\|_2^2",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\theta^{\\mathrm{s}}",
+              "meaning": "parameters of the proprioceptive encoder"
+            },
+            {
+              "symbol": "\\mathcal{D}^{\\mathrm{s}}",
+              "meaning": "trajectories of the student group"
+            },
+            {
+              "symbol": "T",
+              "meaning": "trajectory length"
+            },
+            {
+              "symbol": "E_\\theta^{\\mathrm{s}}(o_{t-H:t}^{\\mathrm{s}})",
+              "meaning": "student latent vector from the observation history"
+            },
+            {
+              "symbol": "E_\\theta^{\\mathrm{t}}(s_t^{\\mathrm{t}})",
+              "meaning": "privileged encoder applied to the full state (typeset in the paper with the teacher superscript t, although the sum runs over student trajectories)"
+            }
+          ],
+          "purpose": "Trains the student encoder. It is the only loss that updates it."
+        },
+        {
+          "type": "text",
+          "md": "The student therefore follows a moving target, because the teacher is still learning. The authors argue that the target moves gradually and that the final student is better for it.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Implementation Details",
+      "heading": "What is needed to train it for quadrupeds and a biped?",
+      "kind": "method",
+      "lead": "One reward set serves the quadrupeds, and the biped reuses it with one changed weight and four extra terms. Training runs in IsaacGym with 8192 agents, a terrain curriculum and domain randomization.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Rewards"
+        },
+        {
+          "type": "text",
+          "md": "The main rewards are exponential tracking terms for linear velocity (weight 1.0) and angular velocity (0.5). Penalties cover vertical velocity, roll and pitch rate, joint acceleration, power, torque, base height, action rate and smoothness, collisions and joint limits.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors observe that RL policies drag the swing foot along the shortest path, close to the ground. ==new:A feet regulation term penalizes horizontal foot speed near the ground==, which encourages vertical lift-off and touchdown. Its weight is −0.05.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "II",
+              "equation": "9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r^{\\mathrm{fr}}=\\sum_{\\mathrm{feet}}\\left\\|v_{xy}^{\\mathrm{foot}}\\right\\|_2^2\\exp\\left(-\\frac{p_z^{\\mathrm{foot}}}{0.025\\,h^{\\mathrm{des}}}\\right)",
+          "number": "9",
+          "symbols": [
+            {
+              "symbol": "v_{xy}^{\\mathrm{foot}}",
+              "meaning": "horizontal foot velocity"
+            },
+            {
+              "symbol": "p_z^{\\mathrm{foot}}",
+              "meaning": "foot height above the ground"
+            },
+            {
+              "symbol": "h^{\\mathrm{des}}",
+              "meaning": "desired body height above the ground"
+            }
+          ],
+          "purpose": "Penalizes horizontal foot motion, with a weight that fades as the foot rises."
+        },
+        {
+          "type": "text",
+          "md": "The biped needs these changes:\n\n- The vertical velocity penalty is reduced from −2.0 to −0.5.\n- An orientation term (−5.0) keeps the base level.\n- A feet distance term (−100) applies when the feet are closer than 0.1 in the horizontal plane, to avoid leg collisions. The unit is not reported.\n- Contact force and foot velocity terms (−2.0 each) follow a gait phase and produce a periodic gait, because point feet can hardly stand still.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "II",
+              "equation": "10-12",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Training setup"
+        },
+        {
+          "type": "text",
+          "md": "The 8192 agents are split 3:1 into 6144 teachers and 2048 students, so that the teacher leads the learning. Handling stairs takes around 3000 iterations, about 105 minutes on an Nvidia RTX 4090. An iteration covers 24 time steps, episodes last at most 20 seconds, and control runs at 50 Hz. The student's observation history has length 5.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            },
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Key PPO settings are 5 epochs, clip range 0.2, entropy coefficient 0.01, discount 0.99, GAE factor 0.95 and an adaptive learning rate with a desired KL divergence of 0.01. The student encoder uses 5 epochs at a learning rate of 1 × 10⁻³. PD gains (kp, kd) are 20.0 and 0.5 for A1, 40.0 and 1.0 for Aliengo, and 40.0 and 2.5 for P1.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the four terrain types, each with difficulty levels 0 to 9:\n\n- Slopes: gradient 0° to 26.57°.\n- Rough slopes: the same gradients plus uniform noise of 5 cm to 17 cm.\n- Stairs: heights of 5 cm to 23 cm.\n- Discrete obstacles: heights of 5 cm to 24 cm.\n\nRobots start at the lowest level and move up after crossing their area. Velocity commands start in [−1, 1] m/s and widen once a robot masters the hardest terrain.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "Domain randomization covers link mass, joint gains and motor strength (each 0.8 to 1.2 times nominal), payload (−1 to 3 kg), base center of mass (±7.5 cm by ±5 cm by ±5 cm), friction (0.2 to 1.7), restitution (0.25 to 0.75) and action delay (0 to 20 ms).",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "Does concurrent training give a better blind policy?",
+      "kind": "experiment",
+      "lead": "In simulation CTS tracks velocity better than all four alternatives and survives pushes more often than two-stage training. An explicit velocity estimator is as good or better under pushes, and the hardware evidence is qualitative.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "CTS",
+              "definition": "The proposed method. The student policy is evaluated; its teacher appears only in the learning curves."
+            },
+            {
+              "name": "Oracle",
+              "definition": "Policy trained by PPO that receives the encoded privileged state. It serves as the upper reference."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Policy with a proprioceptive encoder, trained by PPO without privileged guidance for the actor."
+            },
+            {
+              "name": "EstimateNet",
+              "definition": "Policy trained together with an explicit estimator of body velocity and foot height, similar to Ji et al. (2022)."
+            },
+            {
+              "name": "T-S",
+              "definition": "Two-stage teacher-student: 3000 iterations for the teacher, then 2000 for the student with latent reconstruction and action imitation losses."
+            },
+            {
+              "name": "ROA",
+              "definition": "Single-stage Regularized Online Adaptation, with the switch period and regularization curriculum of its original paper."
+            },
+            {
+              "name": "Common setup",
+              "definition": "Simulated A1, asymmetric actor-critic, same network scale, training configuration and random seeds. Policies are taken at iteration 5000; plots show means and standard deviations over 5 seeds."
+            },
+            {
+              "name": "Tracking test",
+              "definition": "8192 robots spread evenly over the four terrains, with velocity commands drawn from [−1.0, 1.0] m/s. The error compares commanded and simulated horizontal velocity."
+            },
+            {
+              "name": "Push test",
+              "definition": "A force in a random direction changes the robot's velocity by approximately 2.5 m/s. The metric is the survival rate; its exact criterion is not reported."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Learning curves"
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 4 the CTS teacher is nearly identical to the oracle, so training alongside the student does not hurt the teacher. ==result:The CTS student is slightly below its teacher but above the two-stage student==. The final terrain levels are ~6.3 (Fig. 4) for the CTS student and ~6.0 (Fig. 4) for T-S. ==caveat:ROA is left out of this comparison== because its policy switching distorts the curve.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Baseline and EstimateNet end at a similar, lower level. EstimateNet learns faster at first, which the authors attribute to its supervised velocity and foot height signals.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Velocity tracking and push recovery"
+        },
+        {
+          "type": "results",
+          "title": "CTS student relative to the two-stage student (T-S)",
+          "columns": [
+            "Terrain",
+            "Reduction in tracking error",
+            "Increase in survival rate under push"
+          ],
+          "rows": [
+            [
+              "Slopes",
+              "17.85%",
+              "5.04%"
+            ],
+            [
+              "Rough slopes",
+              "19.12%",
+              "6.47%"
+            ],
+            [
+              "Stairs",
+              "7.9%",
+              "4.76%"
+            ],
+            [
+              "Discrete obstacles",
+              "21.85%",
+              "4.57%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the tracking error behind these figures. ==result:CTS has the lowest mean error on all four terrains, also against ROA, EstimateNet and the baseline==. ==caveat:On stairs the lead over T-S is only 7.9%, and the standard deviations overlap==. The baseline and EstimateNet do worst on stairs; the authors conclude that stairs need privileged terrain information most.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows survival after a push. ==result:CTS survives more often than T-S on every terrain, by 4.57% to 6.47%==. The plotted means fit these numbers as relative gains, not percentage points. The authors explain the weak T-S result by its pure imitation objective, which puts no emphasis on keeping balance.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "6",
+              "page": 6
+            },
+            {
+              "section": "IV-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:CTS is not the most robust method under pushes: EstimateNet has a higher mean on all terrains except stairs==. On slopes it reaches ~90% (Fig. 6), against ~89% (Fig. 6) for CTS. The authors say only that EstimateNet performs quite well, credit its explicit velocity estimate, and suggest adding one to CTS.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "6",
+              "page": 6
+            },
+            {
+              "section": "IV-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Real robots"
+        },
+        {
+          "type": "text",
+          "md": "The student policy runs on Unitree A1, Aliengo and the point-foot biped LimX Dynamics P1. ==caveat:The section describes single runs; success rates, trial counts and hardware baselines are not reported==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 7 of the paper, Aliengo steps onto a platform that starts to slide. The left front leg hits the edge, retracts and lifts onto it, and the right front leg follows without collision. The hind legs then adjust to the moving surface. Such a platform was not part of training.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 shows a quadruped on stairs. After a stumble the right front leg is lifted quickly onto the step. When the front leg later steps into empty space, the front legs extend to find support, the hind legs follow, and the robot returns to the ground.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 shows the biped. Its right foot hits a step edge and lands early, which appears as a sudden drop in hip velocity. The left leg is then raised over the step, and later swings are high enough for the stairs. The robot has to touch the obstacle before it adapts.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "9",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions and Future Works",
+      "heading": "A single-stage recipe for blind locomotion that still has to feel obstacles",
+      "kind": "conclusion",
+      "lead": "The authors conclude that CTS lets quadrupeds and a point-foot biped cross uneven terrain with proprioception alone. Adaptation starts only after a leg touches the obstacle.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Because the policy is blind, ==caveat:a leg must physically hit an obstacle before the robot can react==. Future work is to add exteroceptive inputs, so that gait and obstacle strategy can be adjusted before contact.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Sharing one policy between privileged and blind agents lets the deployed student be trained on the task reward, not only on imitation.",
+    "Training alongside the student did not cost the teacher performance: its learning curve matches the oracle.",
+    "The student encoder still learns only by latent regression. What RL adds is a policy network adapted to the student's imperfect latent vectors.",
+    "The advantage is clearest in velocity tracking. For push recovery an explicit velocity estimator is a strong alternative and could be combined with CTS.",
+    "Transfer to a point-foot biped needed one changed weight and four extra reward terms, not a new architecture."
+  ],
+  "limitations": [
+    {
+      "text": "The robot must physically touch an obstacle before it adapts, because no exteroception is used.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware results are demonstrations. There are no success rates, trial counts or baselines on real robots, so the claimed small sim-to-real gap is not measured.",
+      "by": "reading"
+    },
+    {
+      "text": "EstimateNet has a higher mean survival rate than CTS on three of four terrains, while the text quantifies only the gain over T-S.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no ablation of the 3:1 group ratio, the shared policy or the history length, so the source of the gain is not isolated.",
+      "by": "reading"
+    },
+    {
+      "text": "The quantitative comparison covers only a simulated A1 on the terrain types used in training. The biped and Aliengo have no numbers.",
+      "by": "reading"
+    },
+    {
+      "text": "The T-S student gets 2000 iterations after a 3000-iteration teacher, while the CTS student learns for all 5000. The total budget is equal, but the student's share is not.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract and introduction give an improvement of up to 20% in tracking error, while Section IV-A reports 21.85% on discrete obstacles.",
+    "The introduction claims the improvement of up to 20% over both teacher-student and ROA, but no numbers are printed for ROA.",
+    "The text defines the tracking error as the norm of the velocity difference, while the axis of Fig. 5 is labeled as MSE in (m/s)².",
+    "The caption of Fig. 9 says joint angles, while its axis and the text say joint velocity.",
+    "The action smoothness term in Table II is printed as a_t − 2a_{t−1} − a_{t−2}; a second difference would need a plus sign before the last term.",
+    "Eq. 8 sums over the student group's trajectories but writes the input of the privileged encoder as the teacher group's state (superscript t), so the paper does not make clear which state is encoded.",
+    "The method is called EstimatorNet in the list of methods and EstimateNet elsewhere.",
+    "Section III-B contains a leftover editing phrase, \"A better expression:\"."
+  ]
+}

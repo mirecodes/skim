@@ -1,0 +1,974 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "사족보행 로봇의 정책을 ==new:발을 점접촉으로 다루며 강화학습에 쓸 만큼 빠른 입상 지형 시뮬레이션==에서 강화학습으로 학습시킨다. 정책은 다리를 통해 지면을 감지하는 순환 인코더를 쓴다. 실제 로봇 Raibo는 마른 해변 모래에서 ==result:3.028 m/s를 기록해 최고 수준의 privileged-learning 베이스라인의 2.009 m/s를 넘어섰다==.",
+  "heroFigure": "F6",
+  "overview": {
+    "problem": "학습 기반 보행 제어기는 강체 접촉 시뮬레이터에서 학습하므로 연약한 지면에서 성능이 떨어진다. 특히 발이 완전히 가라앉는 고속에서 심하다. 정확한 입상 시뮬레이터는 강화학습에 쓰기에는 너무 느리고 지면 특성은 비전으로 안정적으로 읽을 수 없다.",
+    "proposal": "저자들은 입상 원뿔 모델을 확장해 ==new:마찰, 묻힌 발에 작용하는 수평 항력, 무작위화된 지면 매개변수를 갖춘 점접촉 지형 시뮬레이션==을 만든다. LSTM 인코더와 명시적 상태 추정기를 갖춘 정책을 이 시뮬레이션에서 교사 없이 end to end로 학습시킨다.",
+    "validation": "제어기는 모래, 비닐 타일, 육상 트랙, 잔디, 에어매트리스 위의 실제 로봇에서 실행하고 시뮬레이션에서 추가로 분석한다. ==result:0.5에서 4.0 m/s까지 모든 명령에서 모래 위 실패가 없었다. 두 privileged-learning 베이스라인의 성공률은 각각 72.5%와 37.5%였다==. ==caveat:모래 조건마다 5 m 트랙에서 시행이 다섯 번뿐이다==."
+  },
+  "contributions": [
+    "강화학습용 변형 지형 접촉 모델이다. ==new:입상 침투를 점접촉으로 단순화하고 묻힌 발에 수평 항력을 더했다==. 낙하 시험에서 동적 저항력 이론(DRFT)보다 약 20배 빨랐다.",
+    "==new:암묵적 이력 인코딩과 명시적 상태 추정을 결합한== 제어 구조다. 교사와 학생의 두 단계 대신 한 단계로 학습한다.",
+    "두 privileged-learning 베이스라인과 학습 지형에 대한 세 가지 ablation을 대상으로 한 해변 모래 실제 로봇 실험이다.",
+    "액터의 출력을 좌우하는 입력과 지형 매개변수를 밝힌 기여도 분석이다."
+  ],
+  "terms": [
+    {
+      "term": "GM (granular media)",
+      "definition": "모래처럼 낱낱의 고체 입자가 모인 집합체다. 여기서는 제안한 지형 시뮬레이션의 이름이기도 하다."
+    },
+    {
+      "term": "Granular cone model",
+      "definition": "Aguilar와 Goldman의 모델이다. 침투체 아래에 맞물린 입자 원뿔이 자라며 수직력은 준정적 응력, 속도 제곱 항력 항, 입자의 부가 질량에서 얻는다."
+    },
+    {
+      "term": "RFT / DRFT",
+      "definition": "저항력 이론(resistive force theory)과 그 동적 버전이다. 잠긴 표면에 걸쳐 힘 요소를 합산하므로 정확하지만 비용이 크다."
+    },
+    {
+      "term": "HSR force",
+      "definition": "Horizontal stroke-resistive force. 묻힌 발이 스스로 만든 분화구를 넘어 옆으로 움직일 때 받는 항력이다."
+    },
+    {
+      "term": "PL (privileged learning)",
+      "definition": "두 단계 학습이다. 교사가 시뮬레이터에서만 얻는 정보를 보고 학생이 센서 데이터로 이를 모방한다."
+    },
+    {
+      "term": "σflat, σcone",
+      "definition": "맞물린 원뿔의 평평한 면과 원뿔면에 작용하는 저항 응력이며 단위는 MN/m³다. 깊이에 따른 지면 강성을 정하며 값이 작을수록 연약한 지면이다."
+    },
+    {
+      "term": "CoT",
+      "definition": "Cost of transport. 평균 전력을 무게와 전진 속도의 곱으로 나눈 값이다. 전력은 관절 기계적 전력에 모터 발열을 더한 것이다. 낮을수록 좋다."
+    },
+    {
+      "term": "CoTu",
+      "definition": "Cost of turning. 평균 전력을 무게, 특성 길이(대각선 발 사이 거리), 요 각속도의 곱으로 나눈 값이다."
+    },
+    {
+      "term": "Oracle(H), Oracle(O)",
+      "definition": "액터가 실제 지형 매개변수도 받는 분석 전용 정책이다. Oracle(H)는 인코딩된 이력을 유지하고 Oracle(O)는 이를 현재 관측으로 바꾼다."
+    },
+    {
+      "term": "Foot clearance",
+      "definition": "실제 로봇에서는 시상면에서 발 높이의 사분위 범위다. 시뮬레이션에서는 지지 발의 평균 침투 깊이 위 발의 평균 높이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.078,
+        "x1": 0.938,
+        "y1": 0.67
+      },
+      "what": "제어기를 시험한 지면 위의 Raibo다.",
+      "howToRead": "사진 하나가 시험 장소 하나다. 지면의 표면과 발이 얼마나 깊이 빠지는지 비교한다.",
+      "finding": "시험 장소는 푸석한 해변 모래부터 단단한 바닥까지 다양하며 그 사이에 잔디, 육상 트랙, 에어매트리스가 있다.",
+      "originalCaption": "Fig. 1. Quadrupedal robot on various terrain. The proposed controller was tested on diverse terrains.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.078,
+        "x1": 0.938,
+        "y1": 0.797
+      },
+      "what": "마른 해변 모래에서 여섯 제어기의 실제 로봇 결과다.",
+      "howToRead": "A와 B는 한 번의 복구를 사진과 재구성으로 보인다. C는 측정 속도에 따른 cost of transport이고 D는 성공률 E는 foot clearance를 명령 속도에 따라 그린다. 진한 파랑이 제안한 제어기다. F는 약 1 m/s에서 오른쪽 두 다리의 관절 토크를 보인다.",
+      "finding": "==result:제안한 제어기만 모든 명령 속도에서 성공률 100%다==. 약 1 m/s 위에서 CoT는 거의 평평하게 유지되지만 PL 베이스라인은 오른다.",
+      "originalCaption": "Fig. 2. Deployment on the soft beach sand. The presented controller could traverse robustly on dry beach sand despite some unpredictable obstacles.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.078,
+        "x1": 0.91,
+        "y1": 0.81
+      },
+      "what": "비닐 타일, 육상 트랙, 잔디, 에어매트리스에서의 시험이다.",
+      "howToRead": "A에서 C열은 세 지면이며 각 열 아래에 cost of transport(D)와 명령 속도에 대한 측정 속도(E)가 있다. 파랑이 제안한 제어기이고 주황이 Env-Rigid다. F는 지면별로 색을 입힌 인코더 상태의 t-SNE 지도다. H는 매트리스에서의 성공(청록, 왼쪽 축)과 cost of turning(빨강, 오른쪽 축)을 보인다.",
+      "finding": "두 제어기는 3.0 m/s까지 비슷하고 그 위에서는 트랙과 잔디에서 갈라진다. F에서 모래는 나머지 셋 안쪽에 별도의 띠를 이룬다.",
+      "originalCaption": "Fig. 3. Evaluation on various terrain. The presented controller was evaluated on vinyl tile (A), athletic track (B), grassy terrain (C), and an air mattress (G).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.078,
+        "x1": 0.915,
+        "y1": 0.81
+      },
+      "what": "제안한 시뮬레이션에서의 보상, foot clearance, 입력 기여도다.",
+      "howToRead": "A와 C는 지면 강성에 따른 보상과 clearance를 그리며 왼쪽이 연약한 쪽이다. 점선은 privileged 입력을 쓰는 정책이다. B는 두 강성 매개변수에 걸친 보상을 보인다. D는 그 위의 clearance 지도이며 검정은 성공률 10% 미만이다. E에서 G는 각 입력이 행동에 미치는 영향의 크기를 보인다.",
+      "finding": "==result:강체로 학습한 정책은 연약한 지면에서 무너지지만(D의 검정 영역) 제안한 정책은 격자 전체를 덮는다==. PL/Env-GM은 가장 연약한 모서리에서만 실패한다.",
+      "originalCaption": "Fig. 4. Evaluation in simulation. The controllers were further quantitatively evaluated in the proposed deformable terrain simulation.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.078,
+        "x1": 0.94,
+        "y1": 0.316
+      },
+      "what": "접촉 모델의 세 부분이다.",
+      "howToRead": "A는 발 아래 맞물린 원뿔에서 나오는 수직력이다. B는 마찰 원뿔을 갖춘 점접촉이다. C는 분화구와 발이 그 너머로 옆으로 움직인 거리다.",
+      "finding": "모든 지면 힘이 한 점에 작용하므로 발 표면에 대한 적분이 필요 없다.",
+      "originalCaption": "Fig. 5. Contact model definition. (A) The terrain model predicts a vertical component of a ground reaction force on the basis of the intruder's penetration depth and velocity.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "overview",
+      "page": 12,
+      "crop": {
+        "x0": 0.13,
+        "y0": 0.498,
+        "x1": 0.87,
+        "y1": 0.876
+      },
+      "what": "시뮬레이션, 정책, 학습을 아우르는 전체 파이프라인이다.",
+      "howToRead": "위쪽 절반은 무작위화, 커리큘럼, 접촉 솔버를 갖춘 환경이다. 아래쪽 절반은 관측, LSTM 인코더, 추정기, 액터로 이루어진 에이전트다. 점선은 데이터와 학습 신호를 나른다.",
+      "finding": "인코더가 추정기와 액터에 모두 입력을 주며 모든 부분이 RL 목적함수와 지도학습 목적함수로 함께 학습된다.",
+      "originalCaption": "Fig. 6. Overview of the simulation, training, and control method. The training uses the proposed deformable terrain simulation.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Introduction",
+      "heading": "학습 기반 제어기는 왜 연약한 지면에서 실패하는가?",
+      "kind": "intro",
+      "lead": "강체 접촉으로 학습한 정책은 발이 가라앉는 경험을 한 적이 없어 연약한 지면을 빠르게 건널 때 실패한다. 부족한 것은 전이가 가능할 만큼 현실적이면서 강화학습에 쓸 만큼 빠른 지형 시뮬레이션이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "지표면의 상당 부분은 모래, 흙, 식생이다. 이런 지면의 강성은 날씨와 표면 상태에 따라 변하며 변해도 겉모습은 같은 경우가 많다. 따라서 다리 달린 로봇은 지면을 느끼고 적응해야 한다.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구에는 양쪽 모두에 빈틈이 있다.\n\n- **연약한 지면에서의 모델 기반 제어**는 지형 특성이나 사전 데이터를 알아야 한다. 연구실에 머물렀고 대부분 1D hopper 같은 단순한 로봇에 한정되었다.\n- **privileged learning과 domain randomization을 쓰는 강화학습**은 야외에서 잘 일반화하지만 단단한 접촉으로만 학습했다. 속도가 오를수록 연약한 지면에서 성능이 떨어진다.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 입상 시뮬레이션도 강화학습에 맞지 않는다. 이산요소법은 모든 입자를 모델링하므로 지나치게 느리다. 스프링 모델이나 점소성 모델은 저렴하지만 모래의 유체 같은 거동을 놓친다. RFT는 정확하지만 발 표면에 대해 적분한다. 입상 원뿔 모델은 적분이 필요 없으나 수직력만 주며 침투체 형상도 하나뿐이다.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 논문은 원뿔 모델에서 출발해 ==new:마찰, 수평 항력, 다중 접촉 솔버를 더해 일반적인 다리 보행으로 확장한다==. 그 뒤 고유수용 감각으로 지면을 추론하는 정책을 학습시킨다.",
+          "sources": [
+            {
+              "section": "Introduction",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Results",
+      "heading": "입상 지형 학습은 실제 모래와 그 밖의 지면에서도 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "마른 모래에서 제안한 제어기는 한 번도 실패하지 않은 유일한 제어기이며 속도도 단연 가장 빠르다. 더 단단한 지면에서는 이점이 줄고 비닐 타일에서는 사라진다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "제안한 제어기다. 순환 인코더와 상태 추정기를 갖추고 제안한 GM 시뮬레이션에서 학습했다."
+            },
+            {
+              "name": "PL/Env-GM, PL/Env-Rigid",
+              "definition": "저자들이 학습시킨 privileged-learning 베이스라인이며 GM 시뮬레이션이나 무작위화된 강체 거친 지형에서 학습했다. Teacher/Env-GM은 앞의 것의 교사이며 실제 지형 매개변수를 본다."
+            },
+            {
+              "name": "Env-Rigid, Env-Quasistatic, Env-Linear",
+              "definition": "제안한 학습 방법을 쓰되 학습 지형만 다른 ablation이다. 울퉁불퉁한 강체 지면, 관성 항력을 뺀 GM, 스프링-댐퍼 지면이다."
+            },
+            {
+              "name": "Sand test",
+              "definition": "5 m 길이의 평평한 마른 모래 트랙이며 명령은 0.5에서 4.0 m/s이고 명령마다 다섯 번 반복한다. 로봇은 결승선 1 m 앞에서 출발한다. 안전 케이블을 사용했다."
+            },
+            {
+              "name": "Tile, track and grass test",
+              "definition": "같은 5 m 주행이지만 로봇이 이미 속도를 내도록 결승선 최소 5 m 앞에서 출발한다. Ours와 Env-Rigid를 비교한다."
+            },
+            {
+              "name": "Air mattress test",
+              "definition": "요 명령은 1 rad/s이며 시계 방향과 반시계 방향으로 각각 다섯 번 시행한다. 반 바퀴를 넘으면 성공이다."
+            },
+            {
+              "name": "Failure",
+              "definition": "몸체가 지면에 닿거나 관절 위치 한계를 어긴 모든 경우다. 초기화 중이나 출발점으로 돌아가는 도중의 넘어짐은 세지 않았다."
+            },
+            {
+              "name": "Speed and energy measurement",
+              "definition": "속도는 스톱워치와 영상으로 구했으며 최고 속도는 결승선 직전 마지막 보행 주기의 평균이다. CoT는 모터 드라이브의 토크와 관절 속도를 쓴다."
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "해변 모래"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 시험 장소를 보인다. 마른 모래에서 발(지름 6 cm)은 지지 구간에서 완전히 가라앉았다. 그래도 로봇은 최대 3.03 m/s로 달렸고 약 0.92 rad/s로 회전했다. 마른 모래에서 젖은 모래로 바뀌는 구간도 약 3.0 m/s로 계속 달렸고 최대 약 4°의 경사도 넘었다. 경사는 시뮬레이션에 포함되지 않았는데도 그랬다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "1",
+              "page": 2
+            },
+            {
+              "section": "Results",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 모래 결과를 모은 것이다. 패널 A와 B는 약 2.5 m/s에서의 복구를 보인다. 왼쪽 앞발이 푸석한 곳을 디뎌 지지력이 모자라자 로봇은 오른쪽 앞발을 높이 그리고 일찍 휘둘러 더 단단한 곳에 놓는다. 1초도 안 되어 다시 안정된다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "마른 해변 모래, 실제 로봇",
+          "columns": [
+            "Controller",
+            "전체 성공률",
+            "5 m 최대 평균 속도 (m/s)",
+            "가속 후 최대 속도 (m/s)"
+          ],
+          "rows": [
+            [
+              "Ours",
+              "실패 없음",
+              "2.427",
+              "3.028"
+            ],
+            [
+              "Env-Rigid",
+              "50%",
+              "1.163",
+              "1.234"
+            ],
+            [
+              "Env-Quasistatic",
+              "~62.5% (Fig. 2D)",
+              "1.866",
+              "1.959"
+            ],
+            [
+              "Env-Linear",
+              "17.5%",
+              "1.101",
+              "1.658"
+            ],
+            [
+              "PL/Env-GM",
+              "72.5%",
+              "1.838",
+              "2.009"
+            ],
+            [
+              "PL/Env-Rigid",
+              "37.5%",
+              "1.567",
+              "1.652"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:최고 속도는 PL/Env-Rigid보다 83.3% 높고 PL/Env-GM보다 50.7% 높다==. 학습 지형과 학습 방법이 모두 중요하다. 둘 중 하나만 바꿔도(Env-Rigid 또는 PL/Env-GM) 성공률과 속도를 잃는다. ==caveat:시간을 잰 주행 밖의 넘어짐은 세지 않았으므로 약한 제어기들은 표보다 더 나빴다==.",
+          "sources": [
+            {
+              "table": "1",
+              "page": 5
+            },
+            {
+              "section": "Results",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "제어기마다 실패하는 방식이 다르다.\n\n- **PL/Env-Rigid**는 저속에서 발을 너무 적게 들어 올려 발 앞에 단단한 모래를 쌓는다. 고속에서는 뒷발이 가라앉고 몸통이 기운다.\n- **Env-Rigid**는 비슷한 이유로 고속에서 실패하지만 저속에서는 덜 파고든다. 약 1 m/s에서 다리 신전의 기계적 전력은 PL/Env-Rigid가 52.5% 더 컸다.\n- **PL/Env-GM**은 2.5 m/s까지 실패하지 않으나 발을 너무 높이 들어 더 높은 명령에서는 관절 한계를 자주 어긴다.\n- **Env-Quasistatic**은 1.0에서 3.0 m/s의 명령을 완수하고 그보다 높으면 실패한다.\n- **Env-Linear**는 대개 걷기에 토크가 너무 작게 나와 몸통이 내려앉는다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "2",
+              "page": 5
+            },
+            {
+              "section": "Results",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{CoT}=\\frac{P_{mech}+P_{heat}}{mg\\,V_x},\\qquad P_{mech}=\\sum_t(\\boldsymbol\\tau\\cdot\\dot{\\mathbf q})\\frac{\\Delta t}{T},\\qquad P_{heat}=\\sum_t\\left(\\boldsymbol\\tau\\cdot\\frac{\\boldsymbol\\tau}{k_m^2}\\right)\\frac{\\Delta t}{T}",
+          "symbols": [
+            {
+              "symbol": "\\boldsymbol\\tau",
+              "meaning": "관절 토크"
+            },
+            {
+              "symbol": "\\dot{\\mathbf q}",
+              "meaning": "관절 속도"
+            },
+            {
+              "symbol": "k_m",
+              "meaning": "제조사가 제공한 모터 상수"
+            },
+            {
+              "symbol": "mg",
+              "meaning": "로봇의 무게"
+            },
+            {
+              "symbol": "V_x",
+              "meaning": "평균 전진 속도"
+            },
+            {
+              "symbol": "T",
+              "meaning": "출발부터 결승선까지의 시간"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "모터 드라이브의 측정 주기"
+            }
+          ],
+          "purpose": "거리와 무게당 에너지 사용량을 측정하여 속도가 다른 주행을 비교할 수 있게 한다."
+        },
+        {
+          "type": "text",
+          "md": "==result:모래에서의 CoT는 두 PL 제어기보다 상당히 낮으며== 낮은 최대 토크가 이에 기여했다. 약 1 m/s 위에서는 ~0.65에서 0.7을 유지한다(Fig. 2C). ==caveat:Env-Quasistatic은 완수할 수 있는 1.0에서 3.0 m/s 명령 범위에서 조금 더 효율적이다==.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "2",
+              "page": 5
+            },
+            {
+              "section": "Results",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "다양한 지형"
+        },
+        {
+          "type": "text",
+          "md": "이 지면들은 하나도 학습에서 시뮬레이션하지 않았다. 잔디는 모래와 침투 동역학이 다르다. 에어매트리스는 발을 들 때도 밀어내고 공기압으로 발들을 서로 연결한다. 결과는 Fig. 3에 있다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "더 단단한 지면에서의 전진 주행, 실제 로봇",
+          "columns": [
+            "지면",
+            "Ours, 최대 속도 (m/s)",
+            "Ours 대비 Env-Rigid의 최대 속도"
+          ],
+          "rows": [
+            [
+              "비닐 타일",
+              "3.76",
+              "의미 있는 차이 없음"
+            ],
+            [
+              "육상 트랙",
+              "3.62",
+              "6.1% 낮음"
+            ],
+            [
+              "잔디",
+              "3.13",
+              "10.1% 낮음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "figure": "3",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "명령 3.0 m/s까지는 두 제어기가 비슷한 속도로 달린다. ==result:그 위에서는 트랙과 잔디에서 Env-Rigid가 뒤처지며== 잔디 4.0 m/s에서는 foot clearance가 비정상적으로 커진 뒤 실패한다. ==caveat:제안한 제어기의 CoT는 트랙과 잔디의 고속에서 가파르게 오른다==. 저자들은 모델이 입상이 아닌 지면에 맞지 않아 정책이 발을 더 높이 들게 된다고 추측한다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "에어매트리스 위 회전, 1 rad/s 명령",
+          "columns": [
+            "Controller",
+            "성공률",
+            "평균 cost of turning"
+          ],
+          "rows": [
+            [
+              "Ours",
+              "100%",
+              "~0.48 (Fig. 3H)"
+            ],
+            [
+              "Env-Rigid",
+              "~40% (Fig. 3H)",
+              "~1.28 (Fig. 3H)"
+            ],
+            [
+              "PL/Env-GM",
+              "~60% (Fig. 3H)",
+              "~1.11 (Fig. 3H)"
+            ],
+            [
+              "PL/Env-Rigid",
+              "0%",
+              "보고되지 않음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "figure": "3",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "제안한 제어기는 두 방향 모두 다섯 번의 회전을 전부 완수한 유일한 제어기다. 1.0 rad/s 명령에 0.71 rad/s로 2.0 rad/s 명령에 1.54 rad/s로 회전했으므로 요를 추종하되 뚜렷한 부족분이 있다. 또한 0.5 m/s 명령으로 단단한 벽돌길에서 메모리폼 매트리스로 건너갔다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "Results",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "1 m/s에서 인코더 상태의 t-SNE 지도는 모래, 타일, 트랙, 잔디를 서로 다른 띠로 나눈다. 정책에 지형 레이블을 준 적이 없는데도 상태가 지면 종류에 대한 정보를 담고 있다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "시뮬레이션된 변형 지형"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Test grid",
+              "definition": "σflat은 1.0에서 10.0 MN/m³ σcone은 0.15에서 0.6 MN/m³이며 다른 매개변수는 기본값이다. 환경마다 무작위 속도 명령으로 4초짜리 시험 360회를 한다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "평균 학습 보상과 평균 foot clearance다."
+            },
+            {
+              "name": "Oracle(H), Oracle(O)",
+              "definition": "실제 지형 매개변수도 보는 정책이며 각각 인코딩된 이력을 쓰거나 현재 관측만 쓴다."
+            },
+            {
+              "name": "Attribution",
+              "definition": "무작위화된 환경 10,800개에서 액터에 대해 수행한 그룹 특징 ablation과 integrated gradients다. 크기만 사용한다."
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 지면 강성에 따라 정책들을 비교한다. ==result:강체로 학습한 정책은 연약한 지면에서 보상 대부분을 잃으며 제안한 정책은 시험한 모든 조건에서 PL/Env-GM을 앞선다==. 또한 foot clearance도 더 낮다. GM으로 학습한 두 정책은 지면이 연약해질수록 발을 더 높이 든다. ==caveat:시험 시뮬레이터는 GM 정책들이 학습한 바로 그 시뮬레이터다==.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "액터의 입력을 분석하면 세 가지를 알 수 있다.\n\n- **이력이 중요하다.** Oracle(H)는 Oracle(O)보다 뚜렷한 차이로 점수가 높다. 이력이 없으면 실제 지형 매개변수가 있어도 보상이 제안한 정책 수준에 그친다.\n- **상태 추정이 지형 매개변수보다 중요하다.** 기여도는 Oracle(H)에서 0.1 대 0.01이고 Oracle(O)에서 0.39 대 0.04다.\n- **지형 매개변수 중에는 깊이에 따른 강성이 가장 중요하다.** σflat과 σcone은 지면의 관성력 같은 매개변수보다 비중이 크다.",
+          "sources": [
+            {
+              "section": "Results",
+              "figure": "4",
+              "page": 8
+            },
+            {
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "순환 인코더를 시간 합성곱 네트워크로 바꾸자 전체 보상이 낮아졌고 이 정책들은 지면에 대한 뚜렷한 적응을 보이지 않았다.",
+          "sources": [
+            {
+              "section": "Results",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Discussion",
+      "heading": "무엇이 효과를 냈고 모델은 어디까지 유효한가?",
+      "kind": "conclusion",
+      "lead": "저자들은 학습 지형과 실제 물리의 일치를 공으로 돌리며 무작위화가 모델의 오차를 메웠다고 본다. 모델은 작고 볼록한 발, 얕은 침투, 평평한 입상 지면으로 한정된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "스프링-댐퍼 지면이나 준정적 힘만으로는 모래에서 충분하지 않았다. 무작위화된 매개변수가 학습 데이터를 실제 거동 주변에 퍼뜨리므로 접촉 모델이 정확할 필요는 없다. 저자들은 정확한 예측의 비용이 너무 큰 다른 과제에서도 같은 접근이 도움이 되리라 기대한다.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 8
+            },
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "구조 면에서 PL의 학생은 교사를 넘을 수 없다. ==new:end-to-end 학습에는 그런 상한이 없으며== ==result:그렇게 얻은 정책은 실제 지형 매개변수를 보는 교사보다 점수가 높았다==.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들이 밝힌 한계는 다음과 같다.\n\n- 점접촉은 모래 위 평판처럼 접촉 면적이 크면 정확도가 떨어진다.\n- 단단한 흙 위의 잔디 같은 층상 지면은 모델링하지 않았으며 그곳에서 CoT가 약간 높았다.\n- 경사 지면은 시뮬레이션하지 않았으며 야외 모래에서 그 영향이 자주 보였다.\n- 위로 움직이는 발에 작용하는 힘이 빠져 있으므로 갯벌과 늪은 범위 밖이다.\n- 제어기는 blind다. 촉각과 비전의 결합은 후속 과제로 남겼다.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Materials and Methods",
+      "heading": "연약한 지면은 어떻게 시뮬레이션하고 학습하는가?",
+      "kind": "method",
+      "lead": "각 발은 점접촉이며 자라나는 입자 원뿔에서 수직력을 받고 쿨롱 마찰을 받으며 묻힌 채 옆으로 움직이면 항력을 받는다. 이 시뮬레이션에서 학습한 순환 정책은 고유수용 감각만으로 100 Hz의 관절 목표를 출력한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 6은 전체 파이프라인을 보인다. 무작위화된 지형 매개변수가 지면 시뮬레이션에 들어가고 정책이 그 안에서 행동하며 수집된 데이터로 인코더, 추정기, 액터를 함께 학습시킨다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "figure": "6",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "text": "지형 모델: 수직력"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5A는 출발점인 입상 원뿔 모델을 보인다. 맞물린 입자가 발 아래에 원뿔을 이룬다. 힘은 평평한 면과 원뿔면으로 나뉜 준정적 부분과 속도 제곱 및 부가 질량에서 나오는 관성 부분의 합이다. 공식 자체는 부록에만 있다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이를 두 가지로 바꾼다.\n\n- 어떤 발 형상에도 쓰도록 원뿔의 윗면 반지름을 지면 높이에서 발 단면의 수력 반지름으로 대체한다.\n- 지면은 한 걸음 뒤에도 변형된 채로 남고 발이 아래로 움직이는 동안만 민다.\n\n목표는 정확한 지형이 아니다. ==new:시뮬레이션의 침강과 미끄러짐이 현실에서 보이는 범위를 덮을 때까지 매개변수를 무작위화한다==.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 10
+            },
+            {
+              "section": "Materials and Methods",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "text": "접촉 모델: 마찰과 수평 항력"
+        },
+        {
+          "type": "text",
+          "md": "합력은 발의 가장 깊은 점에 작용한다(Fig. 5B). 접선 힘은 무작위화된 계수를 갖는 쿨롱 마찰이다. 법선 힘의 관성 부분은 표면 근처에서 항력을 너무 크게 만들므로 제외한다. 정지 마찰은 모델링하지 않는다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:HSR 힘은 옆으로 끌리는 묻힌 발에 대한 모래의 저항을 더한다== (Fig. 5C). 분화구는 절두 원뿔이고 발은 구다. 힘은 발이 분화구 벽을 넘어 움직이면 시작된다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "d_{HSR}=\\lVert\\mathbf p_t-\\mathbf p_{max}\\rVert+\\frac{r_f}{\\sin\\gamma_c}-r_c-\\frac{z_{max}-z_t+r_f}{\\tan\\gamma_c}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "d_{HSR}",
+              "meaning": "분화구 벽을 넘은 발의 수평 이동량"
+            },
+            {
+              "symbol": "\\mathbf p_t",
+              "meaning": "현재 평면상 발 위치"
+            },
+            {
+              "symbol": "\\mathbf p_{max}",
+              "meaning": "분화구 중심"
+            },
+            {
+              "symbol": "r_f",
+              "meaning": "구형 발의 반지름"
+            },
+            {
+              "symbol": "r_c",
+              "meaning": "분화구 바닥 원의 반지름"
+            },
+            {
+              "symbol": "\\gamma_c",
+              "meaning": "분화구 벽의 경사각(논문은 tan에 인수를 적지 않았다)"
+            },
+            {
+              "symbol": "z_{max}",
+              "meaning": "분화구 깊이이자 최대 침투"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "현재 침투 깊이"
+            }
+          ],
+          "purpose": "발이 흐트러지지 않은 모래를 밀고 있는지와 얼마나 밀고 있는지를 알려 준다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf F_{HSR}=k_h\\,(d_{HSR}+\\beta_d z_t)+b_h\\,\\dot{\\mathbf p}_t",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\mathbf F_{HSR}",
+              "meaning": "발의 운동에 반대로 작용하는 평면상 힘"
+            },
+            {
+              "symbol": "k_h",
+              "meaning": "HSR 강성이며 무작위화한다"
+            },
+            {
+              "symbol": "b_h",
+              "meaning": "HSR 감쇠 계수이며 무작위화한다"
+            },
+            {
+              "symbol": "\\beta_d",
+              "meaning": "깊이 의존성의 스케일 계수"
+            },
+            {
+              "symbol": "d_{HSR}",
+              "meaning": "식 1의 이동 거리"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "현재 침투 깊이"
+            },
+            {
+              "symbol": "\\dot{\\mathbf p}_t",
+              "meaning": "평면상 발 속도"
+            }
+          ],
+          "purpose": "깊이와 거리에 따라 커지는 스프링-댐퍼 같은 항력이다. 이미 밀려난 모래는 되밀지 않으므로 이동 거리가 이전 최댓값을 넘을 때만 작용한다."
+        },
+        {
+          "type": "subheading",
+          "text": "접촉 솔버"
+        },
+        {
+          "type": "text",
+          "md": "솔버는 RaiSim 위에 projected Gauss-Seidel 방식으로 구현했다. 법선 충격량은 지형 모델에서 얻으며 적분 오차로 발이 표류하지 않도록 지수 이동 평균으로 평활화한다. 접선 충격량만 반복하여 마찰 원뿔에 투영하며 총 갱신량이 1 × 10⁻⁵ N·s 아래가 될 때까지 계속한다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 10
+            },
+            {
+              "section": "Materials and Methods",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "원기둥을 떨어뜨리는 시험에서 ==result:이 시뮬레이션은 DRFT보다 약 20배 빨랐으며== 최종 위치의 분포도 더 넓었다. ==caveat:DRFT로는 제어기를 학습시킬 수 없었으므로 더 단순한 모델이 더 잘 일반화한다는 주장은 검증되지 않았다==.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "제어기 구조"
+        },
+        {
+          "type": "text",
+          "md": "제어기는 세 네트워크로 이루어진다.\n\n1. **LSTM 인코더.** 입력은 각속도, 베이스 자세, 관절 위치, 관절 속도다. 출력은 이력 벡터 $h_t$다.\n2. **MLP 추정기.** 입력은 $h_t$다. 출력 $e_t$는 몸체 높이, 몸체 선속도, 발 높이다.\n3. **MLP 액터.** 입력은 속도 명령, $h_t$, $e_t$다. 출력은 100 Hz의 관절 위치 목표다.\n\n고정 게인의 PD 제어기가 4 kHz로 목표를 추종한다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "figure": "6",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "지형 매개변수는 일부러 추정하지 않는다. 반력에 미치는 영향이 겹치므로 고유수용 감각에서 분리하기 어렵다. ==new:지면은 명시적 상태 추정과 나란히 이력 벡터를 통해서만 암묵적으로 액터에 전달된다==.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "시뮬레이션 학습"
+        },
+        {
+          "type": "text",
+          "md": "학습은 병렬 환경 360개를 쓰며 환경마다 4초의 데이터를 얻는다. PPO가 모든 네트워크를 학습시키고 인코더와 추정기는 시뮬레이터 정답에 대한 평균 제곱 오차 지도 손실도 받는다. 순수 학습 시간은 약 50시간이다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "지형은 세라믹 같은 강성에서 해변 모래 같은 연약함까지 걸친다. 관측에는 잡음이 있고 동역학 매개변수는 무작위화한다. 하드 리셋은 새 환경에서 교란된 상태로 로봇을 출발시킨다. 소프트 리셋은 로봇의 상태를 유지하고 지면의 변화를 모사한다. 보상은 명령 추종, 낮은 에너지, 견고함을 선호하며 트롯 보행을 지정하지 않는다. 커리큘럼이 학습을 빠르게 한다.",
+          "sources": [
+            {
+              "section": "Materials and Methods",
+              "page": 12
+            },
+            {
+              "section": "Materials and Methods",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "연약한 지면의 sim-to-real에는 거칠지만 빠른 접촉 모델과 넓은 무작위화로 충분했다. 정확한 입상 모델은 필요하지 않았다.",
+    "모래의 관성력은 고속에서 중요하다. 이를 빼면 모래 위 최고 속도가 3.028에서 1.959 m/s로 떨어진다.",
+    "시뮬레이터만으로 모든 이득이 나오지는 않는다. 같은 지형 시뮬레이션에서 privileged learning은 2.009 m/s와 성공률 72.5%에 이르렀다.",
+    "이력 벡터와 명시적 상태 추정이 지형 식별을 대신할 수 있다. 액터는 실제 지형 매개변수가 주어져도 이력에 의존했다.",
+    "이점은 푸석한 지면에서 가장 크리라 예상된다. 단단한 바닥에서는 강체 접촉 학습도 똑같이 좋았다."
+  ],
+  "limitations": [
+    {
+      "text": "점접촉 가정은 작고 볼록한 발과 얕은 침투에서만 성립한다.",
+      "by": "author"
+    },
+    {
+      "text": "경사, 단단한 흙 위의 잔디 같은 층상 지면, 올라가는 발에 작용하는 힘은 모델링하지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "제어기는 blind이며 외수용 센서를 쓰지 않는다. 저자들은 시각 특징을 더하면 보행이 더 좋아지리라 기대한다.",
+      "by": "author"
+    },
+    {
+      "text": "모래 결과는 명령마다 5 m 주행 다섯 번에 의존한다. 본문에는 신뢰구간이나 통계 검정이 없고 속도는 스톱워치와 영상으로 구했다.",
+      "by": "reading"
+    },
+    {
+      "text": "모든 베이스라인은 저자들이 자신들의 보상과 로봇으로 학습시켰다. 발표된 제어기나 모델 기반 방법을 같은 트랙에서 실행하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "지형 모델은 시뮬레이션에서 DRFT와 대조했다. 본문에는 이 모델의 힘을 실제 모래의 측정값과 비교한 결과가 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Discussion은 제어기가 모든 속도 명령에서 에너지 효율로 모든 베이스라인과 ablation을 이겼다고 하지만 Results는 1.0에서 3.0 m/s에서 Env-Quasistatic이 약간 더 효율적이었다고 밝힌다.",
+    "Results는 모든 지형에서 CoT가 Env-Rigid와 비슷하거나 낮았다고 하지만 Discussion은 일부 지형에서 약간 높았다고 한다(Fig. 3D).",
+    "본문은 Oracle(H)를 모든 정책 중 가장 숙련된 것으로 부르지만 Fig. 4A에서는 가장 연약한 지면에서 제안한 정책의 보상이 더 높다(~1.29 대 ~1.19, Fig. 4A).",
+    "식 1에서 탄젠트가 인수 없이 인쇄되어 있다. 분화구 기하로 보면 tan γc다.",
+    "Fig. 3의 캡션은 Fig. 2D의 곡선 피팅을 언급하지만 피팅은 Fig. 2C에 대해 기술되어 있다."
+  ]
+}

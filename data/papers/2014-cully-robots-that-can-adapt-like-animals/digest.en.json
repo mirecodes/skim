@@ -1,0 +1,1154 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Before deployment, a robot builds a map of thousands of good behaviors in simulation; after damage, ==new:the map serves as the prior for a trial-and-error search on the real robot==. A hexapod with a shortened or unpowered leg, or with one or two legs missing, ==result:walks at 0.17 to 0.24 m/s after about one minute (pooled median), against 0.03 to 0.05 m/s for a fixed tripod gait==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Robots outside factories will be damaged. The usual remedy is to diagnose the fault and pick a prepared contingency plan, which needs costly sensors and fails for damage nobody foresaw. Learning a new gait by trial and error avoids diagnosis, but without strong restrictions it takes hours.",
+    "proposal": "Intelligent Trial and Error (IT&E) splits the work in two. ==new:MAP-Elites fills a low-dimensional map with the best simulated controller for each type of behavior==, and a Bayesian optimizer then searches that map on the damaged robot, correcting the predictions after every trial.",
+    "validation": "The method runs on a physical hexapod in six conditions (240 main experiments) and on a physical 8-joint arm in 14 damage conditions (210 runs). ==result:Hexapod damage is compensated in a median of 66 seconds and 8 trials==. ==caveat:The comparison with other learning algorithms on the hexapod is in simulation only==."
+  },
+  "contributions": [
+    "MAP-Elites, a search algorithm that ==new:keeps the best solution found for every cell of a user-defined behavior space== instead of one overall optimum.",
+    "M-BOA, a Bayesian optimizer whose Gaussian process ==new:models the difference between the simulated map and the real robot==, so search starts from informed predictions.",
+    "Damage recovery ==new:without diagnosing the fault or preparing a plan for it==, shown on two very different physical robots.",
+    "An ablation that isolates the map, the prior and the search algorithm, plus tests on slopes and with 12 behavior descriptors."
+  ],
+  "terms": [
+    {
+      "term": "IT&E",
+      "definition": "Intelligent Trial and Error: map creation in simulation before deployment, followed by adaptation on the real robot."
+    },
+    {
+      "term": "Behavior-performance map",
+      "definition": "A grid over the behavior space. Each cell stores one controller and its simulated performance."
+    },
+    {
+      "term": "Behavior descriptor",
+      "definition": "The short vector that says what type of behavior a controller produces. It defines the axes of the map."
+    },
+    {
+      "term": "Duty factor",
+      "definition": "The proportion of time a leg is in contact with the ground. The six duty factors are the default hexapod descriptor."
+    },
+    {
+      "term": "MAP-Elites",
+      "definition": "Multi-dimensional archive of phenotypic elites. The evolutionary-style algorithm that fills the map."
+    },
+    {
+      "term": "M-BOA",
+      "definition": "Map-based Bayesian optimization algorithm. The adaptation step on the real robot."
+    },
+    {
+      "term": "Gaussian process",
+      "definition": "A regression model that gives a mean prediction and an uncertainty for every point."
+    },
+    {
+      "term": "UCB",
+      "definition": "Upper Confidence Bound. Rule that picks the next test by predicted performance plus weighted uncertainty."
+    },
+    {
+      "term": "Reference gait",
+      "definition": "A classic hand-designed tripod gait with fixed parameters. It does not adapt."
+    },
+    {
+      "term": "Brackets [a; b]",
+      "definition": "5th and 95th percentiles around a median, as stated for the main hexapod results."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.148,
+        "y0": 0.04,
+        "x1": 0.852,
+        "y1": 0.297
+      },
+      "what": "The idea of the paper, from an injured animal to a hexapod that tries gaits until one works.",
+      "howToRead": "The top row shows a three-legged dog, the intact hexapod and a broken leg. In panel D, the blue dots are walking paths and the bars give the speed of each trial.",
+      "finding": "In the illustration the robot tries three different gaits, at 0.11, 0.22 and 0.30 m/s, and keeps the third.",
+      "originalCaption": "Figure 1| With Intelligent Trial and Error, robots, like animals, can quickly adapt to recover from damage.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.19,
+        "y0": 0.039,
+        "x1": 0.812,
+        "y1": 0.312
+      },
+      "what": "The two stages of IT&E: map creation in simulation and adaptation on the damaged robot.",
+      "howToRead": "The top row goes from the original search space through simulation to the map. The bottom row shows the map before, during and after adaptation. In each pair, the upper sheet is confidence and the lower sheet is predicted performance.",
+      "finding": "One real trial changes the prediction and the confidence ==new:for a whole neighborhood of similar behaviors==, not only for the tested one.",
+      "originalCaption": "Figure 2| (A & B). Creating the behavior-performance map; (C & D) Adaptation Step.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.055,
+        "x1": 0.728,
+        "y1": 0.565
+      },
+      "what": "Test conditions and adaptation results for the hexapod (A to C) and the robotic arm (D to F).",
+      "howToRead": "Red circles in A mark the damage. In B, boxes are speeds after adaptation and yellow stars are the reference gait. C and F show trials on the right axis and time as dashed lines. The two columns on the right of B and C use the body orientation descriptor.",
+      "finding": "==result:In every hexapod condition the adapted speeds lie above the star of the reference gait==. Losing two legs (C5) gives the slowest gait and needs the most trials.",
+      "originalCaption": "Figure 3| (A) Conditions tested on the physical hexapod robot. (B) Performance after adaptation. (C) Time and number of trials required to adapt. (D) Robotic arm experiment. (E) Example conditions tested on the physical robotic arm. (F) Time and number of trials required to reach within 5 cm of the bin center.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.148,
+        "y0": 0.603,
+        "x1": 0.856,
+        "y1": 0.777
+      },
+      "what": "The six-dimensional hexapod map before and after adaptation to a missing leg.",
+      "howToRead": "Each pixel is one type of gait, and the nested grid at the top left shows how six dimensions are laid out in two. Red is high predicted speed and blue is low. Arrows give the order of the real trials; the red dot is the selected gait.",
+      "finding": "Large areas that looked good in simulation lose their high values. Good gaits remain where the missing central-left leg is used least.",
+      "originalCaption": "Figure 4| An example behavior-performance map.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Main text: motivation and approach (no heading in the paper)",
+      "heading": "How can a robot recover from damage it cannot diagnose?",
+      "kind": "intro",
+      "lead": "Diagnosis needs foresight and unrestricted learning needs hours, so neither suits a robot that has just been damaged. The paper gives the robot prior knowledge of what its body can do and lets it test a few very different behaviors.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Damage recovery usually has two phases: self-diagnosis, then the choice of a prepared plan. This fails when the diagnosis is wrong or when no plan fits. The sensors needed for self-monitoring are also expensive.",
+          "sources": [
+            {
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Trial-and-error learning needs no diagnosis, but it suffers from high dimensionality. The fastest methods take 5-10 minutes and tune only 2 parameters, or they need human demonstrations. Methods without these limits take several hours.",
+          "sources": [
+            {
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Injured animals do better because they already know what their bodies can do. Fig. 1 shows the analogy: the robot tries a few distinct gaits and keeps one that works. ==new:It never learns what broke, only which behaviors still work==.",
+          "sources": [
+            {
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "The method has two stages, shown in Fig. 2:\n\n- **Map creation, before the mission.** The designer names the behavior dimensions and a performance measure. A simulator of the intact robot is used to find a good controller for each point of that space.\n- **Adaptation, after a performance drop.** The robot tests the most promising behavior, updates its predictions for similar behaviors, and repeats until a tested behavior is good enough.",
+          "sources": [
+            {
+              "figure": "2",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Main text: experiments and discussion (no heading in the paper)",
+      "heading": "Does it recover on real robots, and how fast?",
+      "kind": "experiment",
+      "lead": "The hexapod finds a working gait in about one minute (median over four kinds of leg damage), where the fixed tripod gait almost stops moving. The same procedure works on a robotic arm, usually in less than 30 seconds.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "The proposed method. The hexapod map has approximately 13,000 gaits and is built for the undamaged robot."
+            },
+            {
+              "name": "Reference gait",
+              "definition": "A hand-designed tripod gait with fixed parameters. It is the only comparison on the physical hexapod."
+            },
+            {
+              "name": "Hexapod C1 to C6",
+              "definition": "C1 undamaged; C2 one leg shortened by half; C3 one leg unpowered; C4 one leg missing; C5 two legs missing; C6 makeshift repair of one leg tip."
+            },
+            {
+              "name": "Hexapod repetitions",
+              "definition": "5 runs for each of 8 independent maps in each condition: 240 experiments. Another 80 use the body orientation descriptor on C1 and C3."
+            },
+            {
+              "name": "Hexapod metrics",
+              "definition": "Forward walking speed over 5 seconds, measured onboard with an RGB-D camera and SLAM, and the time and number of trials until the search stops."
+            },
+            {
+              "name": "Robotic arm",
+              "definition": "A planar 8-joint arm drops a ball into a bin. 14 damage conditions with stuck or offset joints, 15 maps each. Success means within 5 cm of the bin center."
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the damage conditions and the results on both robots. The table gives the printed medians for the hexapod.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Hexapod walking speed after adaptation (m/s, physical robot)",
+          "columns": [
+            "Condition",
+            "IT&E median",
+            "5th; 95th percentile",
+            "Reference gait"
+          ],
+          "rows": [
+            [
+              "C1 undamaged",
+              "0.32",
+              "[0.26; 0.36]",
+              "0.24"
+            ],
+            [
+              "C2 leg shortened",
+              "0.24",
+              "[0.18; 0.31]",
+              "0.04"
+            ],
+            [
+              "C3 leg unpowered",
+              "0.22",
+              "[0.18; 0.26]",
+              "0.03"
+            ],
+            [
+              "C4 leg missing",
+              "0.21",
+              "[0.17; 0.26]",
+              "0.04"
+            ],
+            [
+              "C5 two legs missing",
+              "0.17",
+              "[0.12; 0.24]",
+              "0.05"
+            ],
+            [
+              "C6 repaired leg",
+              "0.3",
+              "[0.21; 0.33]",
+              "0.12"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "With damage, ==result:the adapted gaits are between 3 and 7 times faster than the reference gait==. The method also helps without damage: its gaits on the intact robot are 30% faster than the reference. ==caveat:The reference is a fixed gait that cannot adapt==, so it shows how bad the damage is, not how other learners would do.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Time and trials to adapt on the hexapod (median [5th; 95th percentile])",
+          "columns": [
+            "Condition",
+            "Time (s)",
+            "Physical trials"
+          ],
+          "rows": [
+            [
+              "Undamaged (C1)",
+              "24 [16; 41]",
+              "3 [2; 5]"
+            ],
+            [
+              "Four damage conditions (C2 to C5)",
+              "66 [24; 134]",
+              "8 [3; 16]"
+            ],
+            [
+              "Repaired (C6)",
+              "29 [16; 82]",
+              "3.5 [2; 10]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "Replacing the duty factors with a body orientation descriptor gives similar speeds: ~0.33 m/s undamaged and ~0.22 m/s with an unpowered leg (Fig. 3).",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows what happens inside the map when a leg is missing. The initial map predicts large areas of fast gaits. The real trials remove most of them, and the search settles on one of the few regions that remain.",
+          "sources": [
+            {
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "On the arm, the map dimensions are the x, y position of the gripper. ==result:Adaptation usually takes less than 30 seconds and fewer than 10 trials==. ==caveat:Two of the 14 conditions are clearly harder==; they appear only in supplementary section 2.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 3
+            },
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors compare the method with animal learning. Both use prior knowledge of the body and a few diverse tests, not random attempts or small changes to the best behavior so far. They present this as a parallel and do not claim that animals use this algorithm.",
+          "sources": [
+            {
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "1",
+      "originalHeading": "Methods",
+      "heading": "A simulated map as prior, a Gaussian process as correction",
+      "kind": "method",
+      "lead": "MAP-Elites reduces a 36-parameter gait search to a six-dimensional map of good gaits. M-BOA then searches this map on the real robot and learns only where reality differs from simulation.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "1.2",
+          "text": "Map creation with MAP-Elites"
+        },
+        {
+          "type": "text",
+          "md": "The input is a simulator, a controller with free parameters, a behavior descriptor and a performance function. The output is a grid that holds the best controller found for each cell. The loop is:\n\n1. Create 400 random controllers to start.\n2. Pick a stored controller at random and mutate it.\n3. Simulate it, and record its descriptor and performance.\n4. Store it if its cell is empty or if it beats the current occupant.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 6
+            },
+            {
+              "figure": "Extended Data 8",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A mutated controller may land in a different cell from its parent, so ==new:good solutions of one type seed good solutions of other types==. One hexapod map takes 40 million iterations. ==caveat:That is about 2 weeks on a 16-core computer==, but it is done once per robot design.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 6
+            },
+            {
+              "section": "1.7",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.3",
+          "text": "Adaptation with M-BOA"
+        },
+        {
+          "type": "text",
+          "md": "Standard Bayesian optimization starts from a constant mean, as if all points were equally good. ==new:M-BOA starts from the map and lets the Gaussian process model only the gap between map and reality==.",
+          "sources": [
+            {
+              "section": "1.3",
+              "equation": "3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mu_t(x)=\\mathcal{P}(x)+\\mathbf{k}^{\\top}\\mathbf{K}^{-1}\\left(\\mathbf{P}_{1:t}-\\mathcal{P}(\\chi_{1:t})\\right)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "a behavior, given by its descriptor"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "predicted real performance of x after t trials"
+            },
+            {
+              "symbol": "\\mathcal{P}(x)",
+              "meaning": "performance of x in the simulated map"
+            },
+            {
+              "symbol": "\\chi_{1:t}",
+              "meaning": "behaviors tested on the robot so far"
+            },
+            {
+              "symbol": "\\mathbf{P}_{1:t}",
+              "meaning": "their measured performance on the robot"
+            },
+            {
+              "symbol": "\\mathbf{k}",
+              "meaning": "vector of kernel values between x and each tested behavior"
+            },
+            {
+              "symbol": "\\mathbf{K}",
+              "meaning": "kernel matrix of the tested behaviors, with observation noise on the diagonal"
+            }
+          ],
+          "purpose": "Predicts how well every behavior will work on the damaged robot: the simulated value plus a correction from the real trials."
+        },
+        {
+          "type": "text",
+          "md": "The uncertainty follows the usual Gaussian process formula. It is lowest near tested behaviors. A Matérn kernel sets how far one trial spreads its effect through the map.",
+          "sources": [
+            {
+              "section": "1.3",
+              "equation": "2",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "k(x_1,x_2)=\\left(1+\\frac{\\sqrt{5}\\,d(x_1,x_2)}{\\rho}+\\frac{5\\,d(x_1,x_2)^2}{3\\rho^2}\\right)\\exp\\left(-\\frac{\\sqrt{5}\\,d(x_1,x_2)}{\\rho}\\right)",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "k(x_1,x_2)",
+              "meaning": "assumed correlation between the performance of two behaviors"
+            },
+            {
+              "symbol": "d(x_1,x_2)",
+              "meaning": "Euclidean distance in behavior space"
+            },
+            {
+              "symbol": "\\rho",
+              "meaning": "length scale; 0.4 for the hexapod, 0.1 for the arm"
+            }
+          ],
+          "purpose": "Controls how strongly one real trial changes the predictions for similar behaviors."
+        },
+        {
+          "type": "equation",
+          "tex": "\\chi_{t+1}=\\arg\\max_{x}\\left(\\mu_t(x)+\\kappa\\,\\sigma_t(x)\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\chi_{t+1}",
+              "meaning": "next behavior to test"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "predicted performance"
+            },
+            {
+              "symbol": "\\sigma_t(x)",
+              "meaning": "standard deviation of the prediction"
+            },
+            {
+              "symbol": "\\kappa",
+              "meaning": "weight of exploration; 0.05 for the hexapod, 0.3 for the arm"
+            }
+          ],
+          "purpose": "Chooses the next trial. The map is small enough to evaluate every cell, so no separate optimizer is needed."
+        },
+        {
+          "type": "equation",
+          "tex": "\\max(\\mathbf{P}_{1:t})\\ \\geq\\ \\alpha\\,\\max_{x\\in\\mathcal{P}}\\mu_t(x),\\qquad \\alpha=0.9",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{P}_{1:t}",
+              "meaning": "performance measured on the robot so far"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "current prediction for behavior x"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "fraction of the best predicted performance that is good enough"
+            }
+          ],
+          "purpose": "Stops the search when a tested behavior reaches 90% of the best remaining prediction. The bar drops as predictions are corrected downward."
+        },
+        {
+          "type": "text",
+          "md": "The hexapod search also stops after 20 trials. This happened in only 2 of 240 physical experiments. ==caveat:The performance drop that starts adaptation is a threshold set by the user==.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.4",
+          "text": "Hexapod setup"
+        },
+        {
+          "type": "text",
+          "md": "The robot has 18 position-controlled servos. The third servo of each leg mirrors the second to keep the lower leg vertical, so there are 12 effective degrees of freedom. Each joint follows a smoothed 1 Hz square wave with an amplitude, a phase and a duty cycle. This gives 6 parameters per leg and 36 in total, each between 0 and 1 in steps of 0.05.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The descriptor holds six duty factors, each discretized to {0, 0.25, 0.5, 0.75, 1}. Performance is the distance walked forward in 5 seconds. Simulation uses the Open Dynamics Engine with an undamaged robot on flat ground. On the real robot, the median SLAM distance is 2.2% lower than hand measurements over 40 gaits.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.5",
+          "text": "Robotic arm setup"
+        },
+        {
+          "type": "text",
+          "md": "The controller is eight target joint angles, and the descriptor is the gripper position. The map is built with 20 million evaluations and rewards low variance between joint angles. During adaptation the measure changes to the distance to the bin. One generic map can therefore serve any target position.",
+          "sources": [
+            {
+              "section": "1.5",
+              "equation": "9-12",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.6",
+          "text": "Parameter choice and running time"
+        },
+        {
+          "type": "text",
+          "md": "The length scale trades speed for coverage. With 0.4, one trial affects 10% of the map; with 0.8, it affects 80%. In simulation, raising it from 0.1 to 0.8 lowers the median speed from 0.25 to 0.22 m/s but shortens the search. Below 0.25 the search rarely converges within 20 trials.",
+          "sources": [
+            {
+              "section": "1.6",
+              "figure": "Extended Data 9",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A hexapod trial takes about 8 seconds (median 8.03). Choosing the next trial takes far less: 0.15 seconds for the second and 0.31 seconds for the tenth.",
+          "sources": [
+            {
+              "section": "1.7",
+              "page": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Supplementary Experiments S1: Additional conditions for the robotic arm",
+      "heading": "Where does the arm experiment succeed, and where does it fail?",
+      "kind": "experiment",
+      "lead": "All runs reach the bin in 12 of the 14 damage conditions, far more often than standard Bayesian optimization. The other two conditions show the main limit of the method: the solution must exist in the map.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "Search in the arm map, which holds more than 11,000 behaviors."
+            },
+            {
+              "name": "Bayesian optimization",
+              "definition": "Standard version that searches the 8 joint angles directly, without a map or prior."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "14 damage conditions on the physical arm, 15 runs each: 210 runs per method, 30 evaluations per run (31 with the first trial)."
+            },
+            {
+              "name": "Success and iterations",
+              "definition": "Success is reaching within 5 cm of the bin center. A failed run is recorded as 31 iterations."
+            }
+          ],
+          "source": {
+            "section": "2",
+            "page": 20
+          }
+        },
+        {
+          "type": "results",
+          "title": "IT&E on the physical arm",
+          "columns": [
+            "Scenarios",
+            "Success rate",
+            "Median iterations to target",
+            "Accuracy after 31 iterations"
+          ],
+          "rows": [
+            [
+              "12 of 14 scenarios",
+              "100%",
+              "below 11 (27.5 s)",
+              "around 1 cm"
+            ],
+            [
+              "Scenario 11",
+              "60%",
+              "31",
+              "not reported in text"
+            ],
+            [
+              "Scenario 12",
+              "80%",
+              "20",
+              "not reported in text"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "2",
+            "figure": "Extended Data 7",
+            "page": 20
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:IT&E reaches the target more often than standard Bayesian optimization (p < 10^-24)==. The baseline's median iteration count is 31 for most conditions, which means failure. Its best median accuracy is 2.6 cm.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In scenarios 11 and 12 the damaged arm needs behaviors that lie outside the map. ==caveat:If the map has no behavior that copes with the damage, the robot cannot adapt==. The authors blame the simple two-dimensional descriptor and expect richer ones to help.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Supplementary Experiments S2: The contribution of each subcomponent of the Intelligent Trial and Error Algorithm",
+      "heading": "Which part of the method matters most?",
+      "kind": "experiment",
+      "lead": "The map matters most: no variant that searches the original 36 parameters finds a working gait within 17 trials. Bayesian optimization beats random search in the map only when it also uses the simulated performance as a prior.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "Map, simulated performance as prior, and Bayesian optimization."
+            },
+            {
+              "name": "Variant 1",
+              "definition": "Map with random search."
+            },
+            {
+              "name": "Variant 2",
+              "definition": "Map with Bayesian optimization, but a constant prior."
+            },
+            {
+              "name": "Variant 3",
+              "definition": "Map with policy gradient."
+            },
+            {
+              "name": "Variant 4",
+              "definition": "Bayesian optimization directly on the 36 parameters, as in Lizotte et al. (2007)."
+            },
+            {
+              "name": "Variant 5",
+              "definition": "Policy gradient directly on the 36 parameters, as in Kohl et al. (2004)."
+            },
+            {
+              "name": "Setup",
+              "definition": "Simulated hexapod with each of the six legs removed in turn. 480 replicates per variant. Speed is multiplied by Gaussian noise (mean 0.95, standard deviation 0.1)."
+            },
+            {
+              "name": "Metric",
+              "definition": "Fastest speed after 17 trials, the most that IT&E used, and after 150 trials, about the number used in earlier work."
+            }
+          ],
+          "source": {
+            "section": "3",
+            "figure": "Extended Data 2",
+            "page": 20
+          }
+        },
+        {
+          "type": "results",
+          "title": "Walking speed in simulation (m/s, median and bracketed range)",
+          "columns": [
+            "Method",
+            "After 17 trials",
+            "After 150 trials"
+          ],
+          "rows": [
+            [
+              "IT&E",
+              "0.26 [0.20; 0.33]",
+              "0.31 [0.26; 0.37]"
+            ],
+            [
+              "Variant 1: map + random search",
+              "0.21 [0.16; 0.27]",
+              "0.26 [0.22; 0.30]"
+            ],
+            [
+              "Variant 2: map + Bayesian opt., no prior",
+              "0.20 [0.13; 0.25]",
+              "0.25 [0.18; 0.31]"
+            ],
+            [
+              "Variant 3: map + policy gradient",
+              "0.13 [0; 0.23]",
+              "0.23 [0.19; 0.29]"
+            ],
+            [
+              "Variant 4: Bayesian opt., 36 parameters",
+              "0.04 [0.01; 0.09]",
+              "0.08 [0.05; 0.12]"
+            ],
+            [
+              "Variant 5: policy gradient, 36 parameters",
+              "0.02 [0; 0.06]",
+              "0.06 [0.01; 0.12]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "3",
+            "figure": "Extended Data 2",
+            "page": 21
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:After 17 trials IT&E reaches 0.26 m/s, against 0.04 and 0.02 m/s for the methods without a map==. Extending the budget to 150 trials does not close the gap. ==caveat:These comparisons are simulated==, because the authors expected months of testing and repeated wear on the real robot.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Random search in the map is a strong competitor, because nearly every stored gait is already good. Without a prior, Bayesian optimization spends its few trials learning the shape of a six-dimensional space. Policy gradient uses 15 trials per step, so 17 trials allow only one step.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 21
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Supplementary Experiments S3: Robustness to environmental changes",
+      "heading": "Does a flat-ground map still help on slopes?",
+      "kind": "experiment",
+      "lead": "A map made on flat ground is a useful starting point on slopes, with and without damage. Between -10 and +10 degrees the damaged robot still finds fast gaits; beyond that, results get worse.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "The same eight maps, made for an undamaged robot on flat ground."
+            },
+            {
+              "name": "Reference gait",
+              "definition": "The fixed tripod gait."
+            },
+            {
+              "name": "Undamaged test",
+              "definition": "Slopes from -20 to +20 degrees in one-degree steps: 3280 simulated experiments."
+            },
+            {
+              "name": "Damaged test",
+              "definition": "One leg removed, six cases, slopes in two-degree steps: 10080 simulated experiments."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 21
+          }
+        },
+        {
+          "type": "text",
+          "md": "**Undamaged robot.** ==result:IT&E is faster than the reference gait at every slope angle==. Downhill it needs fewer than 3 trials, while the reference gait falls below -15 degrees. Uphill gaits are slower, but even above 10 degrees they beat the reference gait on flat ground.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "Extended Data 3",
+              "page": 22
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Damaged robot.** ==result:Between -10 and +10 degrees it exceeds 0.2 m/s in less than 15 trials==. ==caveat:On steeper slopes it is slower and needs more trials==. The authors attribute this to the simple controller, which cannot keep the legs vertical on a slope. The median still beats the reference gait at all angles.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "Extended Data 3",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Supplementary Experiments S4: Comparison between MAP-Elites and Random Sampling",
+      "heading": "Is MAP-Elites needed to build the map?",
+      "kind": "experiment",
+      "lead": "Yes: random sampling fills fewer cells and fills them with much slower gaits. MAP-Elites also finds a faster single best gait.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MAP-Elites",
+              "definition": "New candidates are mutations of controllers already in the map."
+            },
+            {
+              "name": "Random sampling",
+              "definition": "Every candidate is random; the best one per cell is kept."
+            },
+            {
+              "name": "Setup",
+              "definition": "Simulated hexapod, 8 repetitions, 20 million evaluations each."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Number of filled cells, mean speed of the filled cells, and speed of the best gait."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 22
+          }
+        },
+        {
+          "type": "results",
+          "title": "Map quality after 20 million evaluations (median [5th; 95th percentile])",
+          "columns": [
+            "Metric",
+            "MAP-Elites",
+            "Random sampling"
+          ],
+          "rows": [
+            [
+              "Filled cells",
+              "12968 [12892; 13018]",
+              "8624 [8566; 8641]"
+            ],
+            [
+              "Share of the map",
+              "about 83%",
+              "about 55%"
+            ],
+            [
+              "Mean speed (m/s)",
+              "0.22 [0.22; 0.23]",
+              "0.06 [0.06; 0.06]"
+            ],
+            [
+              "Best speed (m/s)",
+              "0.40 [0.39; 0.41]",
+              "0.21 [0.20; 0.22]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "5",
+            "figure": "Extended Data 10",
+            "page": 22
+          }
+        },
+        {
+          "type": "text",
+          "md": "The gap appears early. After 1 million evaluations MAP-Elites has filled 68% of the map and random sampling 38%.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Supplementary Experiments S5: Alternative behavioral descriptors",
+      "heading": "How much depends on the choice of descriptor?",
+      "kind": "experiment",
+      "lead": "Little, in this test: all 11 alternatives stay within 17% of the duty factor after 17 trials. Even dimensions picked at random work almost as well.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Duty factor",
+              "definition": "The default: ground contact time of each leg."
+            },
+            {
+              "name": "Ten other designed descriptors",
+              "definition": "Body orientation, displacement, total and relative leg energy, deviation from a straight line, total and relative ground reaction force, and lower-leg pitch, roll and yaw."
+            },
+            {
+              "name": "Random descriptor",
+              "definition": "Six dimensions drawn from the 63 available in the 11 designed descriptors; 20 different maps."
+            },
+            {
+              "name": "Setup",
+              "definition": "Simulated hexapod with one leg removed, six cases. Maps use only 3 million iterations. 480 replicates per designed descriptor and 1200 for the random one."
+            }
+          ],
+          "source": {
+            "section": "6",
+            "page": 25
+          }
+        },
+        {
+          "type": "results",
+          "title": "Walking speed by descriptor (m/s, median and bracketed range)",
+          "columns": [
+            "Descriptor",
+            "After 17 trials",
+            "After 150 trials"
+          ],
+          "rows": [
+            [
+              "Duty factor (default)",
+              "0.241 [0.19; 0.29]",
+              "0.277 [0.24; 0.34]"
+            ],
+            [
+              "Deviation",
+              "0.241 [0.14; 0.31]",
+              "0.287 [0.21; 0.34]"
+            ],
+            [
+              "Total ground reaction force",
+              "0.237 [0.15; 0.30]",
+              "0.299 [0.25; 0.35]"
+            ],
+            [
+              "Lower-leg roll angle",
+              "0.235 [0.14; 0.31]",
+              "0.268 [0.17; 0.34]"
+            ],
+            [
+              "Relative ground reaction force",
+              "0.204 [0.08; 0.31]",
+              "0.266 [0.15; 0.35]"
+            ],
+            [
+              "Random",
+              "0.232 [0.14; 0.30]",
+              "0.274 [0.21; 0.34]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "6",
+            "figure": "Extended Data 4",
+            "page": 25
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:A random descriptor reaches 0.232 m/s, against 0.241 m/s for the duty factor==. Every descriptor also beats the reference gait. ==caveat:The lower percentiles differ more than the medians==: 0.08 m/s for relative ground reaction force against 0.19 m/s for the duty factor.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 25
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Move the expensive search to simulation and store many different good solutions, not one optimum. The real robot then only has to choose.",
+    "Modeling the gap between simulation and reality lets a map of the intact robot stay useful after damage.",
+    "The low-dimensional map gives most of the gain. Even random search inside it beats learning in the full parameter space.",
+    "The robot recovers without knowing what broke, but it can only use behaviors that are in the map.",
+    "The method picks among fixed open-loop gaits. It answers a lasting change such as a lost leg, not a disturbance within one step."
+  ],
+  "limitations": [
+    {
+      "text": "If the map contains no behavior that copes with the damage, adaptation fails. This occurs in arm scenarios 11 and 12, with 60% and 80% success.",
+      "by": "author"
+    },
+    {
+      "text": "The performance drop that triggers adaptation is set by the user. Choosing it automatically, and the effect of triggering too early, are left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "The simple controller limits performance on slopes steeper than 10 degrees up or down.",
+      "by": "author"
+    },
+    {
+      "text": "On the physical hexapod the only comparison is a fixed tripod gait. All comparisons with other learning methods on this robot are simulated.",
+      "by": "reading"
+    },
+    {
+      "text": "The task is straight walking on flat ground for 5 seconds per trial. Falls during trials, turning and rough terrain are not evaluated, and slopes are tested only in simulation.",
+      "by": "reading"
+    },
+    {
+      "text": "The stopping rule compares a gait with the robot's own lowered predictions, so the search can end on a slow gait. The paper gives no success rate for the hexapod.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract says adaptation takes less than two minutes, but the 95th percentile for the damaged hexapod is 134 seconds.",
+    "The main text says the arm adapts in fewer than 10 trials, while section 2 reports medians of 31 and 20 iterations for scenarios 11 and 12.",
+    "Section 2 gives scenario 11 a 60% success rate and a median of 31 iterations, the value also used for failed runs. With 60% success the median should normally be lower.",
+    "Section 6 says the random descriptor is 3.6% below the duty factor after 150 trials, but the printed medians (0.274 and 0.277 m/s) differ by about 1%.",
+    "Section 1.4 assigns the 0.25 elevation phase to legs 2-3-5, while the tripod definition and Extended Data Table 1 give legs 2-3-6.",
+    "The caption of Fig. 2 describes panels A to D, but the figure also has a panel E with the final map.",
+    "The number of arm behaviors is printed as 11,209 [1,1206; 1,1217], with misplaced commas in the range."
+  ]
+}

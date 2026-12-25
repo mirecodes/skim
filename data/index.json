@@ -1,0 +1,2422 @@
+{
+  "mode": "public",
+  "publishedAt": "2026-12-25T22:17:30.671Z",
+  "library": {
+    "schemaVersion": 1,
+    "projects": [
+      {
+        "id": "rsl",
+        "name": "RSL Fault Analysis",
+        "order": 1
+      },
+      {
+        "id": "crl-retargetting",
+        "name": "CRL Retargetting",
+        "order": 2
+      }
+    ],
+    "tags": [
+      {
+        "id": "failure-detection",
+        "name": "failure-detection"
+      },
+      {
+        "id": "slip",
+        "name": "slip"
+      },
+      {
+        "id": "trip-entrapment",
+        "name": "trip-entrapment"
+      },
+      {
+        "id": "unstable-ground",
+        "name": "unstable-ground"
+      },
+      {
+        "id": "fault-tolerance",
+        "name": "fault-tolerance"
+      },
+      {
+        "id": "fall-recovery",
+        "name": "fall-recovery"
+      },
+      {
+        "id": "safety-viability",
+        "name": "safety-viability"
+      },
+      {
+        "id": "robust-locomotion",
+        "name": "robust-locomotion"
+      },
+      {
+        "id": "state-estimation",
+        "name": "state-estimation"
+      },
+      {
+        "id": "planetary-space",
+        "name": "planetary-space"
+      },
+      {
+        "id": "biped-humanoid",
+        "name": "biped-humanoid"
+      }
+    ]
+  },
+  "papers": [
+    {
+      "schemaVersion": 1,
+      "id": "2004-forner-cordero-recovery-from-stumbling",
+      "title": "Mechanical model of the recovery from stumbling",
+      "authors": [
+        "A. Forner Cordero",
+        "H. J. F. M. Koopman",
+        "F. C. T. van der Helm"
+      ],
+      "venue": "Biological Cybernetics",
+      "date": "2004-09",
+      "links": {
+        "doi": "10.1007/s00422-004-0508-0"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "trip-entrapment",
+        "fall-recovery",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "A three-link model of human double stance ==new:turns foot placement after a stumble into limits on the hip torque that can hold the trunk up==. In treadmill trials, ==result:the hip lands 0.32 m behind the front foot's pressure center after an elevating step, against 0.12 m and 0.04 m after lowering and delayed lowering==, so short steps leave little torque margin and need a quick second step.",
+        "ko": "사람의 양발 지지기(double stance)를 세 링크 모델로 나타내면 ==new:넘어질 뻔한 뒤의 발 디딤 위치가 몸통을 받칠 수 있는 고관절 토크의 한계로 바뀐다==. 트레드밀 실험에서 ==result:elevating 스텝 뒤에는 엉덩이가 앞발 압력중심보다 0.32 m 뒤에 놓인 반면 lowering과 delayed lowering 뒤에는 각각 0.12 m와 0.04 m 뒤에 놓였다==. 보폭이 짧으면 토크 여유가 거의 없어 빠른 두 번째 스텝이 필요하다."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2014-cully-robots-that-can-adapt-like-animals",
+      "title": "Robots that can adapt like animals",
+      "authors": [
+        "Antoine Cully",
+        "Jeff Clune",
+        "Danesh Tarapore",
+        "Jean-Baptiste Mouret"
+      ],
+      "venue": "Nature",
+      "date": "2014-07",
+      "links": {
+        "arxiv": "1407.3501",
+        "doi": "10.1038/nature14422",
+        "code": "https://github.com/jbmouret/limbo",
+        "video": "https://youtu.be/T-c17RKh3uE"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance"
+      ],
+      "tldr": {
+        "en": "Before deployment, a robot builds a map of thousands of good behaviors in simulation; after damage, ==new:the map serves as the prior for a trial-and-error search on the real robot==. A hexapod with a shortened or unpowered leg, or with one or two legs missing, ==result:walks at 0.17 to 0.24 m/s after about one minute (pooled median), against 0.03 to 0.05 m/s for a fixed tripod gait==.",
+        "ko": "배치 전에 로봇은 시뮬레이션에서 수천 가지 좋은 행동의 맵을 만들고 손상이 생기면 ==new:이 맵을 사전 지식으로 삼아 실제 로봇에서 시행착오 탐색을 수행한다==. 다리가 짧아졌거나 구동되지 않거나 한두 개가 없는 헥사포드는 ==result:약 1분 뒤 0.17~0.24 m/s로 걷는다(통합 median). 고정된 tripod gait는 0.03~0.05 m/s에 그친다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2017-focchi-slip-detection-and-recovery",
+      "title": "Slip Detection and Recovery for Quadruped Robots",
+      "authors": [
+        "Michele Focchi",
+        "Victor Barasuol",
+        "Marco Frigerio",
+        "Darwin G. Caldwell",
+        "Claudio Semini"
+      ],
+      "venue": "Springer Proceedings in Advanced Robotics",
+      "date": "2017-07",
+      "links": {
+        "doi": "10.1007/978-3-319-60916-4_11",
+        "video": "https://youtu.be/Hrwi9-411AM"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "slip",
+        "failure-detection",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A slipping foot is found by comparing foot speeds in the base frame, and ==new:the slip itself is used to estimate the surface normal and friction coefficient==, which are then corrected smoothly in the whole-body controller. In simulation, ==result:the HyQ quadruped crosses ice patches with friction 0.15 to 0.3, where it falls after a few steps without recovery==.",
+        "ko": "미끄러지는 발은 base frame에서 발 속도를 비교해 찾아내고, ==new:미끄러짐 자체로 표면 법선과 마찰 계수를 추정한다==. 추정값은 whole-body controller 안에서 부드럽게 보정된다. 시뮬레이션에서 ==result:HyQ 사족보행 로봇은 마찰 계수 0.15~0.3의 얼음 구간을 건너며, 복구 기능이 없으면 몇 걸음 만에 넘어진다==."
+      },
+      "hero": "F1.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2019-lee-robust-recovery-controller",
+      "title": "Robust Recovery Controller for a Quadrupedal Robot using Deep Reinforcement Learning",
+      "authors": [
+        "Joonho Lee",
+        "Jemin Hwangbo",
+        "Marco Hutter"
+      ],
+      "venue": "arXiv",
+      "date": "2019-01",
+      "links": {
+        "arxiv": "1901.07517",
+        "video": "https://youtu.be/tf7IEVTDjng"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery",
+        "state-estimation"
+      ],
+      "tldr": {
+        "en": "Three separately trained policies (self-righting, standing up, locomotion) are ==new:coordinated by a learned behavior selector with a learned base height estimator==, all trained in simulation. On the real ANYmal, ==result:recovery failed only three times in more than 100 falls, a success rate above 97%==.",
+        "ko": "세 가지 정책(self-righting, standing up, locomotion)을 따로 학습한 뒤 ==new:학습된 behavior selector와 학습된 base height estimator로 조율한다==. 모두 시뮬레이션에서 학습했다. 실제 ANYmal에서는 ==result:100회가 넘는 넘어짐 중 복구 실패가 세 번뿐이었고 성공률은 97%를 넘었다==."
+      },
+      "hero": "F8.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2019-orsolino-feasible-region",
+      "title": "Feasible Region: an Actuation-Aware Extension of the Support Region",
+      "authors": [
+        "Romeo Orsolino",
+        "Michele Focchi",
+        "Stéphane Caron",
+        "Gennaro Raiola",
+        "Victor Barasuol",
+        "Claudio Semini"
+      ],
+      "venue": "not reported",
+      "date": null,
+      "links": {
+        "arxiv": "1903.07999",
+        "code": "https://github.com/orsoromeo/jet-leg",
+        "video": "https://youtu.be/nmd_8jxtVbU"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "safety-viability",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "The feasible region is a 2D support region that ==new:accounts for joint-torque limits as well as friction==, computed with a modified Iterative Projection algorithm at 50 Hz or more. On the HyQ quadruped with a 10 kg load, planning with it ==result:keeps a minimum joint torque margin of 29 N m, against 21 N m with the friction region==.",
+        "ko": "feasible region은 ==new:마찰뿐 아니라 관절 토크 한계까지 고려하는== 2D 지지 영역이며, 수정한 Iterative Projection 알고리즘으로 50 Hz 이상의 속도로 계산한다. HyQ 4족 로봇에 10 kg 하중을 싣고 이 영역으로 계획하면 ==result:최소 관절 토크 여유 29 N m를 유지하며 마찰 영역을 쓸 때는 21 N m이다==."
+      },
+      "hero": "F5.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2020-lee-locomotion-over-challenging-terrain",
+      "title": "Learning Quadrupedal Locomotion over Challenging Terrain",
+      "authors": [
+        "Joonho Lee",
+        "Jemin Hwangbo",
+        "Lorenz Wellhausen",
+        "Vladlen Koltun",
+        "Marco Hutter"
+      ],
+      "venue": "Science Robotics",
+      "date": "2020-10",
+      "links": {
+        "arxiv": "2010.11251",
+        "doi": "10.1126/scirobotics.abc5986",
+        "code": "https://github.com/leggedrobotics/learning_quadrupedal_locomotion_over_challenging_terrain_supplementary",
+        "video": "https://www.youtube.com/watch?v=tQsLauQWp8M"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "trip-entrapment",
+        "unstable-ground"
+      ],
+      "tldr": {
+        "en": "A blind quadruped controller is trained in simulation by ==new:distilling a teacher that sees terrain and contacts into a student that sees only a 2 s proprioceptive history==. On real ANYmal robots it ==result:walks at 0.452 m/s on moss and 0.338 m/s in mud, against 0.199 and 0.197 m/s for a model-based baseline==.",
+        "ko": "지형과 접촉을 보는 teacher를 2 s 길이의 고유수용 이력만 보는 student로 ==new:증류==하는 방식으로 시뮬레이션에서 시각 없는 사족 보행 제어기를 학습시킨다. 실제 ANYmal 로봇에서 이 제어기는 ==result:이끼 위에서 0.452 m/s, 진흙에서 0.338 m/s로 걷고 모델 기반 baseline은 각각 0.199 m/s와 0.197 m/s였다==."
+      },
+      "hero": "F4.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2020-tennakoon-probe-before-step-walking",
+      "title": "Probe-before-step walking strategy for multi-legged robots on terrain with risk of collapse",
+      "authors": [
+        "Eranda Tennakoon",
+        "Thierry Peynot",
+        "Jonathan Roberts",
+        "Navinda Kottege"
+      ],
+      "venue": "IEEE International Conference on Robotics and Automation (ICRA)",
+      "date": "2020",
+      "links": {
+        "doi": "10.1109/ICRA40945.2020.9197154"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "failure-detection",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A hexapod ==new:tests every new foothold with a front leg inside its walking cycle==, and the middle and back legs then step only on tested spots. It crossed a testbed with three collapsible regions in all five runs, but ==caveat:succeeded in only 1/5 runs when the weak spot lay beside the probe point==.",
+        "ko": "헥사포드가 ==new:걷기 주기 안에서 앞다리로 새 발판을 하나씩 시험==하고 가운데 다리와 뒷다리는 시험을 마친 지점만 밟는다. 무너지는 구역이 세 곳인 테스트베드를 5회 모두 건넜지만 ==caveat:약한 지점이 프로브 지점 바로 옆에 있을 때는 5회 중 1회만 성공했다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2020-wellhausen-safe-navigation-via-anomaly-detection",
+      "title": "Safe Robot Navigation via Multi-Modal Anomaly Detection",
+      "authors": [
+        "Lorenz Wellhausen",
+        "René Ranftl",
+        "Marco Hutter"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2020-01",
+      "links": {
+        "arxiv": "2001.07934",
+        "doi": "10.1109/LRA.2020.2967706",
+        "code": "https://github.com/leggedrobotics/anomaly_navigation"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection",
+        "safety-viability"
+      ],
+      "tldr": {
+        "en": "A legged robot learns what safe ground looks like ==new:only from image patches where its feet have stood, using color and geometry==, and treats everything else as unsafe. Normalizing flow on fixed autoencoder features with RGB, gravity-aligned depth and surface normals ==result:reaches 95.14 AUROC, against 94.51 for the best autoencoder and 89.30 for the best Deep SVDD==.",
+        "ko": "다리 달린 로봇은 ==new:발이 실제로 닿았던 이미지 패치만으로 색상과 기하 정보를 이용해== 안전한 지면이 어떤 모습인지 학습하고 그 밖의 모든 것은 위험하다고 본다. 고정된 오토인코더 특징 위에 normalizing flow를 얹고 RGB, 중력 정렬 깊이, 표면 법선을 입력하면 ==result:AUROC 95.14를 기록해 최고 오토인코더의 94.51과 최고 Deep SVDD의 89.30을 넘어선다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2020-yang-mela-multi-expert-learning",
+      "title": "Multi-expert learning of adaptive legged locomotion",
+      "authors": [
+        "Chuanyu Yang",
+        "Kai Yuan",
+        "Qiuguo Zhu",
+        "Wanming Yu",
+        "Zhibin Li"
+      ],
+      "venue": "Science Robotics",
+      "date": "2020-12",
+      "links": {
+        "doi": "10.1126/scirobotics.abb2174"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "MELA trains eight expert networks and a gating network that ==new:blends the experts' weights and biases into one new policy at every control step==. On the real Jueying quadruped the single policy trots, steers and gets up, and ==result:after tripping it returns to trotting within one second, without human help==.",
+        "ko": "MELA는 전문가 네트워크 8개와 게이팅 네트워크 1개를 학습시키며 ==new:매 제어 스텝마다 전문가들의 가중치와 편향을 섞어 새로운 정책 하나를 만든다==. 실제 Jueying 사족보행 로봇에서 이 단일 정책은 트로팅, 조향, 일어서기를 모두 수행하며 ==result:넘어질 뻔한 뒤에도 사람의 도움 없이 1초 안에 트로팅으로 돌아온다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2021-kumar-rma-rapid-motor-adaptation",
+      "title": "RMA: Rapid Motor Adaptation for Legged Robots",
+      "authors": [
+        "Ashish Kumar",
+        "Zipeng Fu",
+        "Deepak Pathak",
+        "Jitendra Malik"
+      ],
+      "venue": "arXiv",
+      "date": "2021-07",
+      "links": {
+        "arxiv": "2107.04034",
+        "project": "https://ashish-kmr.github.io/rma-legged-robots/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "unstable-ground",
+        "slip"
+      ],
+      "tldr": {
+        "en": "A walking policy is conditioned on a compact code of the environment, and ==new:a second network estimates that code online from 0.5 s of states and actions==. In simulation, ==result:success is 73.5%, against 52.1% without adaptation and 76.2% for an expert with the true code==.",
+        "ko": "보행 정책이 환경을 압축한 코드에 조건화되며 ==new:두 번째 네트워크가 0.5 s 분량의 상태와 행동으로 이 코드를 온라인으로 추정한다==. 시뮬레이션에서 ==result:성공률은 73.5%로 적응이 없을 때의 52.1%보다 높고 참 코드를 아는 expert의 76.2%에 근접한다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2021-lin-inekf-with-learned-contact",
+      "title": "Legged Robot State Estimation using Invariant Kalman Filtering and Learned Contact Events",
+      "authors": [
+        "Tzu-Yuan Lin",
+        "Ray Zhang",
+        "Justin Yu",
+        "Maani Ghaffari"
+      ],
+      "venue": "CoRL 2021",
+      "date": "2021-06",
+      "links": {
+        "arxiv": "2106.15713",
+        "code": "https://github.com/UMich-CURLY/deep-contact-estimator",
+        "video": "https://youtu.be/oVbP-Y8xT_E"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "state-estimation"
+      ],
+      "tldr": {
+        "en": "A small 1D CNN ==new:classifies which feet are in firm contact from joint, IMU and kinematics data alone==, and an invariant Kalman filter uses those contacts for odometry. On three Mini Cheetah test sequences ==result:the false positive rate is 1.45% to 2.82%, against 10.95% to 37.07% for the two baselines==.",
+        "ko": "작은 1D CNN이 ==new:관절, IMU, 기구학 데이터만으로 어느 발이 확실히 접촉했는지 분류하고==, invariant Kalman filter는 이 접촉 정보를 odometry에 사용한다. Mini Cheetah 테스트 시퀀스 세 개에서 ==result:false positive rate는 1.45%에서 2.82%로, 두 baseline의 10.95%에서 37.07%보다 훨씬 낮다==."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2021-okamoto-adaptive-curriculum-dynamics-randomization",
+      "title": "Reinforcement Learning with Adaptive Curriculum Dynamics Randomization for Fault-Tolerant Robot Control",
+      "authors": [
+        "Wataru Okamoto",
+        "Hiroshi Kera",
+        "Kazuhiko Kawamoto"
+      ],
+      "venue": "arXiv",
+      "date": "2021-11",
+      "links": {
+        "arxiv": "2111.10005"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "ACDR trains one walking policy for a simulated quadruped with a weakened leg, and ==new:shifts the failure range from hard to easy as the return improves==. In the MuJoCo Ant task, ==result:it has the highest mean reward and distance of six methods, with a healthy or a damaged leg==.",
+        "ko": "ACDR은 한쪽 다리가 약해진 시뮬레이션 4족 로봇을 위해 보행 정책 하나를 학습시키며 ==new:평균 return이 오를수록 고장 계수의 범위를 어려운 쪽에서 쉬운 쪽으로 옮긴다==. MuJoCo Ant 과제에서 ==result:다리가 멀쩡하든 손상되었든 여섯 방법 가운데 평균 보상과 이동 거리가 가장 높다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2021-zhang-accessibility-based-clustering",
+      "title": "Accessibility-Based Clustering for Efficient Learning of Locomotion Skills",
+      "authors": [
+        "Chong Zhang",
+        "Wanming Yu",
+        "Zhibin Li"
+      ],
+      "venue": "arXiv",
+      "date": "2021-09",
+      "links": {
+        "arxiv": "2109.11191",
+        "video": "https://youtu.be/7cZMThUn0rU"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "K-Access clusters static robot poses by ==new:how quickly one pose can be reached from another==, and the cluster centers become the initial states for reinforcement learning of fall recovery. In simulation, ==result:99.4% of test falls are recovered within 3 s after 1200 episodes, against at most 94.6% after 1600 for the baselines==.",
+        "ko": "K-Access는 정적 로봇 자세를 ==new:한 자세에서 다른 자세에 얼마나 빨리 도달할 수 있는지==를 기준으로 군집화하고, 군집 중심을 넘어짐 복구 강화학습의 초기 상태로 쓴다. 시뮬레이션에서 ==result:테스트 넘어짐의 99.4%를 1200 에피소드 후 3초 안에 복구했고, 베이스라인은 1600 에피소드 후에도 최대 94.6%였다==."
+      },
+      "hero": "F4.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-ahn-data-driven-safety-verification",
+      "title": "Data-Driven Safety Verification for Legged Robots",
+      "authors": [
+        "Junhyeok Ahn",
+        "Seung Hyeon Bang",
+        "Carlos Gonzalez",
+        "Yuanchen Yuan",
+        "Luis Sentis"
+      ],
+      "venue": "arXiv preprint",
+      "date": "2022-02",
+      "links": {
+        "arxiv": "2202.12399"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "safety-viability",
+        "biped-humanoid",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "The framework embeds the current state and the upcoming desired trajectory in a 2D map and reads a safety probability from a grid cell, ==new:both before and during execution==. For simulated Atlas reaching, ==result:the predictions agree with the closed-loop outcome for 982 of 1000 targets; the text reports 95.2% for safe and 98.7% for unsafe targets==.",
+        "ko": "이 프레임워크는 현재 상태와 앞으로의 목표 궤적을 2D 맵에 임베딩하고 격자 셀에서 안전 확률을 읽으며 이를 ==new:실행 전과 실행 중 모두==에 수행한다. 시뮬레이션된 Atlas reaching에서 ==result:예측은 1000개 목표 중 982개에서 폐루프 결과와 일치한다. 본문은 안전한 목표에 95.2%, 안전하지 않은 목표에 98.7%를 보고한다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-dey-prepare-predictive-proprioception",
+      "title": "PrePARE: Predictive Proprioception for Agile Failure Event Detection in Robotic Exploration of Extreme Terrains",
+      "authors": [
+        "Sharmita Dey",
+        "David Fan",
+        "Robin Schmid",
+        "Anushri Dixit",
+        "Kyohei Otsu",
+        "Thomas Touma",
+        "Arndt F. Schilling",
+        "Ali-akbar Agha-mohammadi"
+      ],
+      "venue": "arXiv",
+      "date": "2022-07",
+      "links": {
+        "arxiv": "2208.00322"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "An ensemble of decision trees reads 3.6 s of joint positions, velocities and efforts from a Spot robot and ==new:predicts slip before a human annotator would mark it==. On field data, ==result:the F-score is 82% at 720 ms look-ahead, against 84% with no look-ahead==.",
+        "ko": "결정 트리 앙상블이 Spot 로봇의 관절 위치, 속도, 토크를 3.6 s 동안 읽어 ==new:사람 라벨러가 표시했을 시점보다 먼저 slip을 예측한다==. 현장 데이터에서 ==result:F-score는 look-ahead가 없을 때 84%이고 720 ms look-ahead에서는 82%이다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-liu-saving-the-limping",
+      "title": "Saving the Limping: Fault-tolerant Quadruped Locomotion via Reinforcement Learning",
+      "authors": [
+        "Dikai Liu",
+        "Tianwei Zhang",
+        "Jianxiong Yin",
+        "Simon See"
+      ],
+      "venue": "arXiv",
+      "date": "2022-10",
+      "links": {
+        "arxiv": "2210.00474"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A quadruped policy is trained in simulation while ==new:a random joint locks at a random moment of the episode==, using a teacher and a student trained in one phase. On a real Unitree A1 with a locked calf joint, ==result:it keeps running at 0.39 m/s, while the policy trained without failures and the built-in controller fall==.",
+        "ko": "사족보행 로봇 정책을 시뮬레이션에서 학습시키며 ==new:에피소드의 임의 시점에 임의의 관절을 잠근다==. teacher와 student를 한 단계로 함께 학습시킨다. 실제 Unitree A1의 종아리 관절을 잠근 실험에서 ==result:이 정책은 0.39 m/s로 계속 달리지만 고장 없이 학습한 정책과 기본 내장 컨트롤러는 넘어진다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-nistico-on-slip-detection",
+      "title": "On Slip Detection for Quadruped Robots",
+      "authors": [
+        "Ylenia Nisticò",
+        "Shamel Fahmi",
+        "Lucia Pallottino",
+        "Claudio Semini",
+        "Geoff Fink"
+      ],
+      "venue": "Sensors",
+      "date": "2022-04",
+      "links": {
+        "doi": "10.3390/s22082967"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A stance foot is flagged as slipping when both its velocity error and its position error exceed a threshold, ==new:using only desired and measured foot motion in the body frame==. On the 90 kg HyQ robot crawling over a soapy patch, ==result:it raises no false alarm, while the earlier kinematic detector flags a leg that did not slip==.",
+        "ko": "지지 발은 속도 오차와 위치 오차가 모두 임계값을 넘으면 미끄러지는 것으로 판정하며 ==new:몸체 프레임에서 목표 발 운동과 측정된 발 운동만 사용한다==. 비누를 뿌린 구간을 기어가는 90 kg HyQ 로봇에서 ==result:제안 방법은 오경보를 내지 않았지만 기존 운동학 검출기는 미끄러지지 않은 다리를 미끄러졌다고 판정했다==."
+      },
+      "hero": "F13.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-wu-daydreamer",
+      "title": "DayDreamer: World Models for Physical Robot Learning",
+      "authors": [
+        "Philipp Wu",
+        "Alejandro Escontrela",
+        "Danijar Hafner",
+        "Ken Goldberg",
+        "Pieter Abbeel"
+      ],
+      "venue": "arXiv",
+      "date": "2022-06",
+      "links": {
+        "arxiv": "2206.14176",
+        "project": "https://danijar.com/daydreamer"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "The Dreamer world-model algorithm is ==new:trained online on four physical robots, with no simulator or demonstrations==. ==result:A quadruped learns to roll over, stand and walk in 1 hour, while SAC only learns to roll over==.",
+        "ko": "Dreamer 월드 모델 알고리즘을 ==new:시뮬레이터나 시연 없이 실제 로봇 4대에서 온라인으로 학습시켰다==. ==result:사족보행 로봇은 1시간 만에 뒤집기, 일어서기, 걷기를 배웠고 SAC는 뒤집기만 배웠다==."
+      },
+      "hero": "F3.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2022-yang-safe-rl-for-legged-locomotion",
+      "title": "Safe Reinforcement Learning for Legged Locomotion",
+      "authors": [
+        "Tsung-Yen Yang",
+        "Tingnan Zhang",
+        "Linda Luu",
+        "Sehoon Ha",
+        "Jie Tan",
+        "Wenhao Yu"
+      ],
+      "venue": "arXiv",
+      "date": "2022-03",
+      "links": {
+        "arxiv": "2203.02638",
+        "project": "https://sites.google.com/view/saferlleggedlocomotion/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "safety-viability"
+      ],
+      "tldr": {
+        "en": "A recovery policy takes over when a learning quadruped nears a fall, and ==new:a model rollout decides when the learner gets control back==. The authors report ==result:48.6% fewer falls on average than the baselines in simulation==, and fewer than five falls while learning on a real robot.",
+        "ko": "학습 중인 사족 로봇이 넘어지기 직전에 이르면 recovery 정책이 제어를 넘겨받고 ==new:모델 rollout이 learner에게 제어를 돌려줄 시점을 정한다==. 저자들은 ==result:시뮬레이션에서 baseline보다 평균 48.6% 적은 넘어짐==을 보고하며 실제 로봇에서 학습하는 동안에는 넘어진 횟수가 5회 미만이었다고 한다."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-choi-locomotion-on-deformable-terrain",
+      "title": "Learning quadrupedal locomotion on deformable terrain",
+      "authors": [
+        "Suyoung Choi",
+        "Gwanghyeon Ji",
+        "Jeongsoo Park",
+        "Hyeongjun Kim",
+        "Juhyeok Mun",
+        "Jeong Hyun Lee",
+        "Jemin Hwangbo"
+      ],
+      "venue": "Science Robotics",
+      "date": "2023-01",
+      "links": {
+        "doi": "10.1126/scirobotics.ade2256"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A quadruped policy is trained by reinforcement learning in ==new:a granular-terrain simulation that treats each foot as a point contact and is fast enough for RL==, with a recurrent encoder that senses the ground through the legs. On dry beach sand the real robot Raibo reaches ==result:3.028 m/s, against 2.009 m/s for the best privileged-learning baseline==.",
+        "ko": "사족보행 로봇의 정책을 ==new:발을 점접촉으로 다루며 강화학습에 쓸 만큼 빠른 입상 지형 시뮬레이션==에서 강화학습으로 학습시킨다. 정책은 다리를 통해 지면을 감지하는 순환 인코더를 쓴다. 실제 로봇 Raibo는 마른 해변 모래에서 ==result:3.028 m/s를 기록해 최고 수준의 privileged-learning 베이스라인의 2.009 m/s를 넘어섰다==."
+      },
+      "hero": "F6.webp",
+      "starred": true,
+      "addedAt": "2026-12-23T01:44:54.297Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-luo-ft-net",
+      "title": "FT-Net: Learning Failure Recovery and Fault-Tolerant Locomotion for Quadruped Robots",
+      "authors": [
+        "Zeren Luo",
+        "Erdong Xiao",
+        "Peng Lu"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2023-12",
+      "links": {
+        "doi": "10.1109/LRA.2023.3329766"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "fall-recovery",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "FT-Net trains ==new:one policy for normal walking, recovery after a motor failure, and three-legged walking==, with an adaptor that infers the fault from proprioceptive history. In Gazebo, ==result:stand-still recovery succeeds in 100.0% of trials, against 78.1% for the best baseline==.",
+        "ko": "FT-Net은 고유수용성 이력에서 고장을 추론하는 adaptor를 사용해 ==new:일반 보행, 모터 고장 후 복구, 세 다리 보행을 하나의 정책으로== 학습한다. Gazebo에서 ==result:제자리 복구 성공률은 100.0%로, 가장 좋은 baseline의 78.1%를 넘는다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-ma-arm-assisted-fall-recovery",
+      "title": "Learning Arm-Assisted Fall Damage Reduction and Recovery for Legged Mobile Manipulators",
+      "authors": [
+        "Yuntao Ma",
+        "Farbod Farshidian",
+        "Marco Hutter"
+      ],
+      "venue": "arXiv",
+      "date": "2023-03",
+      "links": {
+        "arxiv": "2303.05486",
+        "video": "https://youtu.be/avwg2HqGi8s"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "One reinforcement learning policy ==new:uses the arm of a legged manipulator both to soften a fall and to push the robot back up==, trained with a privileged critic and task rewards that are active only in the last 2 s. In simulation ==result:it recovers from 98.9% of falls, against 95.2% for a policy that keeps the arm frozen==.",
+        "ko": "하나의 강화학습 정책이 ==new:legged manipulator의 팔로 넘어지는 충격을 줄이는 동시에 로봇을 다시 밀어 일으켜 세운다==. 이 정책은 privileged critic과 마지막 2 s에만 활성화되는 task reward로 학습되며 시뮬레이션에서 ==result:팔을 고정한 정책의 95.2%보다 높은 98.9%의 넘어짐에서 회복한다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-mungai-lead-time-in-fall-detection",
+      "title": "Optimizing Lead Time in Fall Detection for a Planar Bipedal Robot",
+      "authors": [
+        "M. Eva Mungai",
+        "Jessy Grizzle"
+      ],
+      "venue": "ICECCME 2023",
+      "date": "2023-03",
+      "links": {
+        "arxiv": "2303.15620",
+        "doi": "10.1109/ICECCME57830.2023.10253317"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "The paper detects falls of a standing planar biped from ten-step feature windows, ==new:choosing how early to label data as faulty so that lead time is as long as the error bounds allow==. In simulation, with the desired false positive and negative rates set to zero, splitting the problem by fault type gives ==result:0.7 s average lead time with SVM detectors, against 0.65 s for one SVM==.",
+        "ko": "이 논문은 10스텝 특징 윈도우로 서 있는 평면 2족 로봇의 넘어짐을 검출하며 ==new:데이터를 얼마나 일찍부터 결함으로 라벨링할지를 정하여 오차 한계가 허용하는 만큼 리드 타임을 길게 만든다==. 시뮬레이션에서 목표 false positive율과 false negative율을 0으로 두었을 때 결함 유형별로 문제를 나눈 방식은 ==result:SVM 검출기로 평균 0.7 s의 리드 타임을 얻어 단일 SVM의 0.65 s를 넘어선다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-nahrendra-dreamriser-recovery-control",
+      "title": "Robust Recovery Motion Control for Quadrupedal Robots via Learned Terrain Imagination",
+      "authors": [
+        "I Made Aswin Nahrendra",
+        "Minho Oh",
+        "Byeongho Yu",
+        "Hyungtae Lim",
+        "Hyun Myung"
+      ],
+      "venue": "arXiv",
+      "date": "2023-06",
+      "links": {
+        "arxiv": "2306.12712",
+        "project": "https://sites.google.com/view/dreamriser"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "DreamRiser is a single learned policy that stands a fallen quadruped up again, using ==new:a terrain estimate inferred only from proprioception==. In simulation, ==result:success on level-5 stairs is ~81% (Fig. 2) against ~51% (Fig. 2) for a policy without that estimate==.",
+        "ko": "DreamRiser는 넘어진 사족보행 로봇을 다시 일으켜 세우는 단일 학습 정책이며 ==new:고유수용 감각만으로 추정한 지형 정보==를 사용한다. 시뮬레이션에서 ==result:레벨 5 계단의 성공률은 ~81%(Fig. 2)로 이 추정을 쓰지 않는 정책의 ~51%(Fig. 2)보다 높다==."
+      },
+      "hero": "F3.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-roscia-reactive-landing-controller",
+      "title": "Reactive Landing Controller for Quadruped Robots",
+      "authors": [
+        "Francesco Roscia",
+        "Michele Focchi",
+        "Andrea Del Prete",
+        "Darwin G. Caldwell",
+        "Claudio Semini"
+      ],
+      "venue": "arXiv",
+      "date": "2023-05",
+      "links": {
+        "arxiv": "2305.07748",
+        "code": "https://github.com/iit-DLSLab/reactive_landing_controller/",
+        "video": "https://youtu.be/wiuedeHfSEY"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "While a quadruped falls, the controller ==new:keeps moving the feet to where a spring-pendulum model says the body will come to rest==, using only proprioception. In simulation it ==result:lands with horizontal velocities up to 3.0 m/s, beyond a fixed-feet controller in every direction==.",
+        "ko": "4족 로봇이 낙하하는 동안 컨트롤러는 고유수용 감각만으로 ==new:스프링-진자 모델이 예측한 몸체 정지 지점으로 발을 계속 옮긴다==. 시뮬레이션에서는 ==result:최대 3.0 m/s의 수평 속도로 착지하며 모든 방향에서 발을 고정한 컨트롤러보다 우수하다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-sun-learning-slip-detection",
+      "title": "Learning Slip Detection for Agile Locomotion of Quadruped Robots",
+      "authors": [
+        "Peng Sun",
+        "Junjie Qiang",
+        "Letian Qian",
+        "Xin Luo"
+      ],
+      "venue": "ROBIO",
+      "date": "2023-12",
+      "links": {
+        "doi": "10.1109/ROBIO58561.2023.10354530"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A 1D CNN reads 150 ms of proprioception and ==new:classifies all 16 slip combinations of the four feet at once==. ==result:Accuracy exceeds 95% in every test scenario==. ==caveat:Webots simulation only==.",
+        "ko": "1D CNN이 고유수용 감각 신호의 150 스텝 윈도를 읽어 ==new:네 발의 슬립 조합 16가지를 한 번에 분류한다==. Webots에서 ==result:accuracy는 다섯 시나리오에서 0.9503~0.9789이고 baseline은 0.7907~0.8416이다==."
+      },
+      "hero": "hero.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-yang-proprioception-and-tail-control",
+      "title": "Proprioception and Tail Control Enable Extreme Terrain Traversal by Quadruped Robots",
+      "authors": [
+        "Yanhao Yang",
+        "Joseph Norby",
+        "Justin K. Yim",
+        "Aaron M. Johnson"
+      ],
+      "venue": "arXiv",
+      "date": "2023-03",
+      "links": {
+        "arxiv": "2303.04781"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "failure-detection",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A blind quadruped ==new:replans its contact schedule and footholds when a foot misses the ground==, and a 2DOF tail with its own NMPC corrects body tilt in the air. In simulation with a 17.5 degree initial roll, ==result:the tail raises success on the highest cliff from 17% to 85%==.",
+        "ko": "시각 정보가 없는 사족보행 로봇이 ==new:발이 땅에 닿지 못하면 접촉 스케줄과 발 디딤 위치를 다시 계획한다==. 자체 NMPC를 가진 2DOF 꼬리는 공중에서 몸체 기울기를 보정한다. 초기 roll이 17.5도인 시뮬레이션에서 ==result:꼬리는 가장 높은 절벽의 성공률을 17%에서 85%로 높인다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2023-yim-walking-among-entanglements",
+      "title": "Proprioception and reaction for walking among entanglements",
+      "authors": [
+        "Justin K. Yim",
+        "Jiming Ren",
+        "David Ologan",
+        "Selvin Garcia Gonzalez",
+        "Aaron M. Johnson"
+      ],
+      "venue": "arXiv",
+      "date": "2023-04",
+      "links": {
+        "arxiv": "2304.02129",
+        "code": "https://github.com/robomechanics/quad-sdk"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "trip-entrapment",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A quadruped senses cords and vines on its swing legs with a ==new:momentum-based observer that is reset at the start of every swing==, then retracts the leg and steps over. On a Spirit 40 robot it ==result:clears four bungee cords in 3/3 trials, where the default gait succeeds in 0/3==, and it passes 14 of 16 trials over varied obstacles.",
+        "ko": "네발 로봇은 ==new:매 스윙이 시작될 때마다 초기화되는 momentum 기반 observer==로 스윙 다리에 걸린 줄과 덩굴을 감지한 뒤 다리를 접어 장애물을 넘는다. Spirit 40 로봇에서 ==result:기본 보행은 0/3회 성공한 반면 이 방법은 번지 코드 4개를 3/3회 모두 통과하며==, 다양한 장애물 시험 16회 중 14회를 통과한다."
+      },
+      "hero": "F4.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-duan-aha-failure-vlm",
+      "title": "AHA: A Vision-Language-Model for Detecting and Reasoning over Failures in Robotic Manipulation",
+      "authors": [
+        "Jiafei Duan",
+        "Wilbert Pumacay",
+        "Nishanth Kumar",
+        "Yi Ru Wang",
+        "Shulin Tian",
+        "Wentao Yuan",
+        "Ranjay Krishna",
+        "Dieter Fox",
+        "Ajay Mandlekar",
+        "Yijie Guo"
+      ],
+      "venue": "not reported",
+      "date": null,
+      "links": {
+        "arxiv": "2410.00371",
+        "project": "https://aha-vlm.github.io/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "AHA is a vision-language model fine-tuned on 49k simulated failures to ==new:say whether a manipulation sub-task failed and explain why in free text==. ==result:It beats the second-best model, GPT-4o with five in-context examples, by 10.3%== averaged over four metrics and three datasets.",
+        "ko": "AHA는 시뮬레이션 실패 사례 49k개로 파인튜닝한 vision-language model로, ==new:조작 하위 작업의 실패 여부를 판단하고 그 이유를 자유 형식 텍스트로 설명한다==. ==result:네 가지 지표와 세 데이터셋의 평균 기준으로 차순위 모델인 GPT-4o(in-context 예시 5개)보다 10.3% 높다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-hou-active-fault-tolerant-controller",
+      "title": "Multi-Task Learning of Active Fault-Tolerant Controller for Leg Failures in Quadruped robots",
+      "authors": [
+        "Taixian Hou",
+        "Jiaxin Tu",
+        "Xiaofei Gao",
+        "Zhiyan Dong",
+        "Peng Zhai",
+        "Lihua Zhang"
+      ],
+      "venue": "arXiv",
+      "date": "2024-02",
+      "links": {
+        "arxiv": "2402.08996"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A quadruped controller ==new:detects joint power loss or joint locking in a leg and switches to a gait policy trained for that fault==. In simulation, ==result:median survival with two unpowered joints is ~0.96 (Fig. 6), against ~0.07 for a policy trained only on a healthy robot==.",
+        "ko": "사족보행 제어기가 ==new:다리의 관절 동력 상실이나 관절 잠김을 감지하고 해당 고장에 맞게 학습된 보행 정책으로 전환한다==. 시뮬레이션에서 ==result:관절 두 개에 동력이 없을 때 생존율 중앙값은 ~0.96 (Fig. 6)이고 정상 로봇에서만 학습한 정책은 ~0.07이다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-kang-ars-recovery-controller",
+      "title": "ARS: AI-Driven Recovery Controller for Quadruped Robot Using Single-Network Model",
+      "authors": [
+        "Han Sol Kang",
+        "Hyun Yong Lee",
+        "Ji Man Park",
+        "Seong Won Nam",
+        "Yeong Woo Son",
+        "Bum Su Yi",
+        "Jae Young Oh",
+        "Jun Ha Song",
+        "Soo Yeon Choi",
+        "Bo Geun Kim",
+        "Hyun Seok Kim",
+        "Hyouk Ryeol Choi"
+      ],
+      "venue": "Biomimetics",
+      "date": "2024-12",
+      "links": {
+        "doi": "10.3390/biomimetics9120749"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "ARS trains ==new:one network to do both self-righting and standing up, by adding an imitation loss on a three-network controller to PPO==. In simulation ==result:it recovers in 90.0% of falls against 90.4% for that controller, at 247 instead of 519 µs per step==, and it runs on a 60 kg quadruped.",
+        "ko": "ARS는 ==new:3개 네트워크 제어기를 모방하는 손실을 PPO에 더해 하나의 네트워크가 self-righting과 standing up을 모두 수행하게 학습시킨다==. 시뮬레이션에서 ==result:낙상의 90.0%에서 복구에 성공하며 이는 해당 제어기의 90.4%와 비슷하고 스텝당 연산 시간은 519 µs에서 247 µs로 줄어든다==. 이 정책은 60 kg 사족 로봇에서 구동된다."
+      },
+      "hero": "F1.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-kim-random-joint-masking",
+      "title": "Learning Quadrupedal Locomotion with Impaired Joints Using Random Joint Masking",
+      "authors": [
+        "Mincheol Kim",
+        "Ukcheol Shin",
+        "Jung-Yup Kim"
+      ],
+      "venue": "arXiv",
+      "date": "2024-03",
+      "links": {
+        "arxiv": "2403.00398"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "One reinforcement learning policy walks with a dead or locked joint because ==new:single joints are randomly disabled in training and an estimator infers the fault from history==. In Isaac Gym, ==result:the average velocity tracking RMSE is 0.1951, against 0.5787 for the baseline policy==, and the policy also runs on a real Unitree Go1.",
+        "ko": "하나의 강화학습 policy가 토크가 없거나 고정된 관절을 가진 상태로도 걷는다. ==new:학습 중 개별 관절을 무작위로 비활성화하고 estimator가 관측 이력에서 고장을 추정하기== 때문이다. Isaac Gym에서 ==result:평균 속도 추종 RMSE는 baseline policy의 0.5787에 비해 0.1951이었으며==, 이 policy는 실제 Unitree Go1에서도 동작한다."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-spiridonov-spacehopper",
+      "title": "SpaceHopper: A Small-Scale Legged Robot for Exploring Low-Gravity Celestial Bodies",
+      "authors": [
+        "Alexander Spiridonov",
+        "Fabio Buehler",
+        "Moriz Berclaz",
+        "Valerio Schelbert",
+        "Jorit Geurts",
+        "Elena Krasnova",
+        "Emma Steinke",
+        "Jonas Toma",
+        "Joschua Wuethrich",
+        "Recep Polat",
+        "Wim Zimmermann",
+        "Philip Arm",
+        "Nikita Rudin",
+        "Hendrik Kolvenbach",
+        "Marco Hutter"
+      ],
+      "venue": "arXiv",
+      "date": "2024-03",
+      "links": {
+        "arxiv": "2403.02831"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "planetary-space"
+      ],
+      "tldr": {
+        "en": "SpaceHopper is a 5.2 kg robot for asteroids and moons that ==new:jumps on three legs and uses only those legs to turn its body in flight==, controlled by reinforcement learning. In simulated Ceres gravity ==result:it lands on average 0.316 m from targets 6 m away==; on hardware, only reorientation in a gimbal and vertical jumps on a counterweight were tested.",
+        "ko": "SpaceHopper는 소행성과 위성을 위한 5.2 kg 로봇으로 ==new:세 다리로 점프하고 공중에서 오직 그 다리만으로 몸체의 방향을 바꾸며==, 제어에는 강화학습을 쓴다. 시뮬레이션한 Ceres 중력에서 ==result:6 m 떨어진 목표에 평균 0.316 m 오차로 착지한다==. 하드웨어에서는 짐벌 안의 자세 재정렬과 카운터웨이트를 단 수직 점프만 시험했다."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2024-wang-cts-concurrent-teacher-student",
+      "title": "CTS: Concurrent Teacher-Student Reinforcement Learning for Legged Locomotion",
+      "authors": [
+        "Hongxi Wang",
+        "Haoxiang Luo",
+        "Wei Zhang",
+        "Hua Chen"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2024-08",
+      "links": {
+        "arxiv": "2405.10830",
+        "project": "https://clearlab-sustech.github.io/concurrentTS/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "CTS trains a privileged teacher and a proprioceptive student at the same time, and ==new:both groups update one shared policy network with PPO==. In simulation, ==result:velocity tracking error is 7.9% to 21.85% lower than with two-stage teacher-student training==.",
+        "ko": "CTS는 특권 정보를 쓰는 teacher와 고유수용 감각만 쓰는 student를 동시에 학습시키며 ==new:두 그룹이 하나의 공유 정책 네트워크를 PPO로 갱신한다==. 시뮬레이션에서 ==result:속도 추종 오차가 2단계 teacher-student 학습보다 7.9%에서 21.85% 낮다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-agha-nebula-addendum",
+      "title": "An Addendum to NeBula: Towards Extending TEAM CoSTAR's Solution to Larger Scale Environments",
+      "authors": [
+        "Ali Agha",
+        "Kyohei Otsu",
+        "Benjamin Morrell",
+        "David D. Fan",
+        "Sung-Kyun Kim",
+        "Muhammad Fadhil Ginting",
+        "Xianmei Lei",
+        "Jeffrey Edlund",
+        "Seyed Fakoorian",
+        "Amanda Bouman",
+        "Fernando Chavez",
+        "Taeyeon Kim",
+        "Gustavo J. Correa",
+        "Maira Saboia",
+        "Angel Santamaria-Navarro",
+        "Brett Lopez",
+        "Boseong Kim",
+        "Chanyoung Jung",
+        "Mamoru Sobue",
+        "Oriana Claudia Peltzer",
+        "Joshua Ott",
+        "Robert Trybula",
+        "Thomas Touma",
+        "Marcel Kaufmann",
+        "Tiago Stegun Vaquero",
+        "Torkom Pailevanian",
+        "Matteo Palieri",
+        "Yun Chang",
+        "Andrzej Reinke",
+        "Matthew Anderson",
+        "Frederik E.T. Schöller",
+        "Patrick Spieler",
+        "Lillian M. Clark",
+        "Avak Archanian",
+        "Kenny Chen",
+        "Hovhannes Melikyan",
+        "Anushri Dixit",
+        "Harrison Delecki",
+        "Daniel Pastor",
+        "Barry Ridge",
+        "Nicolas Marchal",
+        "Jose Uribe",
+        "Sharmita Dey",
+        "Kamak Ebadi",
+        "Kyle Coble",
+        "Alexander Nikitas Dimopoulos",
+        "Vivek Thangavelu",
+        "Vivek S. Varadharajan",
+        "Nicholas Palomo",
+        "Antoni Rosinol",
+        "Arghya Chatterjee",
+        "Christoforos Kanellakis",
+        "Bjorn Lindqvist",
+        "Micah Corah",
+        "Kyle Strickland",
+        "Ryan Stonebraker",
+        "Michael Milano",
+        "Christopher E. Denniston",
+        "Sami Sahnoune",
+        "Thomas Claudet",
+        "Seungwook Lee",
+        "Gautam Salhotra",
+        "Edward Terry",
+        "Rithvik Musuku",
+        "Robin Schmid",
+        "Tony Tran",
+        "Ara Kourchians",
+        "Justin Schachter",
+        "Hector Azpurua",
+        "Levi Resende",
+        "Arash Kalantari",
+        "Jeremy Nash",
+        "Josh Lee",
+        "Christopher Patterson",
+        "Jennifer G. Blank",
+        "Kartik Patath",
+        "Yuki Kubo",
+        "Ryan Alimo",
+        "Yasin Almalioglu",
+        "Aaron Curtis",
+        "Jacqueline Sly",
+        "Tesla Wells",
+        "Nhut T. Ho",
+        "Mykel Kochenderfer",
+        "Giovanni Beltrame",
+        "George Nikolakopoulos",
+        "David Shim",
+        "Luca Carlone",
+        "Joel Burdick"
+      ],
+      "venue": "arXiv",
+      "date": "2025-04",
+      "links": {
+        "arxiv": "2504.13461"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "state-estimation",
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "NeBula 2.0 extends Team CoSTAR's underground multi-robot autonomy with ==new:lighter LiDAR odometry, prioritized multi-robot SLAM, slip prediction and communication-aware planning==. Its SLAM keeps ==result:trajectory error at or below 1.31 m for all 13 robot runs, against up to 5.49 m for LAMP 1.0==, but the team placed 5th in the SubT final after deployment failures.",
+        "ko": "NeBula 2.0은 Team CoSTAR의 지하 다중 로봇 자율 시스템을 확장하며 ==new:더 가벼운 LiDAR odometry, 우선순위 기반 다중 로봇 SLAM, 미끄러짐 예측, 통신 인지 계획==을 도입했다. 이 SLAM은 ==result:로봇 13회 주행 모두에서 궤적 오차를 1.31 m 이하로 유지했고 LAMP 1.0은 최대 5.49 m였다==. 다만 팀은 배치 실패 탓에 SubT 결승에서 5위에 그쳤다."
+      },
+      "hero": "F3.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-akki-benchmarking-mpc-and-rl",
+      "title": "Benchmarking Model Predictive Control and Reinforcement Learning Based Control for Legged Robot Locomotion in MuJoCo Simulation",
+      "authors": [
+        "Shivayogi Akki",
+        "Tan Chen"
+      ],
+      "venue": "arXiv",
+      "date": "2025-01",
+      "links": {
+        "arxiv": "2501.16590",
+        "code": "https://github.com/RoLACLab/mpc-and-rl-benchmark"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "The paper runs ==new:a PPO policy and a sampling-based MPC on the same walking task== with a simulated Unitree Go1 at 0.5 m/s in MuJoCo. ==result:RL has the lower cost of transport, 1.768 against 2.993, and resists larger pushes along x==, while MPC resists larger sideways pushes and can resume walking after a fall.",
+        "ko": "이 논문은 MuJoCo의 시뮬레이션 Unitree Go1이 0.5 m/s로 걷는 동일한 과제에서 ==new:PPO 정책과 샘플링 기반 MPC를 함께 실험한다==. ==result:RL은 cost of transport가 1.768로 MPC의 2.993보다 낮고 x 방향으로 더 큰 외란을 견딘다==. 반면 MPC는 옆 방향의 더 큰 외란을 견디고 넘어진 뒤에도 보행을 재개할 수 있다."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-arm-energy-efficient-multi-gravity-control",
+      "title": "Efficient Learning-Based Control of a Legged Robot in Lunar Gravity",
+      "authors": [
+        "Philip Arm",
+        "Oliver Fischer",
+        "Joseph Church",
+        "Adrian Fuhrer",
+        "Hendrik Kolvenbach",
+        "Marco Hutter"
+      ],
+      "venue": "arXiv",
+      "date": "2025-09",
+      "links": {
+        "arxiv": "2509.10128"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "planetary-space"
+      ],
+      "tldr": {
+        "en": "Legged-robot policies are trained with a drivetrain power penalty whose ==new:weights are rescaled by gravity from a first-order torque argument==. On a 15.65 kg quadruped, ==result:added walking power is 23.4 W vs. 30.4 W for the baseline on Earth, and 12.2 W vs. 19.2 W in a lunar offload rig==.",
+        "ko": "다리 로봇 정책을 구동계 전력 페널티로 학습시키며 ==new:가중치를 1차 토크 논증에 따라 중력으로 재조정한다==. 15.65 kg 사족보행 로봇에서 ==result:추가 보행 전력은 지구에서 baseline 30.4 W에 비해 23.4 W이고 달 중력 offload 장치에서는 19.2 W에 비해 12.2 W이다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-bao-symmetry-guided-memory-augmentation",
+      "title": "Symmetry-Guided Memory Augmentation for Efficient Locomotion Learning",
+      "authors": [
+        "Kaixi Bao",
+        "Chenhao Li",
+        "Yarden As",
+        "Andreas Krause",
+        "Marco Hutter"
+      ],
+      "venue": "arXiv",
+      "date": "2025-02",
+      "links": {
+        "arxiv": "2502.01521",
+        "project": "https://sites.google.com/view/eth-sgma"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "SGMA mirrors the collected trajectories of a legged robot and ==new:replays the mirrored observations through the policy's recurrent memory==, so joint failures in other legs and payloads at other body positions are learned without simulating them. On these never-simulated tasks it reaches ==result:normalized returns of 0.86 to 0.99, against ~0.28 (Fig. 6) or less without augmentation==.",
+        "ko": "SGMA는 수집한 다리 로봇의 궤적을 좌우 대칭으로 변환하고 ==new:변환한 관측을 정책의 순환 메모리에 다시 통과시켜== 다른 다리의 관절 고장과 다른 몸체 위치의 페이로드를 시뮬레이션 없이 학습한다. 시뮬레이션하지 않은 이 과제들에서 ==result:정규화 반환값 0.86~0.99를 달성하며 증강이 없으면 ~0.28 (Fig. 6) 이하에 그친다==."
+      },
+      "hero": "F3.webp",
+      "starred": true,
+      "addedAt": "2026-12-23T01:44:51.901Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-gupta-unsupervised-failure-taxonomies",
+      "title": "Unsupervised Discovery of Failure Taxonomies from Deployment Logs",
+      "authors": [
+        "Aryaman Gupta",
+        "Yusuf Umut Ciftci",
+        "Somil Bansal"
+      ],
+      "venue": "arXiv",
+      "date": "2025-06",
+      "links": {
+        "arxiv": "2506.06570",
+        "project": "https://mllm-failure-clustering.github.io/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A vision-language model explains each recorded robot failure in text, and a language model ==new:groups the explanations into named failure modes without labels==. Using these modes to choose new training data ==result:cuts a navigation policy's failure rate from 46% to 18%, against 34% with uniform collection==.",
+        "ko": "비전-언어 모델이 기록된 로봇 실패마다 원인을 글로 설명하고, 언어 모델이 이 설명들을 ==new:레이블 없이 이름 붙은 실패 모드로 묶는다==. 이 모드로 새 학습 데이터를 고르면 ==result:내비게이션 정책의 실패율이 46%에서 18%로 줄어든다. 균일하게 수집했을 때는 34%이다==."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-lee-dreamflex",
+      "title": "DreamFLEX: Learning Fault-Aware Quadrupedal Locomotion Controller for Anomaly Situation in Rough Terrains",
+      "authors": [
+        "Seunghyun Lee",
+        "I Made Aswin Nahrendra",
+        "Dongkyu Lee",
+        "Byeongho Yu",
+        "Minho Oh",
+        "Hyun Myung"
+      ],
+      "venue": "arXiv",
+      "date": "2025-02",
+      "links": {
+        "arxiv": "2502.05817",
+        "project": "https://dreamflex.github.io/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "DreamFLEX is a reinforcement-learned quadruped controller that ==new:estimates which joint has failed and uses that estimate to modulate the policy's latent input==, from proprioception only. On rough simulated terrain with one faulty joint, ==result:mean velocity tracking error is 0.1786 m/s, against 0.2848 for FT-Net and 0.3710 for Kim et al.==",
+        "ko": "DreamFLEX는 강화학습으로 학습한 사족보행 제어기로, 고유수용 감각만으로 ==new:어느 관절이 고장 났는지 추정하고 그 추정값으로 정책의 latent 입력을 조절한다==. 관절 하나가 고장 난 시뮬레이션 험지에서 ==result:평균 속도 추종 오차는 0.1786 m/s로 FT-Net의 0.2848, Kim et al.의 0.3710보다 낮다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-liu-grufd-ftc-partial-joint-failure-control",
+      "title": "Fault Joint Detection and Adaptive Fault-Tolerant Control of Legged Robots Under Joint Partial Failures",
+      "authors": [
+        "Kaige Liu",
+        "Zhixiang Wang",
+        "Bolin Li",
+        "Lijun Zhu",
+        "Han Ding"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2025-10",
+      "links": {
+        "doi": "10.1109/LRA.2025.3598620",
+        "code": "https://github.com/zhongrenjiexing/GRUFD-FTC"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "failure-detection",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "A recurrent network finds which joints have lost torque, and ==new:an adaptive law then refines the loss estimate for those joints only== inside an MPC and whole-body controller. On a real Unitree A1, ==result:linear velocity error is 0.1984 m/s, against 0.3758 with the network alone and 0.3804 with the adaptive law alone==.",
+        "ko": "순환 신경망이 토크를 잃은 관절을 찾아내고 MPC와 whole-body controller 안에서 ==new:적응 법칙이 해당 관절에 한해서만 손실 추정값을 다듬는다==. 실제 Unitree A1에서 ==result:선속도 오차는 0.1984 m/s로, 신경망만 쓸 때의 0.3758이나 적응 법칙만 쓸 때의 0.3804보다 낮다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-23T01:44:58.305Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-liu-locoformer",
+      "title": "LocoFormer: Generalist Locomotion via Long-context Adaptation",
+      "authors": [
+        "Min Liu",
+        "Deepak Pathak",
+        "Ananye Agarwal"
+      ],
+      "venue": "CoRL 2025",
+      "date": "2025-09",
+      "links": {
+        "arxiv": "2509.23745",
+        "project": "https://generalist-locomotion.github.io"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "One Transformer-XL policy, trained with RL on procedurally generated robots, ==new:adapts to an unseen body using seconds of history that carries over from failed trials==. On ten unseen simulated robots it ==result:scores 0.96 zero-shot and 0.98 after 5 s, against 0.99 for per-robot experts==.",
+        "ko": "절차적으로 생성한 로봇에서 RL로 학습한 단일 Transformer-XL 정책은 ==new:실패한 시행에서 이어지는 수 초의 이력으로 처음 보는 로봇 몸체에 적응한다==. 처음 보는 시뮬레이션 로봇 10종에서 ==result:zero-shot 0.96, 5초 적응 후 0.98을 기록해 로봇별 expert의 0.99에 근접한다==."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-lu-fr-net-fall-recovery",
+      "title": "FR-Net: Learning Robust Quadrupedal Fall Recovery on Challenging Terrains through Mass-Contact Prediction",
+      "authors": [
+        "Yidan Lu",
+        "Yinzhao Dong",
+        "Jiahui Zhang",
+        "Ji Ma",
+        "Peng Lu"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2025-09",
+      "links": {
+        "arxiv": "2509.11504",
+        "doi": "10.1109/LRA.2025.3569117",
+        "video": "https://youtu.be/rG1Zf7IwJdc"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fall-recovery",
+        "robust-locomotion",
+        "state-estimation"
+      ],
+      "tldr": {
+        "en": "FR-Net is a reinforcement-learned fall-recovery policy for quadrupeds that ==new:estimates link masses and body contacts from five frames of proprioception== instead of sensing the terrain. In simulation at the hardest level, ==result:it succeeds on 64.1% of beam trials, 25.3% above a PPO policy with proprioception only==.",
+        "ko": "FR-Net은 지형을 감지하는 대신 ==new:다섯 프레임의 고유수용 감각으로 링크 질량과 몸체 접촉을 추정하는== 사족보행 로봇용 강화학습 기반 넘어짐 복구 정책이다. 가장 어려운 단계의 시뮬레이션에서 ==result:beam 시행의 64.1%에 성공하며 고유수용 감각만 쓰는 PPO 정책보다 25.3% 높다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-medeiros-load-bearing-assessment",
+      "title": "Load-bearing Assessment for Safe Locomotion of Quadruped Robots on Collapsing Terrain",
+      "authors": [
+        "Vivian S. Medeiros",
+        "Giovanni B. Dessy",
+        "Thiago Boaventura",
+        "Marcelo Becker",
+        "Claudio Semini",
+        "Victor Barasuol"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2025-10",
+      "links": {
+        "arxiv": "2510.21369",
+        "doi": "10.1109/LRA.2025.362624",
+        "video": "https://www.youtube.com/watch?v=uTiwrigGOVU"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "failure-detection",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A quadruped presses each new foothold with ==new:the ground forces that its own planned stride will need there==, and pulls the foot back if the ground gives way. On a real Aliengo it ==result:crosses tilting planks on which an MPC without probing gets its legs trapped==, in 6.5 minutes on average.",
+        "ko": "사족 로봇은 새 발디딤점을 누를 때 ==new:자신이 계획한 보폭이 그곳에서 필요로 할 지면 반력==을 사용하고, 지면이 무너지면 발을 거둬들인다. 실제 Aliengo에서 ==result:probing 없는 MPC는 다리가 끼는 기울어지는 판자를 건너며==, 평균 6.5분이 걸린다."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-nistico-muse-state-estimator",
+      "title": "MUSE: A Real-Time Multi-Sensor State Estimator for Quadruped Robots",
+      "authors": [
+        "Ylenia Nisticò",
+        "João Carlos Virgolino Soares",
+        "Lorenzo Amatucci",
+        "Geoff Fink",
+        "Claudio Semini"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2025-03",
+      "links": {
+        "arxiv": "2503.12101",
+        "doi": "10.1109/LRA.2025.3553047",
+        "code": "https://github.com/iit-DLSLab/muse"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "state-estimation",
+        "slip"
+      ],
+      "tldr": {
+        "en": "MUSE fuses IMU, leg kinematics and camera or LiDAR odometry, and ==new:trusts leg odometry less whenever a slip detector fires==. On the outdoor FSC dataset, ==result:translational RPE over 10 m is 0.11 m, against 0.15 m for VILENS and 0.34 m for Pronto==.",
+        "ko": "MUSE는 IMU, 다리 기구학, 카메라 또는 LiDAR odometry를 융합하며 ==new:slip detector가 작동할 때마다 leg odometry를 덜 신뢰한다==. 야외 FSC dataset에서 ==result:10 m 구간 translational RPE는 0.11 m로 VILENS의 0.15 m, Pronto의 0.34 m보다 낮다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-prabhakaran-standing-tall-fall-prediction",
+      "title": "Standing Tall: Sim to Real Fall Classification and Lead Time Prediction for Bipedal Robots",
+      "authors": [
+        "Gokul Prabhakaran",
+        "Jessy W. Grizzle",
+        "M. Eva Mungai"
+      ],
+      "venue": "arXiv",
+      "date": "2025-06",
+      "links": {
+        "arxiv": "2506.01141",
+        "data": "https://github.com/UMich-BipedLab/Digit_Fall_Prediction_Dataset"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "An existing 1D CNN fall predictor for the standing Digit humanoid is ==new:run online in simulation and on hardware, then fine-tuned for pushes from all sides==. After fine-tuning, ==result:the false positive rate on omnidirectional pushes drops from 0.08 to at most 0.003==.",
+        "ko": "서 있는 Digit 휴머노이드를 위한 기존 1D CNN 낙상 예측기를 ==new:시뮬레이션과 하드웨어에서 온라인으로 구동하고 모든 방향의 밀기에 맞게 fine-tuning했다==. Fine-tuning 후 ==result:모든 방향 밀기에서 false positive rate가 0.08에서 최대 0.003으로 떨어진다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-wu-vocaloco",
+      "title": "VOCALoco: Viability-Optimized Cost-aware Adaptive Locomotion",
+      "authors": [
+        "Stanley Wu",
+        "Mohamad H. Danesh",
+        "Simon Li",
+        "Hanna Yurchyk",
+        "Amin Abyaneh",
+        "Anas El Houssaini",
+        "David Meger",
+        "Hsiu-Chin Lin"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2025-10",
+      "links": {
+        "arxiv": "2510.23997",
+        "project": "https://sites.google.com/view/vocaloco"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "safety-viability",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "For each locomotion skill, small CNNs read a local heightfield and ==new:predict the chance of safe progress and the cost of transport==; the cheapest skill that passes the safety threshold runs. In simulated stair tests, ==result:the robot stops before steps that are too high, where a single end-to-end policy gets stuck or crashes==.",
+        "ko": "각 보행 skill마다 작은 CNN이 국소 heightfield를 읽고 ==new:안전하게 전진할 확률과 cost of transport를 예측한다==. 안전 임계값을 통과한 skill 중 가장 비용이 낮은 것이 실행된다. 시뮬레이션 계단 실험에서 ==result:로봇은 너무 높은 계단 앞에서 멈추며, 단일 end-to-end 정책은 같은 조건에서 걸리거나 넘어진다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2025-xu-acl-action-learner",
+      "title": "AcL: Action Learner for Fault-Tolerant Quadruped Locomotion Control",
+      "authors": [
+        "Tianyu Xu",
+        "Yaoyu Cheng",
+        "Pinxi Shen",
+        "Lin Zhao"
+      ],
+      "venue": "arXiv",
+      "date": "2025-03",
+      "links": {
+        "arxiv": "2503.21401",
+        "project": "https://github.com/ACT-legmotion/ACL-ActionLearner",
+        "code": "https://github.com/ACT-legmotion/ACL-ActionLearner"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "AcL trains one teacher policy per fault case and ==new:uses the teachers' actions as a style reward, not as targets to copy==, so a single student policy learns all limping gaits. A Unitree Go2 with torque-free joints ==result:switches from normal to limping gait and back without an external command==, but ==caveat:the paper reports no success rates or baseline comparison==.",
+        "ko": "AcL은 고장 사례마다 teacher 정책을 하나씩 학습시키고 ==new:teacher의 행동을 따라 하는 목표가 아니라 스타일 보상으로 사용해서== 하나의 student 정책이 모든 절뚝거리는 보행을 익히게 한다. 관절 토크를 잃은 Unitree Go2는 ==result:외부 명령 없이 정상 보행에서 절뚝거리는 보행으로 전환하고 다시 돌아온다==. 다만 ==caveat:논문은 성공률도 baseline 비교도 보고하지 않는다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-chen-foot-resistive-force-model-for-mud",
+      "title": "A Foot Resistive Force Model for Legged Locomotion on Muddy Terrains",
+      "authors": [
+        "Xunjie Chen",
+        "Liuyin Wang",
+        "Xinyan Huang",
+        "Jerry Shan",
+        "Yantao Shen",
+        "Jingang Yi"
+      ],
+      "venue": "arXiv",
+      "date": "2026-04",
+      "links": {
+        "arxiv": "2604.12006"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "trip-entrapment",
+        "biped-humanoid"
+      ],
+      "tldr": {
+        "en": "The paper models the force of mud on a robot foot as elastic, thixotropic and suction stress, and ==new:gives closed-form 3D forces for three foot shapes==. A passive morphing foot built on this idea ==result:cuts peak suction by 32% and gait energy by 26% against a flat foot== on a walking biped.",
+        "ko": "이 논문은 로봇 발에 작용하는 진흙의 힘을 탄성 응력, 틱소트로픽 응력, 흡착 응력으로 모델링하고 ==new:세 가지 발 형상에 대한 닫힌 형태의 3D 힘을 제시한다==. 이 모델을 바탕으로 만든 수동 모핑 발은 보행하는 이족 로봇에서 ==result:평평한 발에 비해 최대 흡착력을 32%, 보행 에너지를 26% 줄였다==."
+      },
+      "hero": "F3.webp",
+      "starred": false,
+      "addedAt": "2026-12-23T01:45:14.700Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-gravina-adaptive-gait-timing",
+      "title": "Learning Fault-Tolerant Locomotion with Adaptive Gait Timing",
+      "authors": [
+        "Giovanbattista Gravina",
+        "Luca Rossini",
+        "Carlo Rizzardo",
+        "Arturo Laurenzi",
+        "Nikos Tsagarakis"
+      ],
+      "venue": "arXiv",
+      "date": "2026-08",
+      "links": {
+        "arxiv": "2608.07328",
+        "project": "https://gianni0907.github.io/fault_tolerant_locomotion/"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "robust-locomotion"
+      ],
+      "tldr": {
+        "en": "A single RL policy keeps a 68 kg quadruped walking after one joint loses all torque, by inferring the fault from three steps of proprioception and ==new:choosing its own gait frequency as an extra action==. In simulation, ==result:mean survival after a fault is ~17.4 s of 20 s (Fig. 5), against ~15.3 s (Fig. 5) without latent alignment==.",
+        "ko": "하나의 RL 정책이 68 kg 사족보행 로봇의 관절 하나가 토크를 완전히 잃은 뒤에도 보행을 유지한다. 이 정책은 세 스텝의 proprioception으로 고장을 추론하고 ==new:보행 주파수를 추가 행동으로 스스로 선택한다==. 시뮬레이션에서 ==result:고장 후 평균 생존 시간은 20 s 중 약 17.4 s(Fig. 5)이고 latent alignment가 없으면 약 15.3 s(Fig. 5)이다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-kirdwichai-forent-entrapment-dataset",
+      "title": "ForEnt: A Multi-Modal Dataset for Characterizing Quadruped Robot Entrapments in Forest Environments",
+      "authors": [
+        "Natapat Kirdwichai",
+        "Danesh Tarapore"
+      ],
+      "venue": "arXiv",
+      "date": "2026-06",
+      "links": {
+        "arxiv": "2606.19675",
+        "project": "https://doi.org/10.5281/zenodo.18824718",
+        "data": "https://zenodo.org/records/18824718"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "trip-entrapment",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "ForEnt is a forest dataset from a Unitree Go2 that ==new:labels when, how and how badly the robot gets trapped==: 69 events over about 1.7 km. ==result:An existing entanglement detector finds only 16.81% of positives on the full set, though it works on selected steady sequences==.",
+        "ko": "ForEnt는 Unitree Go2로 수집한 숲 데이터셋이다. 약 1.7 km에 걸친 69건의 사건에 ==new:로봇이 언제 어떻게 얼마나 심하게 갇히는지를 라벨링했다==. ==result:기존 entanglement 검출기는 선별한 안정 구간에서는 작동하지만 전체 데이터에서는 양성의 16.81%만 찾아낸다==."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-lee-tolebi",
+      "title": "TOLEBI: Learning Fault-Tolerant Bipedal Locomotion via Online Status Estimation and Fallibility Rewards",
+      "authors": [
+        "Hokyun Lee",
+        "Woo-Jeong Baek",
+        "Junhyeok Cha",
+        "Jaeheung Park"
+      ],
+      "venue": "arXiv",
+      "date": "2026-02",
+      "links": {
+        "arxiv": "2602.05596"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "biped-humanoid",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "TOLEBI trains a humanoid walking policy with simulated joint failures, ==new:a joint status estimator learned together with the policy==, and rewards that switch on when faults begin. In simulation, ==result:average success is 0.8127 with a locked joint and 0.5267 with power loss, against 0.0832 and 0.2227 for the baseline==.",
+        "ko": "TOLEBI는 시뮬레이션에서 관절 고장을 주입하고 ==new:정책과 함께 학습하는 관절 상태 추정기==와 고장 시작 시점에 켜지는 보상을 사용해 휴머노이드 보행 정책을 학습한다. 시뮬레이션에서 ==result:평균 성공률은 관절 잠김에서 0.8127, 동력 상실에서 0.5267이며 baseline은 각각 0.0832와 0.2227이다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-liao-failure-mechanisms-on-granular-slopes",
+      "title": "Failure Mechanisms and Risk Estimation for Legged Robot Locomotion on Granular Slopes",
+      "authors": [
+        "Xingjue Liao",
+        "Feifei Qian"
+      ],
+      "venue": "arXiv",
+      "date": "2026-03",
+      "links": {
+        "arxiv": "2603.06928"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "unstable-ground",
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "Experiments with a small hexapod on a tiltable granular bed lead to ==new:a force-balance model that links the shear strength of sloped sand to anchoring time and step length==. ==result:Speed falls from 15.7 cm/s on level sand to 4.98 cm/s at 20 degrees==, and the authors attribute the loss to late anchoring and backward slip, not to deeper sinkage.",
+        "ko": "기울일 수 있는 입상체 베드 위에서 소형 hexapod로 실험해 ==new:경사진 모래의 전단 강도를 anchoring 시간과 보폭에 연결하는 힘 평형 모델==을 제시한다. ==result:속도는 평평한 모래의 15.7 cm/s에서 20도의 4.98 cm/s로 떨어지며==, 저자들은 이 손실의 원인을 더 깊은 침하가 아니라 늦은 anchoring과 뒤로 미끄러짐으로 해석한다."
+      },
+      "hero": "F3.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-liu-slipsense",
+      "title": "SlipSense: Multimodal Sensing for Online Slip Detection in Legged Robots",
+      "authors": [
+        "Iris Szu-Yao Liu",
+        "Chien Chern Cheah",
+        "Meng Yee Michael Chuah"
+      ],
+      "venue": "ICRA 2026",
+      "date": "2026-06",
+      "links": {
+        "arxiv": "2606.24350",
+        "doi": "10.1109/ICRA57385.2026.11696041"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "slip",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "A 65 g sensorized foot measures pressure and inertia, and ==new:an autoencoder trained only on stable steps flags slip as an anomaly==. On a Unitree Go1, ==result:accuracy is 85.9%, against 69.3% for a foot-velocity threshold==.",
+        "ko": "무게 65 g의 센서 내장 발이 압력과 관성을 측정하며, ==new:안정적인 걸음으로만 학습한 autoencoder가 slip을 이상(anomaly)으로 탐지한다==. Unitree Go1 실험에서 ==result:정확도는 85.9%로 발 속도 임계값 방식의 69.3%를 앞선다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-long-humanoid-safe-stop",
+      "title": "Humanoid Safe Stop via Learned Stoppability Value",
+      "authors": [
+        "Junfeng Long",
+        "Pieter Abbeel",
+        "Koushil Sreenath",
+        "Roberto Horowitz",
+        "Guanya Shi",
+        "C. Karen Liu"
+      ],
+      "venue": "arXiv",
+      "date": "2026-09",
+      "links": {
+        "arxiv": "2609.02358",
+        "project": "https://junfeng-long.github.io/safestop"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "safety-viability",
+        "biped-humanoid",
+        "failure-detection"
+      ],
+      "tldr": {
+        "en": "==new:Two separate estimators judge whether stopping is safe, and both must agree==. ==result:3.89% false-positive rate and 99.78% precision==. ==caveat:Measured in-distribution only==.",
+        "ko": "Safe-Stop은 휴머노이드의 비상 정지 정책 하나를 ==new:그 정지가 아직 성공할 수 있는지 판단하는 두 추정기==와 함께 학습하고 둘 중 하나라도 동의하지 않으면 damping으로 전환한다. 시뮬레이션에서 이 게이트는 ==result:실제 실패의 3.89%만 잘못 승인하며 시간 창이 없는 같은 게이트는 14.30%를 잘못 승인한다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-shete-hierarchical-tip-over-prediction",
+      "title": "Hierarchical Multi-Channel Tip-Over Prediction via Isolated Temporal Models for Planetary Rover Safety",
+      "authors": [
+        "Siddhant Shete",
+        "Raul Dominguez",
+        "Frank Kirchner"
+      ],
+      "venue": "arXiv",
+      "date": "2026-11",
+      "links": {
+        "arxiv": "2611.12261"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection",
+        "planetary-space"
+      ],
+      "tldr": {
+        "en": "Two separately trained networks read the same half second of IMU data, one predicting tip-over and one checking whether the motion looks normal, and ==new:their outputs meet only in a rule-based decision layer that warns or brakes==. On recorded Asguardv4 rover data, ==result:the combined system predicts 121 of 124 tip-overs, against 110 for the best single model==, with a median lead time of 1.82 s.",
+        "ko": "별도로 학습한 두 네트워크가 같은 0.5초 분량의 IMU 데이터를 읽는다. 하나는 전복을 예측하고 다른 하나는 움직임이 정상인지 확인하며 ==new:두 출력은 경고나 제동을 결정하는 규칙 기반 결정 계층에서만 만난다==. 기록된 Asguardv4 로버 데이터에서 ==result:결합 시스템은 124건의 전복 중 121건을 예측했고 가장 좋은 단일 모델은 110건이었다==. 중앙값 리드 타임은 1.82 s이다."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-stewart-height-learning-based-fault-detection",
+      "title": "Learning-Based Fault Detection for Legged Robots in Remote Dynamic Environments",
+      "authors": [
+        "Abriana Stewart-Height",
+        "Seema Jahagirdar",
+        "Nikolai Matni"
+      ],
+      "venue": "arXiv",
+      "date": "2026-04",
+      "links": {
+        "arxiv": "2604.03397"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "failure-detection",
+        "fault-tolerance"
+      ],
+      "tldr": {
+        "en": "A small autoencoder ==new:learns intact pronking from a real quadruped's proprioception and flags a lost limb by its reconstruction error==. Run offline, ==result:it flags 99.89% (left-front) and 96.86% (right-front) of damaged samples, but passes only 84.39% and 82.48% of normal ones==.",
+        "ko": "작은 autoencoder가 ==new:실제 사족 로봇의 고유수용성 감각으로 정상 pronking을 학습하고 재구성 오차로 손실된 다리를 찾아낸다==. 오프라인 실험에서 ==result:손상된 샘플은 99.89%(left-front)와 96.86%(right-front)를 탐지하지만 정상 샘플은 84.39%와 82.48%만 정상으로 통과시킨다==."
+      },
+      "hero": "F1.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-turrisi-mixture-of-experts-fault-tolerant-rl",
+      "title": "Mixture-of-Experts RL for Fault-Tolerant Legged Locomotion",
+      "authors": [
+        "Giulio Turrisi",
+        "Ozan Pali",
+        "Luca Oneto",
+        "Claudio Semini"
+      ],
+      "venue": "arXiv",
+      "date": "2026-06",
+      "links": {
+        "arxiv": "2606.25965",
+        "code": "https://github.com/iit-DLSLab/fault-locomotion-isaaclab"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "failure-detection",
+        "planetary-space"
+      ],
+      "tldr": {
+        "en": "A quadruped policy keeps one expert per leg-failure mode, and ==new:a learned fault detector picks the expert directly instead of a trained gating network==. In simulation, ==result:it earns more reward than a monolithic PPO policy in all four fault conditions==, with the widest gap at full network size when both hind legs fail.",
+        "ko": "사족보행 로봇 정책이 다리 고장 유형마다 expert를 하나씩 두고 ==new:학습된 gating network 대신 학습된 고장 감지기가 expert를 직접 고른다==. 시뮬레이션에서 ==result:네 가지 고장 조건 모두에서 monolithic PPO 정책보다 더 높은 보상을 얻으며==, 두 뒷다리가 모두 고장 나고 네트워크 크기가 Large일 때 격차가 가장 크다."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-wang-world-model-fault-recovery-on-granular-terrain",
+      "title": "World-Model-Based Predictive Locomotion Recovery From Actuator Faults on Granular Terrain",
+      "authors": [
+        "Qingyang Wang",
+        "Junlong Guo",
+        "Jingxin Fan",
+        "Liang Ding",
+        "Chuan Zhou",
+        "Bo Huang",
+        "Peng Jiang",
+        "Haibo Gao"
+      ],
+      "venue": "IEEE Robotics and Automation Letters",
+      "date": "2026",
+      "links": {
+        "doi": "10.1109/LRA.2026.3764844"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "fault-tolerance",
+        "unstable-ground",
+        "planetary-space"
+      ],
+      "tldr": {
+        "en": "A quadruped estimates terrain and actuator condition from proprioception and foot contact, and after a fault ==new:a learned world model compares 1024 ways of scaling the base policy's leg actions==. On a real Go2 with one leg locked on sand, ==result:it recovers in 12/12 trials, against 11/12 without the planner and 3/12 for the initial policy==.",
+        "ko": "사족보행 로봇이 고유수용 감각과 발 접촉 신호로 지형과 구동기 상태를 추정하고 고장이 나면 ==new:학습된 world model로 base policy의 다리 action을 1024가지 방식으로 스케일링해 비교한다==. 한쪽 다리가 잠긴 실제 Go2가 모래 위에 있을 때 ==result:12/12회 회복에 성공했고 planner가 없으면 11/12회 Initial policy는 3/12회였다==."
+      },
+      "hero": "F2.webp",
+      "starred": true,
+      "addedAt": "2026-12-23T00:49:29.082Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-yu-skill-switching-criteria",
+      "title": "Discovery of skill-switching criteria for learning agile quadruped locomotion",
+      "authors": [
+        "Wanming Yu",
+        "Fernando Acero",
+        "Vassil Atanassov",
+        "Chuanyu Yang",
+        "Ioannis Havoutis",
+        "Dimitrios Kanoulas",
+        "Zhibin Li"
+      ],
+      "venue": "Frontiers in Robotics and AI",
+      "date": "2026-02",
+      "links": {
+        "doi": "10.3389/frobt.2026.1697159"
+      },
+      "projects": [
+        "rsl"
+      ],
+      "tags": [
+        "robust-locomotion",
+        "fall-recovery"
+      ],
+      "tldr": {
+        "en": "A gating network blends five pre-trained skill policies, while ==new:an outer CMA-ES loop tunes the goal distances at which the gait should change==. On a real Unitree A1, ==result:one policy trots, bounds, gallops and recovers from a fall, where manual switching fails at bound-to-gallop==.",
+        "ko": "게이팅 네트워크가 사전 학습된 다섯 가지 스킬 정책을 혼합하고 ==new:바깥쪽 CMA-ES 루프가 보행을 바꿀 목표 거리를 조정한다==. 실제 Unitree A1에서 ==result:하나의 정책이 trot, bound, gallop을 수행하고 넘어짐에서 회복하는 반면 수동 전환은 bound에서 gallop으로 넘어갈 때 실패한다==."
+      },
+      "hero": "F2.webp",
+      "starred": false,
+      "addedAt": "2026-12-22T22:45:00Z",
+      "digests": {
+        "en": true,
+        "ko": true,
+        "koStale": false
+      },
+      "figures": true
+    }
+  ]
+}

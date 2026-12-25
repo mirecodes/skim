@@ -1,0 +1,870 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A single RL policy keeps a 68 kg quadruped walking after one joint loses all torque, by inferring the fault from three steps of proprioception and ==new:choosing its own gait frequency as an extra action==. In simulation, ==result:mean survival after a fault is ~17.4 s of 20 s (Fig. 5), against ~15.3 s (Fig. 5) without latent alignment==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A legged robot that loses power in a joint must reorganize its gait at once, without being told which joint failed. Many earlier policies fix the gait timing or discourage use of the faulty leg, and most were tested on small robots. Heavy robots have less torque margin and cannot rely on fast corrective steps.",
+    "proposal": "An asymmetric actor-critic is trained in one stage. The critic sees the fault mask, and a latent-alignment loss makes the actor reproduce the critic's latent vector from its own observation history. ==new:The action includes a gait-frequency term, so step timing can change with the fault==.",
+    "validation": "Variants are compared on simulated stepped pyramids with 1024 agents, then the policy is moved to a second simulator and to the 68 kg Kyon robot. ==result:The full method has lower tracking error and longer survival than both ablated variants==. ==caveat:Hardware tests cover flat ground only and report no numbers==."
+  },
+  "contributions": [
+    "Single-stage asymmetric actor-critic training in which an auxiliary loss makes the actor reconstruct a latent vector that encodes privileged data, including the joint fault mask.",
+    "An action space with ==new:a learnable gait-frequency term next to the joint position targets==, with no predefined strategy for the faulty leg.",
+    "An ablation of observation history length, which shows that one past step gives most of the benefit.",
+    "Transfer to a MuJoCo and XBot2 setup on stairs and ramps, and zero-shot transfer to ==new:a 68 kg quadruped with a sudden joint power loss== on flat ground."
+  ],
+  "terms": [
+    {
+      "term": "Power-loss fault",
+      "definition": "The actuator produces no torque, so the joint swings freely under gravity and external loads. Partial loss is a weakened motor. It differs from a locked joint, which cannot move."
+    },
+    {
+      "term": "Torque efficiency",
+      "definition": "A factor between 0 and 1 for each joint that multiplies the PD torque. 1 is healthy and 0 is complete power loss."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "Training scheme in which the critic receives simulator-only information while the actor receives only what is available at deployment."
+    },
+    {
+      "term": "Privileged observation",
+      "definition": "Proprioception plus base linear velocity and acceleration, world-frame angular velocity, joint velocities, torques, foot contacts, foot velocities and the joint fault mask."
+    },
+    {
+      "term": "Latent alignment",
+      "definition": "A mean squared error loss that pulls the actor encoder's output toward the critic encoder's output."
+    },
+    {
+      "term": "Gait-frequency action",
+      "definition": "A scalar policy output that shifts the frequency of the reference gait around its default of 1.25 Hz."
+    },
+    {
+      "term": "Free-gait policy",
+      "definition": "Comparison policy that outputs joint targets only and is trained with a feet air-time reward instead of the feet-phase reward."
+    },
+    {
+      "term": "Oracle",
+      "definition": "Variant whose actor and critic both see all privileged information without noise. It is an upper reference, not a deployable policy."
+    },
+    {
+      "term": "Kyon",
+      "definition": "The 68 kg quadruped used here, with 4 legs and 3 actuated joints per leg: hip roll, hip pitch and knee pitch."
+    },
+    {
+      "term": "XBot2",
+      "definition": "Real-time middleware that handles low-level actuator communication on the robot. It runs at 1 kHz in a process separate from the policy."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.492,
+        "y1": 0.215
+      },
+      "what": "The training architecture, with the actor on top and the critic below.",
+      "howToRead": "Read left to right. Green is the actor path fed by the observation history, red is the critic path fed by privileged data, and blue is the terrain observation that both heads receive. Black boxes are the two losses; circles marked c are concatenations.",
+      "finding": "The MSE loss links the two encoders, so ==new:the actor learns the critic's fault-aware latent from proprioception in a single training stage==.",
+      "originalCaption": "Fig. 2. Overview of the proposed training approach based on asymmetric actor-critic framework [19].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.067,
+        "x1": 0.488,
+        "y1": 0.229
+      },
+      "what": "Tracking error and survival time after a random power-loss fault, for four variants.",
+      "howToRead": "Rows are linear error, angular error and survival time. Lower is better in the first two and higher in the third. Columns are fault locations: F or R for front or rear, then HR hip roll, HP hip pitch, KP knee pitch. The last group is the average over all faults.",
+      "finding": "==result:The full method (red) is closest to the oracle (blue) overall and beats both ablated variants==. Knee faults are generally the hardest.",
+      "originalCaption": "Fig. 5. Simulation evaluation under random actuator power loss. Command tracking error (linear and angular) and survival time under faulty conditions (maximum time is 20 s) are reported for each method. Results are grouped by fault location (front/rear legs and joint type) and aggregated across all faults.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.158
+      },
+      "what": "Snapshots from the second simulator, on stairs and on a ramp.",
+      "howToRead": "Time runs from panel 1 to 5. Green arrows give the direction of motion and red circles mark the faulty joint. The top row is stairs with a front-right hip pitch fault; the bottom row is a 13° ramp, walked backward, with a rear-right knee pitch fault.",
+      "finding": "With the hip fault the injured leg still helps. With the knee fault the robot changes to a three-legged gait.",
+      "originalCaption": "Fig. 6. Snapshots from experiments in the MuJoCo simulator with XBot2 integration. Top row: stair climbing on novel step dimensions under power-loss fault at the front-right hip pitch joint. Bottom row: ramp traversal (13°) under rear-right knee pitch fault.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.144
+      },
+      "what": "The real Kyon robot walking with a powerless rear-left knee.",
+      "howToRead": "Six snapshots in time order. The red circle marks the faulty knee.",
+      "finding": "The robot keeps walking on flat ground after the fault. ==caveat:This is one sequence of snapshots, without measured error or success rate==.",
+      "originalCaption": "Fig. 7. Real-world experimental validation of the proposed control policy conducted on the Kyon quadruped robot. The sequence of snapshots shows successful locomotion under power-loss fault at rear-left knee pitch joint.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.204,
+        "x1": 0.488,
+        "y1": 0.342
+      },
+      "what": "Learning curves for five observation history lengths.",
+      "howToRead": "Left is episodic total reward with a zoomed inset, right is the cosine similarity between the actor and critic latents. Each colour is a history length H, and bands are 95% confidence intervals over five runs.",
+      "finding": "==result:H = 2 clearly beats H = 1 in both reward and latent similarity==, while longer histories nearly overlap.",
+      "originalCaption": "Fig. 8. Episodic total reward and latent cosine similarity, averaged over five training runs. Shaded regions denote the 95% confidence interval. A significant improvement is observed when increasing the proprioceptive history length from H = 1 to H = 2, whereas further increases provide marginal or no performance gains.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.427,
+        "x1": 0.492,
+        "y1": 0.595
+      },
+      "what": "The gait-frequency action and the foot contacts before and after a front-left knee fault.",
+      "howToRead": "The red area is the faulty period. The top plot is the frequency action. Below, each row is a foot (RR, RL, FR, FL) and bars are ground contact: green for the proposed policy, blue for the free-gait policy.",
+      "finding": "After the fault the action oscillates regularly: ==result:higher frequency in single support, lower in double support==. The green contacts are longer and more periodic than the blue ones.",
+      "originalCaption": "Fig. 9. Analysis of the learnable gait frequency. Shaded red regions indicate the faulty condition. Top: profile of the gait-frequency action term a^ν. Bottom: comparison of the foot-contact sequences generated by our gait-adaptive policy (green) and the free-gait policy (blue). After a fault occurs at the front-left knee joint, the gait-frequency action exhibits a periodic behavior, with higher frequencies during single support and lower frequencies during double support.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.209,
+        "x1": 0.91,
+        "y1": 0.329
+      },
+      "what": "Smoothness of the proposed policy and the free-gait policy under fault.",
+      "howToRead": "Boxplots over the healthy joints. Left is joint acceleration, right is the change in joint action between steps. Lower is smoother.",
+      "finding": "The proposed policy has lower medians and shorter upper whiskers on both measures. ==caveat:The boxes of the two policies overlap==.",
+      "originalCaption": "Fig. 10. Comparison between our gait-adaptive policy and a free-gait policy. Boxplots of the average joint accelerations (left) and action variation (right), computed over all non-faulty joints. The free-gait policy consistently results in higher values for both metrics, indicating less smooth actuation.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is a dead joint harder to handle on a heavy quadruped?",
+      "kind": "intro",
+      "lead": "A heavy robot has thin torque margins and cannot recover from a fault with fast, aggressive steps. The paper therefore trains one policy that infers the fault itself and adapts its step timing.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robots used for rescue, inspection or delivery are more likely to suffer joint faults than robots in structured spaces. The literature mostly treats two kinds: a locked joint, and a loss of motor power that can be partial or complete. This paper addresses power loss, where a fully failed joint swings freely.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors see two gaps in learned fault-tolerant control:\n\n- Many methods restrict the gait, through a predefined gait generator or by discouraging use of the faulty leg.\n- Most tests use small quadrupeds on flat or mildly uneven ground.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "More mass and inertia mean stronger dynamic coupling, lower feasible step frequency and tighter actuation limits. The response here is ==new:a policy that controls its own step timing and needs no fault signal at deployment==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do earlier fault-tolerant policies assume?",
+      "kind": "related",
+      "lead": "Earlier work moved from policies that are told about the fault to policies that infer it from privileged training. Most of these are blind to terrain, and several use fixed gait timing or fault-specific rewards.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Reinforcement learning for legged locomotion"
+        },
+        {
+          "type": "text",
+          "md": "Simulator-only information can be used through teacher-student distillation in two stages, or through an asymmetric actor-critic in one stage. When the gap between actor and critic observations is large, reward alone may not be enough. Recent single-stage methods add a loss that aligns the two representations, and this paper follows that line.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Fault-tolerant locomotion"
+        },
+        {
+          "type": "text",
+          "md": "Model-based methods need a tailored model for each failure. Early learned policies were given the true fault state, which is rarely available. Later ones infer it with regression of latent features, distillation from several experts, contrastive prediction, an explicit fault estimator, or a selector over separate policies.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors name three remaining weaknesses:\n\n- Blind policies react to terrain only after contact.\n- Rewards written for one fault type can bias the gait.\n- Gait generators with constant timing limit adaptation under faults and on uneven ground.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "How does the policy infer the fault and retime its gait?",
+      "kind": "method",
+      "lead": "The actor encodes a short proprioceptive history into a latent vector that is trained to match the critic's fault-aware latent. It outputs joint targets and a gait frequency at 50 Hz, and a curriculum raises the fault severity to complete power loss.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Architecture"
+        },
+        {
+          "type": "text",
+          "md": "Actor and critic each have an encoder and a head, as shown in Fig. 2. The critic encoder turns the privileged observation into a latent vector. The actor encoder does the same from the last $H$ proprioceptive observations. Each head then receives its latent vector, the current proprioception and the terrain observation.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Input: three observation sets"
+        },
+        {
+          "type": "text",
+          "md": "With $n_J$ joints and $n_L$ legs, the inputs are:\n\n- **Proprioception**, size $10+3n_J+5n_L$: base angular velocity, gravity vector, joint angles relative to the default and to the reference, foot positions, previous action, velocity command and gait phase.\n- **Privileged**, size $19+6n_J+9n_L$: proprioception plus base linear velocity and acceleration, world-frame angular velocity, joint velocities, torques, foot contacts, foot velocities and a binary mask of healthy joints.\n- **Terrain**, size $26n_L$: height of each foot above ground and a 5-by-5 height grid around each foot at 5 cm resolution.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The actor's sensor inputs carry uniform noise during training, while the critic's do not. ==caveat:The policy is assumed to have the terrain height map at deployment too==; no perception module is built in this work.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Output: joint targets and gait frequency"
+        },
+        {
+          "type": "text",
+          "md": "The action has $n_J+1$ values. The first $n_J$ are offsets from a default pose, scaled by $s_q$ and tracked by a PD controller at 1 kHz. ==new:The last value sets the frequency of a reference gait==, which advances a phase for each leg. The phase starts from a chosen pattern such as trot or walk and resets when the commanded velocity is near zero.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\nu_t^{ref}=\\nu^{def}+s_\\nu a_t^{\\nu},\\qquad \\phi_{t+1,\\ell}=\\mathrm{mod}\\left(\\phi_{t,\\ell}+2\\pi\\Delta t\\,\\nu_t^{ref}+\\pi,\\;2\\pi\\right)-\\pi",
+          "symbols": [
+            {
+              "symbol": "\\nu_t^{ref}",
+              "meaning": "reference gait frequency at step t"
+            },
+            {
+              "symbol": "\\nu^{def}",
+              "meaning": "default gait frequency, 1.25 Hz"
+            },
+            {
+              "symbol": "s_\\nu",
+              "meaning": "scaling factor of the frequency action, 1.25"
+            },
+            {
+              "symbol": "a_t^{\\nu}",
+              "meaning": "gait-frequency action"
+            },
+            {
+              "symbol": "\\phi_{t,\\ell}",
+              "meaning": "reference phase of leg ℓ, wrapped to the range from −π to π"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "control time step (the policy runs at 50 Hz)"
+            }
+          ],
+          "purpose": "Lets the policy speed up or slow down the reference contact schedule. The equations are not numbered in the paper."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Loss and reward"
+        },
+        {
+          "type": "text",
+          "md": "Training uses PPO plus a mean squared error between the two latent vectors.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}=\\mathcal{L}^{\\pi}+\\lambda_1\\mathcal{L}^{V}+\\lambda_2\\mathcal{L}^{\\epsilon}+\\lambda_3\\,\\mathbb{E}\\left[(\\hat{r}_t-r_t)^2\\right]",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}^{\\pi}",
+              "meaning": "PPO surrogate policy loss"
+            },
+            {
+              "symbol": "\\mathcal{L}^{V}",
+              "meaning": "value function loss, with weight λ1 = 0.25"
+            },
+            {
+              "symbol": "\\mathcal{L}^{\\epsilon}",
+              "meaning": "entropy regularization term, with weight λ2 = 0.01"
+            },
+            {
+              "symbol": "\\lambda_3",
+              "meaning": "weight of the latent alignment, 1 in the full method"
+            },
+            {
+              "symbol": "\\hat{r}_t",
+              "meaning": "latent vector from the actor encoder, dimension 32"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "latent vector from the critic encoder, dimension 32"
+            }
+          ],
+          "purpose": "Trains control and fault inference in a single stage. The paper writes it in three separate, unnumbered equations."
+        },
+        {
+          "type": "text",
+          "md": "The reward terms and weights are:\n\n- **Tracking:** linear velocity 2, angular velocity 1.2.\n- **Penalties:** torques −2e-4, energy −1e-3, action smoothness −0.01, termination −1, undesired shank contacts −0.5, foot slide −0.1.\n- **Gait and posture:** feet phase 0.5, standing posture 0.1.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The feet-phase term rewards agreement between measured contacts and the reference schedule below. ==new:Faulty legs are left out of this term==, so the policy is free to find its own use for the damaged leg. The standing term is active only for a healthy robot with zero command.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "II",
+              "equation": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "c^{ref}_{t,\\ell}=\\begin{cases}0,&\\phi_{t,\\ell}\\in(-\\pi,0]\\\\1,&\\phi_{t,\\ell}\\in(0,\\pi]\\end{cases}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "c^{ref}_{t,\\ell}",
+              "meaning": "reference contact of leg ℓ: 1 is stance, 0 is swing"
+            },
+            {
+              "symbol": "\\phi_{t,\\ell}",
+              "meaning": "reference phase of leg ℓ"
+            }
+          ],
+          "purpose": "Turns the phase into the contact schedule that the feet-phase reward compares with the measured contacts."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Fault model and curriculum"
+        },
+        {
+          "type": "text",
+          "md": "In each training episode one random joint fails at a random time and stays faulty until the end. Its PD torque is multiplied by an efficiency factor.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_j\\leftarrow k_{\\tau,j}\\,\\tau_j,\\qquad k_{\\tau,j}\\leftarrow\\max(k_{\\tau,j}-\\delta_k,\\,0)",
+          "symbols": [
+            {
+              "symbol": "\\tau_j",
+              "meaning": "torque commanded by the PD controller for joint j"
+            },
+            {
+              "symbol": "k_{\\tau,j}",
+              "meaning": "torque efficiency of joint j, initially 0.25"
+            },
+            {
+              "symbol": "\\delta_k",
+              "meaning": "curriculum step, 0.0125"
+            }
+          ],
+          "purpose": "The first part applies the fault. The second makes it more severe for the next episode, down to complete power loss. The paper gives both inline without numbers."
+        },
+        {
+          "type": "text",
+          "md": "Severity for a joint rises only if the episode did not terminate and the average tracking rewards under fault pass their thresholds, 0.7 for linear and 0.8 for angular velocity.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Do fault inference and adaptive timing pay off?",
+      "kind": "experiment",
+      "lead": "Latent alignment and a short history both bring the policy closer to an oracle that knows the fault. The learned gait frequency gives more regular contacts than a free gait, but the hardware evidence is one qualitative flat-ground demonstration.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Oracle",
+              "definition": "Actor and critic both see noiseless privileged information, including the fault mask, and noiseless terrain."
+            },
+            {
+              "name": "Ours",
+              "definition": "Full method with history length H = 3 and alignment weight λ3 = 1."
+            },
+            {
+              "name": "Ours w/o latent alignment",
+              "definition": "λ3 = 0 and H = 3, so only the PPO loss is used."
+            },
+            {
+              "name": "Ours w/o observation history",
+              "definition": "H = 1 and λ3 = 1, so the encoder sees only the current observation."
+            },
+            {
+              "name": "Free gait",
+              "definition": "Outputs joint targets only. The feet-phase reward is replaced by a feet air-time reward, also ignoring faulty legs. Used only in the gait-frequency ablation."
+            },
+            {
+              "name": "Main simulation test",
+              "definition": "The best policy of each of five training runs per variant, 1024 agents on the training terrain with random commands. Each test lasts 25 s and one random joint loses power at t = 5 s."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Linear and angular velocity tracking error under fault (lower is better) and survival time under fault (higher is better, maximum 20 s)."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Fault joint and onset are set in the simulator. The measurement setup on the real robot is not reported."
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Training setup"
+        },
+        {
+          "type": "text",
+          "md": "Training runs in MuJoCo XLA with the MJWarp engine on one RTX 5090, with 8192 parallel agents. The terrain is stepped pyramids with step heights of 4, 8 and 12 cm and widths of 1.2, 1 and 0.8 m, separated by flat corridors 2 m wide. Episodes last 20 s. Commands change every 4 s, within ±1.5 m/s forward, ±0.8 m/s sideways and ±1 rad/s in yaw.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "All networks are MLPs:\n\n- Actor encoder [512, 128, 64], actor head [128 × 4].\n- Critic encoder [128, 64], critic head [256 × 5].\n- PD gains are 300 and 10 for every joint, and the joint action scale is 0.5.\n- PPO uses learning rate 3×10⁻⁴, discount 0.97, GAE factor 0.95 and clip range 0.3.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "III",
+              "page": 5
+            },
+            {
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Domain randomization covers PD gains, joint damping, friction and rotor inertia, ground friction from 0.4 to 1.0, link masses ×0.8 to ×1.2, torso mass −5 to +10 kg, torso centre of mass ±0.10 m and initial joint position ±0.05 rad.",
+          "sources": [
+            {
+              "table": "V",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Comparison with the ablated variants"
+        },
+        {
+          "type": "text",
+          "md": "The order of the learning curves is oracle, full method, no history, no alignment. Fig. 5 shows the same order after a fault. The paper prints no values, so the overall averages below are estimates.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 5
+            },
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Overall performance under a random power-loss fault",
+          "columns": [
+            "Variant",
+            "Linear error (m/s)",
+            "Angular error (rad/s)",
+            "Survival (s, max 20)"
+          ],
+          "rows": [
+            [
+              "Oracle",
+              "~0.28 (Fig. 5)",
+              "~0.13 (Fig. 5)",
+              "~17.6 (Fig. 5)"
+            ],
+            [
+              "Ours",
+              "~0.32 (Fig. 5)",
+              "~0.15 (Fig. 5)",
+              "~17.4 (Fig. 5)"
+            ],
+            [
+              "Ours w/o observation history",
+              "~0.38 (Fig. 5)",
+              "~0.18 (Fig. 5)",
+              "~16.5 (Fig. 5)"
+            ],
+            [
+              "Ours w/o latent alignment",
+              "~0.45 (Fig. 5)",
+              "~0.21 (Fig. 5)",
+              "~15.2 (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Removing latent alignment costs more than removing the history, on all three overall metrics==. Knee faults are generally the hardest to handle. ==caveat:Average survival stays below 20 s even for the oracle==, so some agents fall after the fault; the fall rate is not reported.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B.1",
+          "text": "Sim-to-sim: stairs and ramps not seen in training"
+        },
+        {
+          "type": "text",
+          "md": "The policy is moved to the standard MuJoCo simulator, with XBot2 handling actuator communication in a separate 1 kHz process. This adds asynchronous timing that was not modeled in training. ==result:The robot handles stairs of 10 cm height and 0.7 m width and ramps up to 13°, none of them seen in training==. Success rates are not reported.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows that the strategy depends on the joint. After a knee fault the robot often changes to a three-legged gait. After a hip fault the injured leg still supports balance through its remaining joints.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B.2",
+          "text": "Sim-to-real: flat ground"
+        },
+        {
+          "type": "text",
+          "md": "The policy runs on the real Kyon without retraining. Fig. 7 shows it walking after a sudden power loss in the rear-left knee pitch joint. ==caveat:The terrain input is set to zero because the robot has no perception module==, so only flat ground is tested.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            },
+            {
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C.1",
+          "text": "Ablation: how much history is needed?"
+        },
+        {
+          "type": "text",
+          "md": "History lengths of 1, 2, 3, 5 and 7 are compared in Fig. 8. ==result:Going from H = 1 to H = 2 gives the largest gain in reward and latent similarity==; longer histories add little. The authors conclude that the change over one step is enough to infer the privileged latent. They keep H = 3 as a compromise with network size.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C.2",
+          "text": "Ablation: does the gait-frequency action help?"
+        },
+        {
+          "type": "text",
+          "md": "The proposed policy and the free-gait policy walk at 0.7 m/s on flat ground, and the front-left knee pitch joint fails. Both change to a three-legged gait, as shown in Fig. 9. ==result:The proposed policy has longer, more periodic swing and stance phases, while the free gait makes spurious contacts==, mainly on the rear-right leg.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "9",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "The frequency action explains the difference: it rises in single support and falls in double support. Fig. 10 compares smoothness over the healthy joints during the fault. ==result:Median joint acceleration is ~23 rad/s² (Fig. 10), against ~27 rad/s² (Fig. 10) for the free gait==, and the action changes less between steps. ==caveat:This comparison covers one speed and one faulty joint on flat ground==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "9",
+              "page": 7
+            },
+            {
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "Adaptive timing suits heavy robots, but perception is still missing",
+      "kind": "conclusion",
+      "lead": "The authors conclude that latent alignment, a short history and a learnable gait frequency together give fault tolerance without a scripted faulty-leg strategy. Uneven terrain on the real robot needs onboard perception, which is left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "They argue that the fast reactions that work on light robots do not scale to heavy ones, because of tighter actuation limits and stronger coupling. This makes step timing important once an actuator is degraded.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Future work is onboard terrain reconstruction, one policy for fault-tolerant walking and fall recovery, and fault tolerance for hybrid wheeled-legged robots.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Aligning the actor's latent with a fault-aware critic latent matters more here than adding observation history.",
+    "Two consecutive proprioceptive observations carry most of the information about the fault; long histories add little.",
+    "Letting the policy set the frequency of a reference gait keeps contacts periodic while still allowing a three-legged gait.",
+    "Leaving faulty legs out of the contact reward avoids having to script what the damaged leg should do.",
+    "The best response depends on the joint: knee faults often lead to three-legged walking, while hip faults leave the leg partly usable."
+  ],
+  "limitations": [
+    {
+      "text": "The policy needs a terrain height map, but no perception module exists yet. On the robot the terrain input is set to zero and tests stay on flat ground.",
+      "by": "author"
+    },
+    {
+      "text": "Real-robot evidence is a set of snapshots of a rear-left knee fault. Number of trials, success rate and tracking error are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "No published fault-tolerant method is used as a baseline. All comparisons are with the authors' own variants.",
+      "by": "reading"
+    },
+    {
+      "text": "The gait-frequency ablation uses flat ground, one speed and one faulty joint. The benefit on uneven terrain is claimed but not isolated, and tracking and survival are not compared with the free gait.",
+      "by": "reading"
+    },
+    {
+      "text": "The free-gait policy also uses a different reward, so the effect of the frequency action is mixed with the effect of the feet-phase reward.",
+      "by": "reading"
+    },
+    {
+      "text": "Only one joint fails per episode, always by power loss. Locked joints and multiple faults are not tested.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table I lists the gravity vector in the world frame, where it would be constant and carry no information; the base frame is probably meant.",
+    "Section III-B lists joint velocities among the quantities unavailable at deployment, yet the PD law in the same section uses observed joint velocities.",
+    "The Fig. 10 caption says the free gait gives consistently higher values, but the boxes of the two policies overlap in both plots."
+  ]
+}

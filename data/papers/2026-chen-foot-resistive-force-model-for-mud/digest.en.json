@@ -1,0 +1,1173 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "The paper models the force of mud on a robot foot as elastic, thixotropic and suction stress, and ==new:gives closed-form 3D forces for three foot shapes==. A passive morphing foot built on this idea ==result:cuts peak suction by 32% and gait energy by 26% against a flat foot== on a walking biped.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "Mud holds a foot up while it sinks and then pulls it back when it lifts. Resistive force theory for sand ignores this suction and the relaxation of stress over time, and earlier mud models for walking robots cover only vertical motion.",
+    "proposal": "The authors add three stresses on each small patch of the foot: nonlinear elasticity, thixotropic viscosity and suction. ==new:Integrating the patches gives 3D forces for flat, semi-cylindrical and semi-spherical feet==. The result that force scales with contact area leads to a foot that spreads its pads when loaded and folds them when lifted.",
+    "validation": "Plate tests calibrate the model, single-foot trajectories test the force prediction, and a biped walks in a mud tank with four feet. ==result:Vertical force error is 4.19% to 9.79% relative RMSE, against 9.60% to 18.09% for lateral force==. ==caveat:All tests use one laboratory clay-sand mix with controlled water content==."
+  },
+  "contributions": [
+    "A foot-mud force model that ==new:joins elasticity, thixotropy and suction in one stress equation== for both intrusion and retraction.",
+    "An extension from vertical intrusion to 3D, with ==new:closed-form forces for flat, semi-cylindrical and semi-spherical feet==.",
+    "A suction term written as a competition between ==new:pressure build-up and leakage, governed by how well the cavity is sealed==.",
+    "A passive morphing foot with two springs in series that ==new:enlarges its contact area in stance and shrinks it in swing==."
+  ],
+  "terms": [
+    {
+      "term": "Thixotropy",
+      "definition": "The mud's internal structure breaks down when sheared and rebuilds at rest, so its viscosity depends on its history."
+    },
+    {
+      "term": "Structural parameter ξ",
+      "definition": "A number between 0 and 1 that describes how intact the mud's microstructure is. It rises by aging and falls by rejuvenation (shearing)."
+    },
+    {
+      "term": "Suction",
+      "definition": "The downward pull on a retracting foot. It comes from the low pressure in the cavity that opens under the foot before mud or air refills it."
+    },
+    {
+      "term": "Sealing state ϕε",
+      "definition": "A smooth function of displacement. 1 means the cavity under the foot is fully sealed; lower values mean it leaks."
+    },
+    {
+      "term": "RFT",
+      "definition": "Resistive force theory. It sums local stresses over small surface patches; the usual version was developed for dry granular media such as sand."
+    },
+    {
+      "term": "Dimensionless displacement γ and rate γ̇",
+      "definition": "Intrusion depth and velocity, each divided by the characteristic length Lc of the plate."
+    },
+    {
+      "term": "Scaling factors fn and ft",
+      "definition": "Empirical weights for the normal and tangential stress on a patch as a function of its angle to the motion."
+    },
+    {
+      "term": "Water content W",
+      "definition": "Ratio of liquid volume to overall volume of the mud."
+    },
+    {
+      "term": "Effective area Se",
+      "definition": "The horizontal contact area of the foot at its current depth. The vertical force is proportional to it."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.362,
+        "x1": 0.922,
+        "y1": 0.497
+      },
+      "what": "The flat-plate intrusion test and the mechanical analogue of the mud model.",
+      "howToRead": "Panel (a) defines depth, velocity and plate length Lc. In panel (b), each branch under the plate is one stress: blue spring and dampers for thixotropy, brown spring for elasticity, and the red element for suction.",
+      "finding": "The three stresses act in parallel on the plate, and the suction branch works only during withdrawal.",
+      "originalCaption": "Fig. 3. (a) A simple flat-plate intrusion into mud. (b) The schematic of the foot-mud constitutive model.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.592,
+        "x1": 0.925,
+        "y1": 0.738
+      },
+      "what": "The morphing foot and its two end positions.",
+      "howToRead": "On the left, 1 is the telescopic column with springs, 2 the pads and 3 the two-link mechanism. The middle shows the column in two states, and the right shows the foot expanded (top) and retracted (bottom).",
+      "finding": "Compressing the column spreads eight pads outward; releasing it folds them almost upward, without a motor.",
+      "originalCaption": "Fig. 6. Left: A 3D model of the morphing foot showing three core components. Right: Two modes of the morphing foot. Top: fully-expanded; Bottom: fully retracted.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.097,
+        "y0": 0.073,
+        "x1": 0.905,
+        "y1": 0.219
+      },
+      "what": "The three experimental setups: plate tests, single-foot tests and biped walking.",
+      "howToRead": "Panel (a) shows the manipulator pushing a plate into the mud box, (b) the robot foot tests and the foot shapes, and (c) the biped at the mud tank.",
+      "finding": "The tests move from a calibrated plate to a full walking robot. In (c), a rigid track lies next to the mud tank.",
+      "originalCaption": "Fig. 7. (a) Experimental setup for vertical and horizontal penetration tests for mud rheology behavior calibrations using a robotic manipulator. (b) Robotic foot penetration tests with fixed shaped feet and the morphing foot. (c) Biped walking tests with various types of feet.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.26,
+        "x1": 0.915,
+        "y1": 0.398
+      },
+      "what": "Calibration of the elastic stress and of the angle weights with a square plate.",
+      "howToRead": "Panels (a) and (b) plot stress against displacement for vertical and horizontal motion; blue is intrusion, red is suction. Panels (c) and (d) plot fn (top) and ft (bottom) against plate angle, with one marker per water content and the assumed curve in dashed red.",
+      "finding": "The power law follows the stress in both directions. The angle weights follow the assumed curves overall, ==caveat:but some points, such as ft at W=35% in (d), lie well off them==.",
+      "originalCaption": "Fig. 8. Results of the vertical and horizontal intrusion E3 and E4 using a square plate. (a)-(b) Vertical and horizontal stress versus intrusion displacement. Blue and red dashed curves are fitting curves of σb using σb = αγ^n for the penetration and suction stress, respectively. (c)-(d) Two dimensionless scaling factors fn and ft versus penetration angle ψ1 and ψ2 for the vertical and horizontal intrusion, respectively. Red dashed curves are empirical modeling of fn and ft.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.082,
+        "y0": 0.071,
+        "x1": 0.912,
+        "y1": 0.321
+      },
+      "what": "Predicted and measured forces over one intrusion and retraction.",
+      "howToRead": "Columns are Fx, Fy and Fz. Rows are the semi-cylindrical, semi-spherical and flat foot. Dashed red is the experiment, blue is the model, and bands show one standard deviation.",
+      "finding": "The model follows Fz closely, including the negative suction dip near the end. The largest visible gaps are in Fx and Fy, for example Fy of the semi-spherical foot.",
+      "originalCaption": "Fig. 9. Comparison of model predictions and experimental results for three representative feet (top row: semi-cylindrical; middle row: semi-spherical; bottom row: flat) at medium intrusion speed (0.2 m/s) and water content of 25%. (a) Fx. (b) Fy. (c) Fz.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F12",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.571,
+        "x1": 0.448,
+        "y1": 0.713
+      },
+      "what": "Vertical contact stress against sinking depth for the four feet.",
+      "howToRead": "Positive displacement is sinking, negative is retraction above the start level. Stress above zero supports the robot and stress below zero is suction. The area inside each loop is lost energy.",
+      "finding": "The morphing foot (green) has ==result:the shallowest sinking and the smallest suction stress of the four feet==, with a peak support stress close to that of the flat foot.",
+      "originalCaption": "Fig. 12. Comparisons of the mud vertical resistance stress of three fix-shaped feet and the morphing foot for mud with 25% water content.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.7,
+        "x1": 0.927,
+        "y1": 0.881
+      },
+      "what": "Peak suction, gait energy and impulses for the four feet.",
+      "howToRead": "In (a), blue uses the left axis (suction in N) and orange the right axis (energy in J). In (b), each axis is scaled to the worst or largest foot at 100%; on the suction and energy axes, closer to the centre is better.",
+      "finding": "The morphing foot has the lowest mean suction and energy. ==caveat:The error bars in (a) are wide, and those for energy overlap across feet==.",
+      "originalCaption": "Fig. 13. (a) Comparisons of the maximum suction force and energy consumption with various feet. (b) Comprehensive comparison of impulse, maximum suction force and gait energy consumption for different feet.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do existing foot force models fail in mud?",
+      "kind": "intro",
+      "lead": "Mud resists a foot in ways that depend on time, speed and water content, and it also pulls the foot back. The paper sets out to model these effects in 3D and to use the model to design a better foot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Most foot force theories were built for dry granular media such as sand. Mud behaves differently: it is viscoelastic, its strength changes as it is sheared, and its response varies with composition and water content. General rheology models describe this but are not ready for use in robot locomotion.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier robot studies on mud covered several separate pieces:\n\n- Gait and propulsion of a quadruped with curved legs, and failure by slippage or entrapment in a flipper-driven robot.\n- Models of mud under vertical foot loads, with hysteresis and strength that depends on water content.\n- A soft split-hoof foot that reduced sinking and energy cost on a quadruped, but without a model to guide the design.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The paper makes two contributions: ==new:a physics-based force model extended from vertical loads to 3D, with thixotropy==, and a morphing foot designed from it.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Foot-Mud Interaction Model",
+      "heading": "Three stresses on each patch add up to the force on the foot",
+      "kind": "method",
+      "lead": "The stress on a small patch is the sum of an elastic, a thixotropic and a suction part, and suction acts only when the foot retracts. Weighting these stresses by patch angle and integrating over the surface gives the 3D force.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Input: how the foot moves in the mud"
+        },
+        {
+          "type": "text",
+          "md": "A step in mud has distinct phases: contact, intrusion with compaction, retraction with suction, and a final break of the mud neck. The model takes the depth and velocity of the foot and returns the longitudinal, lateral and vertical forces Fx, Fy and Fz.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Stress on one small plate"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the analogue for a flat plate. Depth and velocity are divided by the plate length Lc to give γ and γ̇. The plate is assumed locally flat, so its depth is uniform.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\sigma_{tot}=\\sigma_b+\\sigma_{th}+H_\\nu(\\dot\\gamma)\\,\\sigma_s,\\qquad H_\\nu(\\dot\\gamma)=\\tfrac12\\left(1-\\tanh\\tfrac{\\dot\\gamma}{\\nu}\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\sigma_{tot}",
+              "meaning": "total stress on the plate"
+            },
+            {
+              "symbol": "\\sigma_b",
+              "meaning": "immediate elastic resistance"
+            },
+            {
+              "symbol": "\\sigma_{th}",
+              "meaning": "thixotropic stress"
+            },
+            {
+              "symbol": "\\sigma_s",
+              "meaning": "suction stress"
+            },
+            {
+              "symbol": "H_\\nu",
+              "meaning": "smooth switch, about 0 in intrusion and about 1 in retraction"
+            },
+            {
+              "symbol": "\\dot\\gamma",
+              "meaning": "dimensionless intrusion rate"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "small constant that sets the sharpness of the switch"
+            }
+          ],
+          "purpose": "Covers intrusion and retraction with one continuous formula."
+        },
+        {
+          "type": "text",
+          "md": "The **elastic part** is a power law, σb = αγⁿ. Here α is the stiffness related to depth and n is a constant between 0 and 1.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The **thixotropic part** relaxes over time toward a value set by the current viscosity. That viscosity depends on ξ, which tracks how intact the mud structure is.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot\\sigma_{th}=\\frac{1}{\\lambda}f_\\xi(\\dot\\gamma,\\ddot\\gamma)-\\frac{1}{\\lambda}\\sigma_{th},\\quad \\dot\\xi=k_a(1-\\xi)-k_r|\\dot\\gamma|\\xi,\\quad f_\\xi=(\\eta_\\infty+\\xi\\eta_m)\\dot\\gamma+\\lambda\\eta_\\infty\\ddot\\gamma",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\sigma_{th}",
+              "meaning": "thixotropic stress"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "structural parameter between 0 and 1"
+            },
+            {
+              "symbol": "\\lambda",
+              "meaning": "relaxation time, equal to \\eta_m/G_m"
+            },
+            {
+              "symbol": "G_m",
+              "meaning": "elastic modulus of the mud"
+            },
+            {
+              "symbol": "\\eta_m",
+              "meaning": "structural viscosity"
+            },
+            {
+              "symbol": "\\eta_\\infty",
+              "meaning": "shear viscosity"
+            },
+            {
+              "symbol": "k_a, k_r",
+              "meaning": "rates of structure build-up and breakdown"
+            },
+            {
+              "symbol": "\\dot\\gamma, \\ddot\\gamma",
+              "meaning": "dimensionless velocity and acceleration of the plate"
+            }
+          ],
+          "purpose": "Describes stress relaxation and the loss of strength under shear, including foot velocity and acceleration."
+        },
+        {
+          "type": "text",
+          "md": "At steady state this gives a yield stress σY = (ηm − η∞)γ̇c. The critical rate γ̇c = ka/kr is where the mud starts to flow fully.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The **suction part** starts at retraction, when a cavity opens under the foot. ==new:Pressure build-up and leakage compete, and the sealing state decides which one wins==. The yield stress σY limits how strong the suction can get.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot\\sigma_s=-\\frac{\\phi_\\varepsilon(\\gamma)}{\\tau_{build}}(\\sigma_s+\\sigma_Y)-\\frac{1-\\phi_\\varepsilon(\\gamma)}{\\tau_{leak}}\\sigma_s,\\qquad \\phi_\\varepsilon(\\gamma)=\\tfrac12\\left(1-\\tanh\\tfrac{\\gamma-\\gamma_0}{\\varepsilon}\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\sigma_s",
+              "meaning": "suction stress"
+            },
+            {
+              "symbol": "\\sigma_Y",
+              "meaning": "yield stress of the mud; suction saturates at its negative value"
+            },
+            {
+              "symbol": "\\phi_\\varepsilon",
+              "meaning": "sealing state, 1 when the cavity is fully sealed"
+            },
+            {
+              "symbol": "\\tau_{build}, \\tau_{leak}",
+              "meaning": "time scales of suction build-up and leakage"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "dimensionless displacement"
+            },
+            {
+              "symbol": "\\gamma_0",
+              "meaning": "displacement at which retraction starts"
+            },
+            {
+              "symbol": "\\varepsilon",
+              "meaning": "displacement scale of the seal break, identified by experiment"
+            }
+          ],
+          "purpose": "Predicts how suction grows and collapses without measuring the cavity pressure."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Output: 3D force on any shape"
+        },
+        {
+          "type": "text",
+          "md": "The foot surface is split into infinitesimal plates. The model computes one vertical stress from the sinking speed and one horizontal stress from the sliding speed. Each is then split into normal and tangential parts with angle weights fn(ψ) = ½(1 + cos 2ψ) and ft(ψ) = ½(1 − cos 2ψ), where ψ is ψ1 in the vertical plane and ψ2 in the horizontal plane. Integrating over the surface gives the total force. ==caveat:The weights are empirical curves checked by experiment, not derived from rheology==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "6-7",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Resultant Forces and Robotic Foot",
+      "heading": "Force grows with contact area, so the foot should change its area",
+      "kind": "method",
+      "lead": "Under quasi-static motion the stresses have simple solutions, which give closed-form forces for three foot shapes. Because vertical force scales with contact area, the authors design a foot that is wide in stance and narrow in swing.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Closed-form forces for regular feet"
+        },
+        {
+          "type": "text",
+          "md": "Acceleration is neglected, so both differential equations reduce to exponential approaches to a steady value. The thixotropic stress is σth = (1 − e^(−t/λ))σth,ss. The suction stress is σs = (1 − e^(−aΔt))σs,ss, with Δt counted from the start of retraction. With a perfect seal, σs,ss equals −σY; with a full break it is zero.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "8-10",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "These stresses go into the formulas for flat, semi-cylindrical and semi-spherical feet. The flat foot is the simplest case. The curved feet use the same stresses with extra terms for the contact angle θc = cos⁻¹(1 − z/R), where R is the foot radius.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "11-13",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "F_x=z\\left[Lf_n(\\varphi)\\sigma_x+Wf_t(\\varphi_c)\\sigma_y\\right],\\quad F_y=z\\left[Lf_t(\\varphi)\\sigma_x+Wf_n(\\varphi_c)\\sigma_y\\right],\\quad F_z=S_e\\sigma_z",
+          "number": "11",
+          "symbols": [
+            {
+              "symbol": "F_x, F_y, F_z",
+              "meaning": "longitudinal, lateral and vertical force"
+            },
+            {
+              "symbol": "z",
+              "meaning": "depth of the foot bottom in the mud"
+            },
+            {
+              "symbol": "L, W",
+              "meaning": "length and width of the flat foot"
+            },
+            {
+              "symbol": "\\varphi",
+              "meaning": "angle between horizontal foot velocity and the x-axis; \\varphi_c=\\pi/2-\\varphi"
+            },
+            {
+              "symbol": "f_n, f_t",
+              "meaning": "normal and tangential angle weights"
+            },
+            {
+              "symbol": "\\sigma_x, \\sigma_y, \\sigma_z",
+              "meaning": "sum of elastic, thixotropic and suction stress in each direction"
+            },
+            {
+              "symbol": "S_e",
+              "meaning": "effective area, equal to LW for the flat foot"
+            }
+          ],
+          "purpose": "Gives the force on a flat foot directly from depth and speed, and shows that vertical force scales with area."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Morphing foot"
+        },
+        {
+          "type": "text",
+          "md": "A large area gives support but also more suction. The foot in Fig. 6 therefore ==new:changes its area passively between stance and swing==. It has three parts: a two-stage telescopic column with springs, eight pads, and eight two-link mechanisms that connect them.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Two springs of different stiffness sit in series in the column:\n\n- In intrusion the soft spring compresses first, so the pads spread under a small load. The hard spring then carries the rest.\n- At lift-off the compressed hard spring pulls the links up quickly, which shrinks the area and breaks the suction.\n\nSpring constants and the expanded and folded areas are not reported.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Does the model predict the forces, and does the morphing foot help?",
+      "kind": "experiment",
+      "lead": "The model predicts vertical force within 10% relative RMSE for three foot shapes and is less accurate for lateral force. On the walking biped the morphing foot has the lowest mean suction, sinking and energy, with wide spread between trials.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 shows the three setups. The mud is clay and sand at 3-to-1, mixed with a controlled volume of water. Plate tests use a robotic manipulator and a 28 × 23 × 15 cm container. Foot tests use a YoboGo-10S biped with a Mini45 force/torque sensor at the ankle.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "7",
+              "page": 4
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Plate tests E1, E2",
+              "definition": "Vertical (E1) and horizontal (E2) intrusion at 25% water and 0°, with square, semi-circular and triangular plates."
+            },
+            {
+              "name": "Plate tests E3, E4",
+              "definition": "Vertical (E3) and horizontal (E4) intrusion of a square plate at 15, 25 and 35% water and at 0, 22.5, 45, 67.5 and 90°. Three trials per condition."
+            },
+            {
+              "name": "Fixed feet",
+              "definition": "Semi-cylindrical (80 × 65 × 26 mm, R = 45 mm), semi-spherical (R = 45 mm, height 26 mm) and flat (80 × 65 × 26 mm)."
+            },
+            {
+              "name": "Morphing foot",
+              "definition": "The proposed passive foot. It is compared with the three fixed feet in walking."
+            },
+            {
+              "name": "Single-foot tests",
+              "definition": "A 3D gait-like trajectory at slow (0.13 m/s), medium (0.2 m/s) and fast (0.26 m/s) speed. Three trials per foot-shape condition."
+            },
+            {
+              "name": "Walking tests",
+              "definition": "The biped walks slowly over the mud under MPC and whole-body control. Exact walking speed and number of trials are not reported."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Relative RMSE of predicted force (normalization not reported), peak suction force, sinking depth, impulse, and energy per gait computed from joint torques and velocities."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Forces from the ankle sensor and foot position from motion capture at 100 Hz."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Calibration with plates"
+        },
+        {
+          "type": "text",
+          "md": "Plate shape has little effect on the stress, which supports summing over small patches. Fig. 8 shows the calibration with the square plate. The power law fits the elastic stress in both directions. The authors report that data from three water contents collapse onto the two assumed angle curves.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Force prediction on real foot shapes"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 compares prediction and measurement at medium speed and 25% water. The model reproduces the rise, the plateau and the negative suction phase of the vertical force.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "9",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "results",
+          "title": "Relative RMSE of predicted force (mean ± standard deviation)",
+          "columns": [
+            "Foot",
+            "Speed",
+            "Fz (%)",
+            "Fx (%)",
+            "Fy (%)"
+          ],
+          "rows": [
+            [
+              "Flat",
+              "Slow",
+              "9.03 ± 1.10",
+              "8.72 ± 1.84",
+              "12.50 ± 3.90"
+            ],
+            [
+              "Flat",
+              "Medium",
+              "7.69 ± 2.07",
+              "9.80 ± 1.48",
+              "12.80 ± 3.90"
+            ],
+            [
+              "Flat",
+              "Fast",
+              "9.21 ± 1.67",
+              "8.88 ± 2.20",
+              "18.09 ± 3.30"
+            ],
+            [
+              "Semi-cylindrical",
+              "Slow",
+              "5.11 ± 1.09",
+              "7.88 ± 4.72",
+              "9.60 ± 2.20"
+            ],
+            [
+              "Semi-cylindrical",
+              "Medium",
+              "6.81 ± 1.16",
+              "7.64 ± 1.84",
+              "11.20 ± 3.10"
+            ],
+            [
+              "Semi-cylindrical",
+              "Fast",
+              "4.19 ± 0.77",
+              "6.08 ± 1.08",
+              "12.10 ± 3.10"
+            ],
+            [
+              "Semi-spherical",
+              "Slow",
+              "4.59 ± 0.37",
+              "12.32 ± 1.36",
+              "13.10 ± 2.20"
+            ],
+            [
+              "Semi-spherical",
+              "Medium",
+              "5.10 ± 0.87",
+              "11.60 ± 6.88",
+              "12.30 ± 5.40"
+            ],
+            [
+              "Semi-spherical",
+              "Fast",
+              "9.79 ± 0.83",
+              "15.72 ± 4.71",
+              "10.60 ± 6.50"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Vertical error stays at or below 9.79% for every shape and speed, close to the measured force==. ==caveat:Lateral error is larger, up to 18.09% for the flat foot at fast speed==.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Dividing force by cross-section area lets the conditions be compared (Fig. 10 of the paper):\n\n- The flat foot has the largest vertical support stress and also the largest suction. The semi-spherical foot has the least suction.\n- The authors report that speed did not change the resistive force.\n- More water clearly weakens the mud.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "10",
+              "page": 6
+            },
+            {
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Morphing foot in walking"
+        },
+        {
+          "type": "text",
+          "md": "For the fixed feet, suction is almost as large as the support force during intrusion. ==result:For the morphing foot suction is only 40% of the intrusion resistance==. Fig. 12 shows the matching stress loops at 25% water: the morphing foot sinks least and has the smallest loop.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "11",
+              "page": 6
+            },
+            {
+              "figure": "12",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 13 summarizes peak suction and energy per gait. The table lists the printed percentages, scaled to the semi-cylindrical foot, next to estimates of the absolute means.",
+          "sources": [
+            {
+              "figure": "13",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        },
+        {
+          "type": "results",
+          "title": "Four feet in biped walking",
+          "columns": [
+            "Foot",
+            "Peak suction (relative)",
+            "Gait energy (relative)",
+            "Peak suction (N)",
+            "Gait energy (J)",
+            "Deepest sinking (mm)"
+          ],
+          "rows": [
+            [
+              "Semi-cylindrical",
+              "100%",
+              "100%",
+              "~105 (Fig. 13)",
+              "~4.1 (Fig. 13)",
+              "~19 (Fig. 12)"
+            ],
+            [
+              "Semi-spherical",
+              "–",
+              "–",
+              "~59 (Fig. 13)",
+              "~2.8 (Fig. 13)",
+              "~22 (Fig. 12)"
+            ],
+            [
+              "Flat",
+              "–",
+              "–",
+              "~69 (Fig. 13)",
+              "~3.2 (Fig. 13)",
+              "~15 (Fig. 12)"
+            ],
+            [
+              "Morphing",
+              "44%",
+              "57%",
+              "~46 (Fig. 13)",
+              "~2.4 (Fig. 13)",
+              "~12 (Fig. 12)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "13",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The text reports that ==result:suction falls by 57% and energy by 44% against the semi-cylindrical foot, and by 32% and 26% against the flat foot==. The authors explain the energy saving by the smaller hysteresis loop. ==caveat:The semi-spherical foot is the closest rival, and the text gives no reduction against it==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "13",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Discussion"
+        },
+        {
+          "type": "text",
+          "md": "The authors present this as the first 3D closed-form force model based on mud rheology. They stress that sand models cannot be used in mud, because they assume pressure-proportional friction and leave out suction and relaxation. ==caveat:The model is meant for 15 ∼ 35% water, not for highly fluid mud==. It also ignores mud that sticks to the foot after lift-off, which can change swing dynamics and the foot shape at the next step.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "A usable mud force model and a foot that follows from it",
+      "kind": "conclusion",
+      "lead": "The model explains mud resistance through elasticity, thixotropy and suction and predicts it in 3D. The morphing foot shows that changing contact area reduces sinking and saves energy.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Two directions are under way: applying the model to more complex outdoor mud, and optimizing the morphing foot with online tactile sensing of the terrain.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "Which parameters matter, and what else was checked?",
+      "kind": "appendix",
+      "lead": "Stiffness and yield stress depend strongly on water content but little on speed, so they are the ones to identify on site. Extra tests show where the model stops working and that the morphing foot is not best at every balance measure.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "1",
+          "text": "Assumption behind the simple stress solution"
+        },
+        {
+          "type": "text",
+          "md": "The closed form for thixotropic stress assumes that the structure and the stress relax on the same time scale. The authors say the experiments justify this but show no separate test of it.",
+          "sources": [
+            {
+              "section": "Supplementary 1.1",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Identified parameters"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Direction",
+              "definition": "Parameters are identified separately for vertical and horizontal plate intrusion."
+            },
+            {
+              "name": "W",
+              "definition": "Water content. The tables list 25, 35 and 45%."
+            },
+            {
+              "name": "Units",
+              "definition": "As printed in the paper, including MPa/s for viscosity."
+            }
+          ],
+          "source": {
+            "section": "Supplementary 3.1",
+            "page": 13
+          }
+        },
+        {
+          "type": "results",
+          "title": "Main model parameters by direction and water content",
+          "columns": [
+            "Case",
+            "α (MPa)",
+            "n",
+            "ηm (MPa/s)",
+            "η∞ (MPa/s)",
+            "γ̇c (1/s)",
+            "τbuild (s)",
+            "τleak (s)",
+            "σY (MPa)"
+          ],
+          "rows": [
+            [
+              "Vertical, 25%",
+              "0.024",
+              "0.53",
+              "0.067",
+              "0.014",
+              "0.14",
+              "0.32",
+              "0.17",
+              "0.0071"
+            ],
+            [
+              "Vertical, 35%",
+              "0.013",
+              "0.20",
+              "0.27",
+              "0.0031",
+              "0.042",
+              "0.49",
+              "0.089",
+              "0.011"
+            ],
+            [
+              "Vertical, 45%",
+              "0.010",
+              "0.18",
+              "0.31",
+              "0.0026",
+              "0.027",
+              "0.58",
+              "0.052",
+              "0.0086"
+            ],
+            [
+              "Horizontal, 25%",
+              "0.018",
+              "0.12",
+              "0.46",
+              "0.010",
+              "0.31",
+              "0.63",
+              "0.99",
+              "0.013"
+            ],
+            [
+              "Horizontal, 35%",
+              "0.011",
+              "0.32",
+              "0.41",
+              "0.021",
+              "0.019",
+              "0.25",
+              "0.67",
+              "0.0094"
+            ],
+            [
+              "Horizontal, 45%",
+              "0.0078",
+              "0.95",
+              "0.63",
+              "0.065",
+              "0.028",
+              "0.21",
+              "0.022",
+              "0.0061"
+            ]
+          ],
+          "source": {
+            "table": "S1, S2",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "α and σY hardly change with speed. ==caveat:They drop by 95% and 88% when water content rises from 15% to 35%==, so a robot would have to identify them on site. At walking speed the model simplifies to σtot ≈ αγⁿ + η∞γ̇ for intrusion. The authors propose estimating α, σY, η∞, n and τbuild online, but have not done so yet.",
+          "sources": [
+            {
+              "section": "Supplementary 3.1",
+              "figure": "S4",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "Very wet mud"
+        },
+        {
+          "type": "text",
+          "md": "At 80% water the mud behaves much like a gel. The normal weight fn still fits, ==caveat:but the tangential weight ft is clearly wrong at low angles==, where shear viscosity dominates.",
+          "sources": [
+            {
+              "section": "Supplementary 3.2",
+              "figure": "S5",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.3",
+          "text": "Morphing foot alone"
+        },
+        {
+          "type": "text",
+          "md": "On rigid ground the foot shows two stiffness regions, as intended by the two springs. In mud with 15% and 20% water it opens fully. ==caveat:At 25% and 30% water the pads open only partly==. In 25% mud, free morphing sinks far less than a foot fixed in the folded position, and it lowers suction by breaking the seal.",
+          "sources": [
+            {
+              "section": "Supplementary 3.3",
+              "figure": "S6, S7",
+              "page": 15
+            },
+            {
+              "section": "Supplementary 3.3",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "Energy over the gait and balance"
+        },
+        {
+          "type": "text",
+          "md": "The morphing foot needs the least power in early stance and throughout swing, but high power in late stance. Its total per gait is still the lowest. For balance the picture is mixed: it gives the smallest roll and yaw deviation, ==caveat:while the flat foot has the smallest body sway==. Pitch is similar to the semi-spherical foot.",
+          "sources": [
+            {
+              "section": "Supplementary 3.4",
+              "figure": "S8-S10",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5",
+          "text": "Comparison with other models"
+        },
+        {
+          "type": "text",
+          "md": "In a vertical plate test the model is compared with the authors' earlier Maxwell-type model and with a linear stiffness model. The linear model misses thickening, relaxation and suction. The earlier model captures them, and ==result:the authors report better accuracy than that earlier model==, ==caveat:but only as curves, without error values==.",
+          "sources": [
+            {
+              "section": "Supplementary 3.5",
+              "figure": "S12",
+              "page": 19
+            },
+            {
+              "section": "Supplementary 3.5",
+              "page": 20
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "In mud, lifting the foot matters as much as planting it: with fixed feet, suction is almost as large as the support force.",
+    "Vertical force scales with contact area, so a wide foot trades less sinking for more suction. Changing the area between stance and swing avoids this trade.",
+    "Stiffness α and yield stress σY depend strongly on water content and little on speed, which makes them the natural targets for online terrain identification.",
+    "At walking speed the intrusion stress reduces to αγⁿ + η∞γ̇, linear in α and η∞, which is simple enough for simulation or control.",
+    "Sand-type RFT should not be reused for mud, because it has no suction and no stress relaxation."
+  ],
+  "limitations": [
+    {
+      "text": "The model covers stance only. It ignores the mass of mud that sticks to the foot, which can affect swing and the next contact.",
+      "by": "author"
+    },
+    {
+      "text": "It was developed for 15 ∼ 35% water content. Wetter mud needs a different model, and the boundary is not known.",
+      "by": "author"
+    },
+    {
+      "text": "Gait strongly affects balance and energy, and neither gait nor control was optimized for mud.",
+      "by": "author"
+    },
+    {
+      "text": "All mud is one clay-sand mix in small prepared containers, remixed and leveled before trials. Natural, layered or uneven mud is untested.",
+      "by": "reading"
+    },
+    {
+      "text": "The walking comparison has wide error bars, no significance test and no reported number of trials. The headline 57% and 44% use the worst fixed foot as reference.",
+      "by": "reading"
+    },
+    {
+      "text": "The morphing foot is not compared with other mud feet such as the split-hoof design, its area is not reported next to the fixed feet, and no force prediction for it is shown.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-A says water content was 15% to 35% in all tests, but Fig. 10(c) and Tables S1 and S2 report 25, 35 and 45%, and no parameters are tabulated for 15%.",
+    "The supplement says σY drops strongly with water content, yet Table S1 lists a higher vertical σY at 35% (0.011 MPa) than at 25% (0.0071 MPa).",
+    "The horizontal values in Table S2 do not satisfy σY = (ηm − η∞)γ̇c. At 25% water the formula gives about 0.14 MPa, while the table lists 0.013 MPa.",
+    "The supplement says ηm and η∞ are larger in the horizontal direction, but at 25% water η∞ is 0.010 horizontally and 0.014 vertically.",
+    "Section IV-C says suction in foot-mud interaction has not been reported in other work, while the supplement says the authors' earlier model already captured it.",
+    "Section IV-B says intrusion speed did not change the resistive force, while the supplement says viscosity becomes dominant at high locomotion speed.",
+    "The caption of Fig. S11 labels both (a) and (c) as Fz; the text implies that (a) is Fx.",
+    "Viscosities in Tables S1 and S2 are given in MPa/s; a viscosity would have the unit MPa·s."
+  ]
+}

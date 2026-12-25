@@ -1,0 +1,860 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "FR-Net is a reinforcement-learned fall-recovery policy for quadrupeds that ==new:estimates link masses and body contacts from five frames of proprioception== instead of sensing the terrain. In simulation at the hardest level, ==result:it succeeds on 64.1% of beam trials, 25.3% above a PPO policy with proprioception only==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A quadruped that falls on stairs, slopes, gaps or beams must stand up without knowing the terrain under it. Earlier learned controllers work mainly on flat or moderately uneven ground, and on steep ground a recovery attempt can turn into a dangerous roll.",
+    "proposal": "An actor-critic policy is trained with privileged simulation data. ==new:A Mass-Contact Predictor feeds the actor with estimated masses, collision probabilities and a latent vector==, and a stability reward penalizes horizontal knee forces and body drift.",
+    "validation": "Success rates are measured in simulation on six terrains with ten difficulty levels, against three baselines and three ablations. ==result:Without mass estimation, success on the hardest gaps falls from 46.8% to 35.5%==. The policy also runs on a real Go2, but ==caveat:the hardware tests report no success rate or number of trials==."
+  },
+  "contributions": [
+    "A Mass-Contact Predictor that ==new:estimates mass distribution and 13 body contact states together== from proprioception, with no camera or LiDAR.",
+    "A reward design whose ==new:stability term penalizes horizontal knee contact forces and displacement==, so that the robot does not roll down steep terrain.",
+    "Tests on several quadruped morphologies in simulation and on a real Go2 across challenging scenes, plus a simulated trial on the Unitree G1 humanoid."
+  ],
+  "terms": [
+    {
+      "term": "MCP",
+      "definition": "Mass-Contact Predictor. An encoder-decoder network that outputs estimated masses, collision probabilities and a latent vector from recent observations."
+    },
+    {
+      "term": "Mass distribution",
+      "definition": "Four values: the masses of the base, hip, thigh and calf."
+    },
+    {
+      "term": "Collision probability",
+      "definition": "Thirteen values between 0 and 1, one for each body component, giving the likelihood that it touches something."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "Data known only in simulation, such as the height map, true masses, contact forces and friction. Only the critic receives it as input."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "A training setup in which the critic sees more information than the actor, so the actor can still run on the real robot."
+    },
+    {
+      "term": "Projected gravity",
+      "definition": "The gravity direction in the body frame. Its z component g_z is about -0.98 when the robot is upright and about 0.98 when it lies on its back."
+    },
+    {
+      "term": "Morph dog",
+      "definition": "A simulated quadruped with randomized link sizes and masses, used so that one policy covers several robots."
+    },
+    {
+      "term": "Stability Control reward",
+      "definition": "Two penalties: horizontal contact force at the knees and horizontal body displacement from the start."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.513,
+        "y0": 0.22,
+        "x1": 0.912,
+        "y1": 0.696
+      },
+      "what": "Photo sequences of the real Go2 standing up in eleven scenes.",
+      "howToRead": "Each row (a) to (k) is one scene and time runs from left to right, with seconds printed in each frame. Compare the first and last columns.",
+      "finding": "The robot stands up in every row shown, with final frames between 1.1 s and 2.3 s. The figure shows one sequence per scene, not a success rate.",
+      "originalCaption": "Fig. 1: Go2 quadrupedal robot recovering from prone positions across various terrains: (a) Grass field, (b) Small stones, (c) Simple stairs, (d) Messy floor, (e) Uneven terrain, (f) Foam cushion, (g) Discrete obstacles, (h) Air beams, (i) Solid gaps, (j) Risky gaps, and (k) Stiff stairs. Columns show recovery phases over time.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.073,
+        "x1": 0.911,
+        "y1": 0.284
+      },
+      "what": "The full FR-Net pipeline, from training environments to deployed robots.",
+      "howToRead": "Read left to right. Blue parts are used in training only, purple parts in training and deployment. The dashed box is the predictor, and its outputs feed both the actor and the decoder.",
+      "finding": "At run time only the encoder and the actor are needed. The critic and the decoder exist only for training.",
+      "originalCaption": "Fig. 2: Overview of the FR-Net framework. Trained on morphological dogs could be deployed on multiple platforms.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.725,
+        "x1": 0.708,
+        "y1": 0.812
+      },
+      "what": "The contact case that the stability reward is meant to avoid.",
+      "howToRead": "The elbow presses against the vertical face of a step. The arrows show the pushing force and the resulting pitch motion.",
+      "finding": "A horizontal push on a vertical face lifts the center of mass and pitches the body, which can send the robot over the edge.",
+      "originalCaption": "Fig. 4: Unstable vertical contact case: Elbow contact with vertical surfaces generates high fxy forces, causing significant pitch instability and upward CoM trajectory that can lead to falling from elevated platforms.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.069,
+        "x1": 0.932,
+        "y1": 0.239
+      },
+      "what": "The six simulated terrains at the easiest and hardest levels.",
+      "howToRead": "Each terrain has a level 1 image and a level 10 image side by side, with the changed parameters printed on them.",
+      "finding": "Stairs and slopes grow from 5° to 55°, gaps from 0.1 m to 0.4 m, and beam spacing from 0.1 m to 0.5 m.",
+      "originalCaption": "Fig. 6: Terrains with 10 different levels.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.075,
+        "x1": 0.905,
+        "y1": 0.192
+      },
+      "what": "Success rate against difficulty for seven methods on six terrains.",
+      "howToRead": "The x axis is difficulty level 1 to 10 and the y axis is success rate in percent. The solid blue line is FR-Net. Compare the right end of each panel.",
+      "finding": "All methods are close at low levels and separate as difficulty grows, most clearly on gaps and beams. FR-Net stays on top.",
+      "originalCaption": "Fig. 7: Evaluating the impact of different algorithms on different challenging terrains.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.082,
+        "y0": 0.069,
+        "x1": 0.489,
+        "y1": 0.306
+      },
+      "what": "Real recovery on 38.5° stairs with and without the stability reward.",
+      "howToRead": "The top photo row is with the reward, the second row without it. In the plot, solid lines are with the reward and dashed lines without; colours are the x, y and z position shift.",
+      "finding": "With the reward the robot stops after a shift of ~0.8 m in x (Fig. 9). Without it the shift is ~1.9 m (Fig. 9) and the robot rolls down.",
+      "originalCaption": "Fig. 9: Comparative recovery sequences on 38.5° stairs with and without stability control reward. Bottom: corresponding position shift timeline.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F12",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.38,
+        "x1": 0.92,
+        "y1": 0.508
+      },
+      "what": "Output of the predictor during one real recovery on grass.",
+      "howToRead": "The photos give the time. The left heat map is predicted minus real mass for each part, where pale means a small error. The right heat map is collision probability for each segment, where bright means likely contact.",
+      "finding": "The mass error is large while the robot lies still before 8.25 s and shrinks once the joints are loaded.",
+      "originalCaption": "Fig. 12: Analysis of MCP output. Top: Sequential snapshots showing recovery transition from 8.00 s to 9.05 s. Bottom Left: Heat map of mass prediction error between estimated and actual values across body components. Bottom Right: Contact probability heat map showing predicted collision likelihood for different leg segments during recovery.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is standing up again still hard on complex terrain?",
+      "kind": "intro",
+      "lead": "Falls on steep or broken ground involve many unexpected contacts that existing recovery controllers do not handle. The paper proposes to let the robot infer its masses and contacts from its own motion, and to reward recovery that does not roll.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A robot that can stand up by itself saves time and avoids further slips and damage. This matters most in search and rescue or hazardous sites, where nobody can help it. The needed strategy changes from fall to fall, because the number and place of contacts change.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing work has two gaps:\n\n- Model-based methods use simplified models and predefined contact points, which fail when contact is non-smooth.\n- Reinforcement learning works on flat or moderately uneven ground, but not reliably on very irregular terrain.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "FR-Net answers with two parts: ==new:a network that predicts masses and contacts from limited sensing==, and a reward set that keeps recovery safe on steep terrain. The stated goal is one framework that covers several quadruped platforms.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Who has solved recovery, and on which ground?",
+      "kind": "related",
+      "lead": "Learned recovery has moved from flat floors to rough and inclined ground. Steep stairs, cantilever beams and gaps remain open according to the authors.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Model-based recovery"
+        },
+        {
+          "type": "text",
+          "md": "These methods predict a fall or plan a balance recovery with a simplified dynamic model. They depend on known contact points, and optimal control struggles with the sudden contacts of a real fall.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Learning-based recovery"
+        },
+        {
+          "type": "text",
+          "md": "The closest earlier systems are:\n\n- Hwangbo et al. and Lee et al.: learned getting-up motions, with Hwangbo et al. shown on flat ground.\n- DreamRiser: all-terrain recovery with a learned terrain estimate. It is the main baseline here.\n- Scalise et al.: student-teacher training for self-righting on flat, rough and inclined surfaces. The stability reward builds on similar ideas.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Cameras and LiDAR would show the terrain, but they add hardware that can break in a fall. Methods based only on proprioception avoid this, yet have trouble interpreting complex terrain.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Quadrupedal Fall Recovery Controller",
+      "heading": "How does the robot recover without seeing the terrain?",
+      "kind": "method",
+      "lead": "An encoder turns five frames of proprioception into masses, collision probabilities and a latent vector, and the actor uses them to set joint targets. Privileged data and a four-part reward shape the policy during training only.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "FR-Net has three networks: the predictor (MCP), the actor and the critic, as shown in Fig. 2. The task is treated as a partially observable problem, because the robot cannot measure terrain or contacts directly.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            },
+            {
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Actor and critic"
+        },
+        {
+          "type": "text",
+          "md": "The input of the actor has 75 values. The 42 proprioceptive values are angular velocity (3), projected gravity (3), joint angles (12), joint velocities (12) and the previous action (12). The other 33 come from the predictor.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_t=\\begin{bmatrix}o_t & \\hat m_t & \\hat c_t & \\hat z_t\\end{bmatrix}^T",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "p_t",
+              "meaning": "actor input, 75 values"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "proprioceptive observation, 42 values"
+            },
+            {
+              "symbol": "\\hat m_t",
+              "meaning": "predicted masses of base, hip, thigh and calf, 4 values"
+            },
+            {
+              "symbol": "\\hat c_t",
+              "meaning": "predicted collision probabilities of body components, 13 values"
+            },
+            {
+              "symbol": "\\hat z_t",
+              "meaning": "latent vector, 16 values"
+            }
+          ],
+          "purpose": "Defines what the policy knows at run time: its own sensors plus the estimates of the predictor."
+        },
+        {
+          "type": "text",
+          "md": "The output is 12 joint angle offsets from the initial pose. A joint-level PD controller turns them into torques.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The critic is used only in training. It also sees a height map (187 points), true masses, PD gains, the center of mass, contact states, foot contact forces and friction.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Mass-Contact Predictor"
+        },
+        {
+          "type": "text",
+          "md": "The encoder reads the last H = 5 observations. ==new:Its output is partly physical (mass and contact) and partly a free latent code==. The decoder must predict the next observation from this output, which forces it to carry information about the dynamics.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "3-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{bmatrix}\\hat m_t & \\hat c_t & \\hat z_t\\end{bmatrix}^T=E_\\phi(o_t^H),\\qquad \\hat o_{t+1}=D_\\theta(\\hat m_t,\\hat c_t,\\hat z_t)",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "E_\\phi",
+              "meaning": "encoder with parameters \\phi"
+            },
+            {
+              "symbol": "o_t^H",
+              "meaning": "the last H = 5 observations"
+            },
+            {
+              "symbol": "D_\\theta",
+              "meaning": "decoder"
+            },
+            {
+              "symbol": "\\hat o_{t+1}",
+              "meaning": "predicted next observation, 42 values"
+            },
+            {
+              "symbol": "\\hat m_t, \\hat c_t, \\hat z_t",
+              "meaning": "predicted masses, collision probabilities and latent vector"
+            }
+          ],
+          "purpose": "Turns a short history of body signals into the estimates used by the actor."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal L=\\lambda_m\\,\\mathrm{MSE}(\\hat m_t,m)+\\lambda_c\\,\\mathrm{BCE}(\\hat c_t,c_t)+\\lambda_{rec}\\,\\mathrm{MSE}(\\hat o_{t+1},o_{t+1})+\\lambda_{KL}\\,D_{KL}\\big(q(z_t|o_t^H)\\,\\|\\,p(z_t)\\big)",
+          "number": "5-7",
+          "symbols": [
+            {
+              "symbol": "m, c_t",
+              "meaning": "true masses and contact states from the simulator"
+            },
+            {
+              "symbol": "\\hat m_t, \\hat c_t",
+              "meaning": "their estimates"
+            },
+            {
+              "symbol": "o_{t+1}, \\hat o_{t+1}",
+              "meaning": "true and predicted next observation"
+            },
+            {
+              "symbol": "q(z_t|o_t^H)",
+              "meaning": "posterior distribution of the latent vector"
+            },
+            {
+              "symbol": "p(z_t)",
+              "meaning": "standard normal prior"
+            },
+            {
+              "symbol": "\\lambda_m, \\lambda_c, \\lambda_{rec}, \\lambda_{KL}",
+              "meaning": "loss weights; values not reported"
+            }
+          ],
+          "purpose": "Trains the predictor. The first two terms supervise mass and contact, the last two form a variational autoencoder. BCE abbreviates the cross-entropy that the paper writes out."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Reward"
+        },
+        {
+          "type": "text",
+          "md": "The reward has four groups (Table I):\n\n- **Orientation posture**: upright orientation (weight 6.0), target posture once nearly upright (4.0) and a tilt penalty (-0.5).\n- **Contact management**: feet on the ground (0.3) and a penalty for other body contact (-0.2).\n- **Stability control**: horizontal knee force (-1.0e-2) and body displacement (-0.1).\n- **Motion constraints**: penalties on joint limits, velocity, acceleration, torque and action changes.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The upright reward is a Gaussian of g_z, so the robot gets a smooth signal from lying on its back to standing. The posture term is active only near upright.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "3",
+              "equation": "8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R_{stability}=\\omega_6\\sum_{i=1}^{4}\\lVert f_i^{xy}\\rVert_2+\\omega_7\\,\\mathrm{clip}\\big(\\lVert p^{xy}_{current}-p^{xy}_{init}\\rVert_2,0,4\\big)",
+          "number": "10",
+          "symbols": [
+            {
+              "symbol": "f_i^{xy}",
+              "meaning": "horizontal contact force at knee i"
+            },
+            {
+              "symbol": "p^{xy}_{current}, p^{xy}_{init}",
+              "meaning": "current and initial horizontal position of the body"
+            },
+            {
+              "symbol": "\\omega_6, \\omega_7",
+              "meaning": "negative weights, -1.0e-2 and -0.1"
+            }
+          ],
+          "purpose": "Penalizes pushing sideways against vertical faces and drifting away from the start position."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 explains the force term. An elbow against a vertical face creates a horizontal force that raises the center of mass and pitches the body, which can start a tumble. Contact with a horizontal face (Fig. 5 in the paper) gives mostly vertical force and a controlled sideways roll. ==new:Penalizing horizontal force steers the policy toward this safer contact==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Curriculum"
+        },
+        {
+          "type": "text",
+          "md": "Training moves from easy to hard terrain. Fig. 6 shows the six terrain types and the range of each. Obstacle placement, sizes and gaps are also randomized.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experiments",
+      "heading": "Does predicting mass and contact pay off on hard terrain?",
+      "kind": "experiment",
+      "lead": "In simulation FR-Net has the highest success rate at the hardest levels, and removing the mass estimate or the state estimate lowers it. On the real Go2 it stands up in all scenes shown, but these tests are demonstrations without statistics.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "The policy is trained with PPO in Isaac Gym on 4,096 parallel robots with random morphology. Each episode starts from a random supine pose and ends after 350 timesteps. Trunk mass is drawn from 4.00 to 28.00 kg and thigh length from 0.21 to 0.35 m, along with other link sizes, PD gains, payload and motor friction.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On the Go2 the policy runs at 50 Hz on the onboard Jetson Orin Nano and uses only joint states and IMU data. Training time is not reported.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Compared methods"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "FR-Net",
+              "definition": "All modules."
+            },
+            {
+              "name": "FR-Net w/o Mass",
+              "definition": "No mass distribution estimate."
+            },
+            {
+              "name": "FR-Net w/o Col",
+              "definition": "No collision estimator."
+            },
+            {
+              "name": "FR-Net w/o Est",
+              "definition": "No autoencoder model."
+            },
+            {
+              "name": "DreamRiser",
+              "definition": "Policy trained together with an autoencoder that estimates body velocity and a context vector, without morphology knowledge."
+            },
+            {
+              "name": "RMA",
+              "definition": "Teacher-student adaptation that predicts extrinsics online."
+            },
+            {
+              "name": "Vanilla PPO",
+              "definition": "Proprioception only."
+            },
+            {
+              "name": "Shared training",
+              "definition": "The paper states that all methods use the same curriculum and rewards."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "Stairs, slopes, rough terrain, discrete stones, gaps and beams, each with ten levels. Each level uses 2048 robots with diverse morphologies, for example Go2, Lite3, Spot, Aliengo and Go1."
+            },
+            {
+              "name": "Success",
+              "definition": "Stable upright pose within five seconds and less than 1 meter of displacement. Reported as the mean over four random seeds."
+            }
+          ],
+          "source": {
+            "section": "IV-B, IV-C",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Success rate in simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 gives the success rate over all levels. The methods are close at levels 1 to 3 and separate later. The paper prints only some of the values at level 10; they are collected in the table.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "Success at difficulty level 10, as printed in the text",
+          "columns": [
+            "Terrain",
+            "FR-Net",
+            "Comparison given in the text"
+          ],
+          "rows": [
+            [
+              "Stairs",
+              "≥ 58%",
+              "alternatives below 45%"
+            ],
+            [
+              "Slopes",
+              "≥ 58%",
+              "alternatives below 45%"
+            ],
+            [
+              "Rough terrain",
+              "69.5%",
+              "21.8% above Vanilla PPO"
+            ],
+            [
+              "Discrete stones",
+              "not reported",
+              "8–12% above DreamRiser, 13–25% above Vanilla PPO (range over stones, gaps and beams)"
+            ],
+            [
+              "Gaps",
+              "46.8%",
+              "35.5% without mass estimation"
+            ],
+            [
+              "Beams",
+              "64.1%",
+              "25.3% above Vanilla PPO; 12.7% lower without state estimation"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:On stones, gaps and beams FR-Net is 8–12% above DreamRiser==, the closest earlier recovery method. ==caveat:Even so, more than half of the attempts on the hardest gaps fail==. The slopes value in the text does not match the plot, where FR-Net ends at ~38% (Fig. 7).",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The ablations support the predictor: the mass estimate matters on gaps, and the state estimate on beams. No printed number is given for removing the collision estimator alone.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Effect of the stability reward"
+        },
+        {
+          "type": "text",
+          "md": "The policy with and without the stability reward is compared in simulation on 40° stairs and slopes, starting on its back. ==result:With the reward, displacement stays within 0.8 m on stairs, while the version without it rolls down==. On slopes the limit is 1.2 m, ==caveat:which is beyond the 1 meter allowed by the paper's own success criterion==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "The Go2 is tested in the eleven scenes of Fig. 1, from grass to beams and stairs. ==caveat:The paper shows sequences but gives no trial count, success rate or comparison with a published baseline==. To soften aggressive motion, the authors suggest scaling down the actions, raising the derivative gain and lowering the proportional gain.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 repeats the reward comparison on real 38.5° stairs. ==result:The shift in x is ~0.8 m (Fig. 9) with the reward and ~1.9 m (Fig. 9) without it==.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "Two more cases show recovery with poor support:\n\n- **Gaps**: two legs step into the gap at 1.40 s. The robot reacts to the detected contacts and is up by 2.30 s.\n- **Suspended beams**: the robot stands at 1.50 s on three legs, with the rear left foot kept off the ground.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "10",
+              "page": 7
+            },
+            {
+              "section": "IV-E",
+              "figure": "11",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 12 looks inside the predictor during one recovery. ==caveat:The mass estimate is poor while the robot lies still, before 8.25 s==, because the joints carry little load. It improves during motion from 8.25 to 9.05 s. No numerical error is reported.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "12",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-F",
+          "text": "Humanoid"
+        },
+        {
+          "type": "text",
+          "md": "The framework is also applied to the Unitree G1 in simulation, with extra humanoid rewards from other work. The robot stands up on stairs and discrete stones. No success rate is given.",
+          "sources": [
+            {
+              "section": "IV-F",
+              "figure": "13",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion and Limitations",
+      "heading": "Contact is known per body part, not per point",
+      "kind": "conclusion",
+      "lead": "The authors conclude that mass and contact prediction with careful rewards gives safe recovery on hard terrain. The main open point is that the robot does not know where on its surface a contact occurs.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The predictor reports whether a body part or joint collides, not the exact location. In gaps ==caveat:the robot senses that it touches something but not the shape of the terrain==. The authors suggest adding tactile sensors.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Supervising part of the latent state with physical quantities (mass, contact) helps most where support is discontinuous, such as gaps and beams.",
+    "Penalizing horizontal contact force at the knees is a simple way to discourage tumbling on stairs and slopes.",
+    "Mass can be estimated only when the joints are loaded, so the estimate is weakest at the start of a recovery.",
+    "Success at the hardest levels stays between 46.8% and 69.5% where exact values are printed, so recovery on such terrain is not solved."
+  ],
+  "limitations": [
+    {
+      "text": "The predictor estimates collisions per body part, not precise contact locations, so terrain geometry in gaps stays unknown.",
+      "by": "author"
+    },
+    {
+      "text": "Mass estimation is inaccurate in the static phase, when joint forces are small.",
+      "by": "author"
+    },
+    {
+      "text": "Real-world tests report no number of trials, success rate or failure cases, and no published baseline was run on hardware.",
+      "by": "reading"
+    },
+    {
+      "text": "Cross-platform results are pooled over morphologies. Success per robot model is not reported, and only the Go2 was tested physically.",
+      "by": "reading"
+    },
+    {
+      "text": "The stability reward is judged by example sequences and displacement. Its effect on success rate, and the separate effect of its two terms, is not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The predictor loss weights, network sizes and training time are not reported, which makes reproduction harder.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract speaks of 10 real-world scenarios, while Section IV-E and Fig. 1 have eleven.",
+    "Section IV-C states at least 58% success on slopes at level 10, but the FR-Net curve in Fig. 7 ends at ~38%.",
+    "Section IV-C says all algorithms exceed 90% at levels 1–3, but in the gaps panel of Fig. 7 the curves start at ~80%.",
+    "Success requires less than 1 meter of displacement, yet Section IV-D presents 1.2 m on 40° slopes as a good result.",
+    "The cross-entropy term in Eq. 6 is printed without its minus sign.",
+    "The width of the upright reward is written as σ in the text and Fig. 3 but as ϵ in Eq. 8 and Table I, where ϵ is also the activation threshold.",
+    "Section II-A describes reference [10] as using models of bipedal robots, but its title concerns a quadruped robot.",
+    "The Fig. 1 caption says the robot starts from prone positions, while training starts from supine ones."
+  ]
+}

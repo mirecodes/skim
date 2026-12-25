@@ -1,0 +1,813 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "이 논문은 MuJoCo의 시뮬레이션 Unitree Go1이 0.5 m/s로 걷는 동일한 과제에서 ==new:PPO 정책과 샘플링 기반 MPC를 함께 실험한다==. ==result:RL은 cost of transport가 1.768로 MPC의 2.993보다 낮고 x 방향으로 더 큰 외란을 견딘다==. 반면 MPC는 옆 방향의 더 큰 외란을 견디고 넘어진 뒤에도 보행을 재개할 수 있다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "MPC와 RL은 다리 로봇을 제어하는 두 가지 주요 방식이지만 보통 따로 연구된다. 저자들은 한 로봇, 한 과제, 한 시뮬레이터에서 둘을 직접 비교한 연구를 찾지 못했으므로 둘 중 하나를 고르는 근거를 대기 어렵다.",
+    "proposal": "==new:두 제어기는 하나의 표준화된 과제에서 MuJoCo의 동일한 Go1 모델을 구동한다==. 과제는 0.5 m/s로 직진하는 것이다. RL은 rlzoo3로 학습한 PPO 정책이고 MPC는 MuJoCo MPC(MJPC)의 predictive sampling 플래너이다.",
+    "validation": "두 제어기를 push recovery, 최대 외란 힘, cost of transport로 비교한다. ==result:전방으로는 RL이 520 N을 견디고 MPC는 260 N을 견디지만 +y 방향으로는 RL이 210 N에 그치고 MPC는 290 N을 견딘다==. ==caveat:모든 결과는 시뮬레이션에서 얻었으며 미끄러운 지면과 울퉁불퉁한 지면은 RL만 시험했다==."
+  },
+  "contributions": [
+    "==new:하나의 사족 로봇, 하나의 과제, 하나의 시뮬레이터에서 MPC와 RL을 직접 비교했다==. 저자들은 이런 비교가 없었다고 말한다.",
+    "RL 제어기와 MPC 제어기 모두를 위한 MuJoCo Go1 시뮬레이션 환경을 만들고 데이터와 영상을 GitHub에 공개했다.",
+    "두 제어기의 push recovery, 방향별 최대 외란 힘, cost of transport를 측정했다.",
+    "각 제어기가 관절에 노력을 어떻게 나누는지 설명하고 이를 강건성 차이의 근거로 사용했다."
+  ],
+  "terms": [
+    {
+      "term": "MPC",
+      "definition": "Model predictive control. 모델로 유한 구간의 움직임을 반복해서 예측하고 비용을 최소화하는 제어 입력을 고른다."
+    },
+    {
+      "term": "Predictive sampling",
+      "definition": "여기서 쓰는 MPC 플래너이다. 여러 제어 시퀀스를 샘플링해 시뮬레이션하고 점수를 매긴 뒤 가장 좋은 것을 남긴다. 기울기가 필요 없다."
+    },
+    {
+      "term": "MJPC",
+      "definition": "MuJoCo MPC. MuJoCo를 예측 모델로 삼아 predictive sampling 등 여러 플래너를 제공하는 프레임워크이다."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal Policy Optimization. 정책을 갱신할 때마다 변화량을 clip하여 새 정책이 이전 정책에 가깝게 유지되도록 하는 actor-critic RL 알고리즘이다."
+    },
+    {
+      "term": "표준화된 과제",
+      "definition": "마찰이 있는 평지에서 x축을 따라 일정한 0.5 m/s로 직선 보행하는 것이다."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "사용한 에너지를 무게와 이동 거리의 곱으로 나눈 값이다. 낮을수록 좋다. 여기서는 관절의 음의 일을 0으로 계산한다."
+    },
+    {
+      "term": "실패(Failure)",
+      "definition": "몸통 같은 발 이외의 신체 부위가 땅에 닿는 경우이며 이후 로봇이 회복하는지는 따지지 않는다."
+    },
+    {
+      "term": "XFRC",
+      "definition": "외부에서 가하는 외란 힘이다. 그래프의 빨간 원이 힘의 크기와 시점을 나타낸다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 6,
+      "crop": {
+        "x0": 0.13,
+        "y0": 0.191,
+        "x1": 0.87,
+        "y1": 0.512
+      },
+      "what": "두 제어기의 블록 다이어그램이다.",
+      "howToRead": "패널 A는 PPO 루프이며 점선 agent 상자 안에 actor와 critic이 있고 오른쪽에 환경이 있다. 패널 B는 MPC 루프이며 왼쪽에서 오른쪽으로 읽고 점선 상자 안이 predictive sampling이다. 각 루프를 무엇이 닫는지 비교한다.",
+      "finding": "RL은 보상과 관측으로 학습하고 MPC는 새로운 상태 추정마다 다시 예측하고 최적화한다.",
+      "originalCaption": "Figure 1: A. Reinforcement learning proximal policy optimization algorithm. B. Model predictive control framework using predictive sampling.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.215,
+        "y0": 0.103,
+        "x1": 0.785,
+        "y1": 0.75
+      },
+      "what": "일반 보행과 150 N 외란 상황에서 두 제어기의 위치, 속도, 관절 토크이다.",
+      "howToRead": "위치(왼쪽)와 속도(오른쪽) 그래프에서 파랑과 보라는 x와 y 방향의 MPC이고 주황과 초록은 x와 y 방향의 RL이다. 둘째 행은 MPC(왼쪽)와 RL(오른쪽)의 토크이며 관절마다 색이 다르다. B부터 D까지 빨간 원은 외란을 가한 시점이며 그 뒤 스파이크의 크기와 폭을 비교한다.",
+      "finding": "RL은 속도를 거의 흔들림 없이 추종하고 MPC는 내내 요동친다. ==result:전방 외란 뒤 RL은 MPC보다 약 0.25 s 먼저 안정된다==.",
+      "originalCaption": "Figure 2: A. shows position and velocity plots for the Go1 robot with both MPC and RL controllers during standardized task, and next, the control inputs. B., C., and D. illustrate the robot’s position and velocity response to perturbations in the positive x-axis, negative x-axis, and negative y-axis, respectively, under both controllers. The graphs demonstrate differences in disturbance rejection capabilities, showing how each controller stabilizes the robot after external forces are applied. The XFRC, marked by the red circle, indicates the perturbation force and timestep when the perturbation is applied.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 12,
+      "crop": {
+        "x0": 0.215,
+        "y0": 0.47,
+        "x1": 0.785,
+        "y1": 0.717
+      },
+      "what": "다리 관절과 전방 및 후방 외란을 받는 로봇의 측면도이다.",
+      "howToRead": "패널 A는 한 다리의 세 관절 이름을 보여준다. B와 C에서 초록 화살표는 무게중심에 가해지는 외란이고 초록 호는 그 외란이 만드는 토크이며 파란 호는 로봇의 반대 토크이다. 어느 발이 피벗인지 비교한다.",
+      "finding": "전방 외란에서는 반대 토크가 발을 들어 올리려는 경향이 있다. 후방 외란에서는 발을 지면에 눌러 준다.",
+      "originalCaption": "Figure 3: A. Go1 Robot Front Right Limb: Illustration of the limb configuration showing hip abduction, hip flexion, and knee flexion joints. B. Perturbation in Positive x-axis: Free body diagram showing the forces and torques on the robot’s joints when a perturbation force is applied in the positive x direction of the CoM, leading to instability at the rear foot. C. Perturbation in Negative x-axis: Free body diagram illustrating the forces and torques on the robot’s joints when a perturbation force is applied in the negative x direction of the CoM, stabilizing the robot as it pushes down on the pivotal point.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.138,
+        "y0": 0.343,
+        "x1": 0.84,
+        "y1": 0.668
+      },
+      "what": "미끄러운 지면(윗줄)과 울퉁불퉁한 지면(아랫줄)에서의 RL 정책이다.",
+      "howToRead": "열은 위치, 속도, 관절 토크이다. STD(파랑, 보라)는 학습에 쓴 평지이고 RL(주황, 초록)은 새 지형이다. 둘 다 같은 RL 제어기이며 MPC는 나오지 않는다. 주황을 파랑과 비교한다.",
+      "finding": "미끄러운 지면에서는 약간 뒤처진다. ==caveat:울퉁불퉁한 지면에서는 그래프가 끝나는 10 s까지 전진 속도가 계속 떨어진다==.",
+      "originalCaption": "Figure 4: The first row shows the Go1 robot’s response when controlled by RL on slippery terrain, indicating reduced traction and slower acceleration. The second row presents the robot’s response on uneven terrain, demonstrating challenges in maintaining stable movement. Both sets of plots compare position, velocity, and joint torques to illustrate the RL controller’s adaptability to varying terrain conditions. The legend shows standardized flat friction terrain (STD) and slippery or uneven friction terrain (RL).",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "다리 로봇은 MPC와 RL 중 어떤 제어기를 써야 하는가?",
+      "kind": "intro",
+      "lead": "MPC와 RL은 가장 두드러진 보행 제어기이지만 같은 조건에서 측정된 적이 드물다. 이 논문은 차이가 제어기에서 비롯되도록 하나의 단순한 과제에서 둘을 비교한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다리 로봇의 제어는 개루프 제어와 PD 피드백에서 central pattern generator, MPC, RL이라는 세 가지 더 강력한 계열로 발전했다. MPC는 모델을 써서 매 스텝 최적화 문제를 푼다. RL은 상호작용과 피드백으로 정책을 학습한다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 일관된 조건에서 둘을 직접 비교한 연구가 없다고 본다. ==new:다른 요인의 영향을 줄이기 위해 하나의 시뮬레이터에서 하나의 기본 보행 과제로 Unitree Go1에 두 제어기를 모두 시험한다==.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 비교는 대칭적이지 않다. MPC는 모델이 필요하지만 RL 정책은 model-free이다. 저자들은 이 설정이 Spot과 Cheetah 같은 비슷한 사족 로봇에도 적용되리라 기대하지만 시험하지는 않았다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "RL, MPC, 그리고 둘의 결합에는 어떤 연구가 있는가?",
+      "kind": "related",
+      "lead": "두 방법은 각각 성숙했고 최근에는 둘을 결합한 연구도 있다. 빠진 부분은 공통 과제에서의 통제된 비교이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 검토는 세 그룹을 다룬다.\n\n- **RL**: Q-learning에서 deep RL까지이며 PPO와 SAC가 연속적이고 고차원인 문제에서 안정성을 높였다.\n- **MPC**: 화학 공정에서 비행체와 다리 로봇까지이며 컴퓨터가 빨라져 발전했다.\n- **결합**: RL이 MPC 파라미터를 조정하거나 MPC가 안전을 감독하고 RL이 적응을 맡는다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 3
+            },
+            {
+              "section": "2.2",
+              "page": 4
+            },
+            {
+              "section": "2.3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 ==new:RL과 MPC가 표준화된 과제와 통제된 환경에서 직접 비교된 적이 없다==고 밝힌다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Methods",
+      "heading": "같은 로봇과 시뮬레이터에서 행동을 고르는 두 가지 방식",
+      "kind": "method",
+      "lead": "RL은 튜닝한 하이퍼파라미터로 오프라인 학습한 PPO 정책이고 MPC는 MuJoCo 자체를 모델로 쓰는 샘플링 플래너이다. RL 보상과 MPC horizon처럼 공정성을 판단하는 데 필요한 여러 설정은 보고되지 않았다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "두 제어기는 모두 MuJoCo에서 Go1이 일정한 속도로 직진하도록 만들어졌다. Fig. 1은 두 루프를 보여준다. 데이터는 MATLAB으로 처리한다.",
+          "sources": [
+            {
+              "section": "3",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "RL: PPO 정책"
+        },
+        {
+          "type": "text",
+          "md": "actor는 관측을 받아 행동을 출력한다. 환경은 보상을 돌려주고 critic은 actor가 학습할 신호를 제공한다. PPO는 이전 정책과 새 정책 사이의 KL divergence를 제한하는 TRPO에 기반한다. PPO는 그 제약을 더 단순한 clipped objective로 대체한다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "1",
+              "equation": "1-3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L^{CLIP}(\\theta)=\\mathbb{E}_{s,a\\sim\\pi_{old}}\\left[\\min\\left(\\frac{\\pi_\\theta}{\\pi_{old}}A_{\\pi_{old}},\\ \\mathrm{clip}\\left(\\frac{\\pi_\\theta}{\\pi_{old}},1-\\epsilon,1+\\epsilon\\right)A_{\\pi_{old}}\\right)\\right]",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "L^{CLIP}",
+              "meaning": "학습이 최대화하는 clipped objective"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "정책 파라미터"
+            },
+            {
+              "symbol": "\\mathbb{E}_{s,a\\sim\\pi_{old}}",
+              "meaning": "이전 정책으로 수집한 상태 s와 행동 a에 대한 기댓값"
+            },
+            {
+              "symbol": "\\pi_\\theta,\\ \\pi_{old}",
+              "meaning": "새 정책과 갱신 전 정책"
+            },
+            {
+              "symbol": "A_{\\pi_{old}}",
+              "meaning": "이전 정책에서의 advantage 함수"
+            },
+            {
+              "symbol": "\\epsilon",
+              "meaning": "clip 범위이며 이 연구에서는 0.2"
+            }
+          ],
+          "purpose": "매 갱신이 이전 정책과 가깝게 유지되도록 하면서 보행 정책을 학습한다."
+        },
+        {
+          "type": "text",
+          "md": "학습에는 Optuna로 하이퍼파라미터를 탐색한 뒤 OpenAI Gym과 rlzoo3를 사용한다. 보고된 설정은 MlpPolicy, 학습률 5.9e-4, 갱신당 128 스텝, 총 1e6 타임스텝, clip 범위 0.2이다. ==caveat:보상 함수, 관측, 행동 공간, 제어 주기는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 6
+            },
+            {
+              "section": "3.1",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "MPC: predictive sampling"
+        },
+        {
+          "type": "text",
+          "md": "플래너는 추정된 상태와 목표 objective에서 출발한다. 여러 행동 시퀀스를 샘플링해 각각을 예측하고 점수를 매긴 뒤 가장 좋은 것을 적용한다. 이 과정은 계속 반복된다. 기울기를 쓰지 않으므로 평범한 하드웨어에서도 돌릴 수 있다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "1",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\min_{s_{1:T},a_{1:T}}\\sum_{t=0}^{T}c(s_t,a_t)\\quad\\text{s.t.}\\quad s_{t+1}=m(s_t,a_t),\\ s_0\\ \\text{given}",
+          "number": "4-5",
+          "symbols": [
+            {
+              "symbol": "s_t,\\ a_t",
+              "meaning": "스텝 t의 상태와 행동"
+            },
+            {
+              "symbol": "s_0",
+              "meaning": "현재 상태"
+            },
+            {
+              "symbol": "T",
+              "meaning": "예측 horizon이며 값은 보고되지 않음"
+            },
+            {
+              "symbol": "c",
+              "meaning": "한 스텝의 비용"
+            },
+            {
+              "symbol": "m",
+              "meaning": "시스템 동역학 모델"
+            }
+          ],
+          "purpose": "플래너가 되풀이해서 푸는 유한 horizon 문제를 정의한다."
+        },
+        {
+          "type": "equation",
+          "tex": "c(s,a)=\\sum_{i=1}^{N}w_i\\cdot n_i\\left(r_i(s,a)\\right)",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "N",
+              "meaning": "비용 항의 수이며 보고되지 않음"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "항 i의 음이 아닌 가중치"
+            },
+            {
+              "symbol": "n_i",
+              "meaning": "입력이 0일 때 가장 작은 노름 함수"
+            },
+            {
+              "symbol": "r_i(s,a)",
+              "meaning": "잔차이며 예를 들면 위치, 속도, 제어 오차"
+            }
+          ],
+          "purpose": "예측한 한 스텝이 원하는 보행 행동에서 얼마나 벗어났는지 점수를 매긴다."
+        },
+        {
+          "type": "text",
+          "md": "MuJoCo가 비선형 동역학을 처리한다. 외란은 로봇 몸체에 가해지는 외력으로 운동방정식에 들어간다(식 7). ==caveat:비용 항, 가중치, horizon, 샘플 수는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "equation": "7",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Results",
+      "heading": "누가 더 빨리 회복하고 더 많이 버티며 에너지를 덜 쓰는가?",
+      "kind": "experiment",
+      "lead": "RL은 더 부드럽게 걷고 에너지를 덜 쓰며 x 방향으로 더 큰 외란을 견딘다. MPC는 y 방향으로 더 큰 외란을 견디고 후방 외란에서 더 빨리 회복한다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RL",
+              "definition": "마찰이 있는 평지에서 학습한 PPO 정책."
+            },
+            {
+              "name": "MPC",
+              "definition": "MJPC의 predictive sampling 플래너."
+            },
+            {
+              "name": "표준화된 과제",
+              "definition": "외란 없이 x 방향으로 0.5 m/s 직진 보행."
+            },
+            {
+              "name": "Push test",
+              "definition": "보행 중 무게중심에 +x, -x, y 방향으로 150 N을 0.2 s 동안 가한다. 가하는 시점은 무작위이지만 두 제어기에서 같다. 다른 크기에서도 비슷한 결과가 나왔다고 한다."
+            },
+            {
+              "name": "회복 지표",
+              "definition": "Overshoot(외란 직후의 편차)와 settling time."
+            },
+            {
+              "name": "최대 외란",
+              "definition": "실패할 때까지 x와 y 방향으로 힘을 키운다. 실패는 발 이외의 신체 부위가 땅에 닿는 것이다. 이 시험의 외란 지속 시간과 증분 크기는 보고되지 않았다."
+            },
+            {
+              "name": "Cost of transport",
+              "definition": "50 s 동안의 양의 관절 일을 무게와 이동 거리의 곱으로 나눈 값. 질량은 12.0 kg."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "따로 설명하지 않으며 모든 값은 시뮬레이션에서 얻는다. 시행 횟수는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 10
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "표준화된 과제"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2-A는 두 제어기가 0.5 m/s 근처로 걷는 모습을 보여준다. ==result:RL이 더 안정적이며 속도 분산은 0.0012로 MPC의 0.056보다 작고 MPC는 y 속도가 요동친다==. 이동 거리는 다소 다르다. 20 s 뒤 RL은 ~9.3(Fig. 2)을 갔고 MPC는 ~8.2(Fig. 2)를 갔다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "2",
+              "page": 10
+            },
+            {
+              "figure": "2",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "한 다리의 토크 그래프는 서로 다른 전략을 보여준다. RL은 주로 knee extension 관절을 구동한다. MPC는 hip abduction, hip flexion, knee extension에 일을 나눈다.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "2",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "4.2.1",
+          "text": "150 N 외란에서의 회복"
+        },
+        {
+          "type": "results",
+          "title": "0.2 s 동안 가한 150 N 외란에 대한 반응",
+          "columns": [
+            "외란 방향",
+            "외란 직후 편차",
+            "Settling time"
+          ],
+          "rows": [
+            [
+              "+x (전방)",
+              "RL 0.4, MPC 0.65 (위치이며 단위는 보고되지 않음)",
+              "RL이 약 0.25 s 짧음"
+            ],
+            [
+              "-x (후방)",
+              "RL이 약간 큼 (값은 보고되지 않음)",
+              "RL이 0.3 s 김"
+            ],
+            [
+              "-y (옆)",
+              "말로만 비교하며 표현이 모순됨",
+              "RL이 0.33 s 짧음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "4.2.1",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:전방과 옆 외란 뒤에는 RL이 MPC보다 각각 약 0.25 s와 0.33 s 먼저 안정된다==. ==caveat:후방 외란 뒤에는 RL이 0.3 s 더 걸리는데 실패에 가까워져 base가 간신히 땅에 닿지 않기 때문이다==. 저자들은 이를 RL이 x 방향 외란을 주로 hip flexion 관절로 바로잡는 반면 MPC는 세 관절을 모두 쓰는 것과 연결한다.",
+          "sources": [
+            {
+              "section": "4.2.1",
+              "page": 11
+            },
+            {
+              "section": "4.2.1",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2.2",
+          "text": "최대 허용 외란"
+        },
+        {
+          "type": "results",
+          "title": "방향별 외란 힘 한계",
+          "columns": [
+            "방향",
+            "RL: 견딘 최대 힘",
+            "MPC: 실패 시점의 힘"
+          ],
+          "rows": [
+            [
+              "+x",
+              "520 N",
+              "260 N"
+            ],
+            [
+              "-x",
+              "950 N",
+              "330 N"
+            ],
+            [
+              "+y",
+              "210 N",
+              "290 N"
+            ],
+            [
+              "-y",
+              "250 N",
+              "340 N"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "4.2.2",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:x 방향으로는 RL이 MPC의 2배에서 3배에 가까운 힘을 견디지만 y 방향으로는 MPC가 더 많이 견딘다==. 저자들은 RL의 y 방향 결과가 더 약한 이유를 knee extension 관절에 의존하기 때문으로 본다. MPC는 세 관절을 균형 있게 쓴다.",
+          "sources": [
+            {
+              "section": "4.2.2",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "두 제어기 모두 전방보다 후방으로 더 큰 힘을 견딘다. Fig. 3이 그 이유를 설명한다. 전방 외란에서는 로봇의 반대 토크가 발을 들어 올리려는 경향이 있지만 후방 외란에서는 발을 지면에 눌러 준다.",
+          "sources": [
+            {
+              "section": "4.2.2",
+              "figure": "3",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "에너지 효율"
+        },
+        {
+          "type": "equation",
+          "tex": "CoT=\\frac{\\sum_{i=1}^{T}\\sum_{j=1}^{n}E_{i,j}}{mgd},\\qquad E_{i,j}=\\begin{cases}F^a_{i,j}\\,v_{i,j}\\,\\Delta t, & F^a_{i,j}\\,v_{i,j}>0\\\\ 0, & \\text{otherwise}\\end{cases}",
+          "number": "10-11",
+          "symbols": [
+            {
+              "symbol": "E_{i,j}",
+              "meaning": "타임스텝 i에서 관절 j가 사용한 에너지"
+            },
+            {
+              "symbol": "F^a_{i,j}",
+              "meaning": "관절 j의 actuator 힘(각속도와 곱하므로 토크)"
+            },
+            {
+              "symbol": "v_{i,j}",
+              "meaning": "관절 j의 각속도"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "시뮬레이션 타임스텝이며 값은 보고되지 않음"
+            },
+            {
+              "symbol": "T,\\ n",
+              "meaning": "타임스텝 수와 관절 수"
+            },
+            {
+              "symbol": "m,\\ g",
+              "meaning": "로봇 질량 12.0 kg과 중력 9.81 m/s²"
+            },
+            {
+              "symbol": "d",
+              "meaning": "이동 거리이며 본문에 정의되지 않음"
+            }
+          ],
+          "purpose": "단위 무게와 단위 거리당 에너지를 측정한다. 음의 일은 0으로 두므로 에너지 회생은 가정하지 않는다."
+        },
+        {
+          "type": "text",
+          "md": "==result:50 s 동안 측정한 CoT는 RL이 1.768이고 MPC가 2.993이다==. 저자들은 RL이 특정 관절에 노력을 집중하기 때문에 값이 더 낮다고 본다.",
+          "sources": [
+            {
+              "section": "4.3",
+              "equation": "10",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Discussion",
+      "heading": "넘어진 뒤와 새로운 지형에서는 어떻게 되는가?",
+      "kind": "experiment",
+      "lead": "MPC는 몸통이 땅에 닿은 뒤에도 다시 움직일 수 있지만 RL은 그러기 어려워한다. RL 정책은 학습하지 않은 지형에서 성능도 잃지만 MPC는 그곳에서 시험되지 않았다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "실패 후 회복",
+              "definition": "몸통이 땅에 닿은 뒤 로봇이 보행을 재개하는지 관찰한다. RL과 MPC를 말로만 비교한다."
+            },
+            {
+              "name": "STD",
+              "definition": "학습 지형인 마찰이 있는 평지에서의 RL 정책."
+            },
+            {
+              "name": "미끄러운 지형과 울퉁불퉁한 지형",
+              "definition": "미끄러운 평면과 울퉁불퉁한 지면에서의 같은 RL 정책. 마찰 값과 지형 높이는 보고되지 않았다."
+            },
+            {
+              "name": "지표",
+              "definition": "10 s 동안의 위치, 속도, 관절 토크. MPC는 포함되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "figure": "4",
+            "page": 15
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "실패와 회복"
+        },
+        {
+          "type": "text",
+          "md": "==result:몸통이 닿은 뒤 MPC는 회복해서 보행을 재개할 수 있지만 RL은 계속 걷기 어려워한다==. 저자들은 이를 MPC가 모든 관절을 고르게 쓰기 때문으로 본다. ==caveat:성공률과 시행 횟수는 제시되지 않았다==.",
+          "sources": [
+            {
+              "section": "5.1",
+              "page": 14
+            },
+            {
+              "section": "5.1",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "RL generalization"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 RL 정책을 학습 지형에서의 자기 행동과 비교한다. 미끄러운 지면에서는 가속이 더 느리고 이동 거리가 짧지만 10 s 뒤의 차이는 ~4.2(Fig. 4) 대 ~4.3(Fig. 4)으로 작다.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "4",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "울퉁불퉁한 지면은 더 어렵다. ==caveat:정책은 10 s 동안 ~3.2(Fig. 4)만 이동하며 전진 속도는 ~0.25 m/s(Fig. 4)까지 떨어진다==. hip flexion과 knee extension이 보상하려고 더 많이 일한다. 저자들은 RL이 새 지형에서는 특별한 학습이나 하이브리드 설계가 필요하다고 결론짓는다.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "4",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusion",
+      "heading": "효율에는 RL을 쓰고 회복에는 MPC를 쓰며 하드웨어 시험은 앞으로 남았다",
+      "kind": "conclusion",
+      "lead": "저자들은 에너지 사용과 빠른 settling에는 RL을 선호하고 큰 외란에서의 안정성과 회복에는 MPC를 선호한다. 두 제어기 모두 실제 로봇에서는 아직 시험하지 않았다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "요약에 따르면 ==result:RL은 0.25 s에서 0.33 s 먼저 안정되고 CoT는 MPC보다 1.23 낮다==. ==caveat:이 요약은 RL이 0.3 s 더 느렸던 후방 외란을 빠뜨린다==.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 16
+            },
+            {
+              "section": "4.2.1",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "향후 과제에는 실제 환경 검증, sim-to-real 격차를 좁히기 위한 domain randomization과 system identification, 선회와 장애물 회피 같은 과제가 있다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 16
+            },
+            {
+              "section": "6",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "어느 한쪽이 전반적으로 이기지는 않는다. 이 RL 정책은 x 방향과 에너지 사용에서 낫고 MPC는 옆 방향과 넘어진 뒤에서 낫다.",
+    "외란 한계는 방향별로 보고해야 한다. 두 제어기의 순위가 x와 y 사이에서 뒤집힌다.",
+    "관절 사이에 토크가 어떻게 나뉘는지 살펴야 한다. 저자들은 이를 RL의 낮은 에너지 사용과 약점을 모두 설명하는 데 쓴다.",
+    "마찰이 있는 평지에서만 학습한 정책은 울퉁불퉁한 지면에서 속도를 잃으므로 학습에 지형 변화를 넣어야 한다.",
+    "이 수치는 RL과 MPC 일반이 아니라 두 특정 구현의 비교로 받아들여야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "모든 시험은 시뮬레이션에서 이루어졌다. 저자들은 sim-to-real 격차와 실제 환경 검증을 남은 과제로 꼽는다.",
+      "by": "author"
+    },
+    {
+      "text": "한 가지 속도의 직진 보행만 벤치마크했으며 선회와 장애물 회피는 나중으로 미뤘다.",
+      "by": "author"
+    },
+    {
+      "text": "MPC는 미끄러운 지형이나 울퉁불퉁한 지형에서 실행되지 않았으므로 이 논문은 MPC가 RL보다 지형에 더 잘 적응한다는 것을 보여줄 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "시행 횟수, 학습 시드, 산포는 보고되지 않았다. 보행 주기에 대한 외란 시점이 결과를 바꿀 수 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "RL 보상과 MPC의 비용 가중치, horizon, 샘플 수가 빠져 있다. 차이는 방법이 아니라 튜닝에서 비롯되었을 수 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "각 방법은 기본적인 대표 하나씩만 쓴다. 즉 1e6 타임스텝의 PPO(domain randomization은 보고되지 않음)와 단순한 샘플링 플래너이다. 또한 MPC는 시험 환경과 같은 물리 엔진으로 계획하므로 모델 오차가 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "결론은 RL이 0.25 s에서 0.33 s 더 빨리 안정된다고 말하지만 4.2.1절은 후방 외란 뒤 RL이 0.3 s 더 걸린다고 보고한다.",
+    "초록과 결론은 더 큰 외란에서 MPC의 회복이 낫다고 하지만 4.2.2절은 x 방향에서 RL이 훨씬 큰 힘을 견딘다고 보여준다. 이 주장은 y 방향 외란과 넘어진 뒤의 회복에만 들어맞는다.",
+    "4.2.1절은 150 N 후방 외란이 RL을 base가 간신히 땅에 닿지 않는 거의 실패 상태로 몰아간다고 말한다. 4.2.2절은 몸체 접촉을 실패로 세면서도 그 방향의 RL 한계를 950 N으로 제시한다.",
+    "옆 방향 외란에 대해 본문은 MPC가 \"smaller deviation (larger overshoot)\"라고 하는데 논문 다른 곳에서는 편차가 작은 것을 overshoot가 작은 것과 같게 보므로 스스로 모순된다.",
+    "RL이 의존하는 관절이 바뀐다. 보행과 약한 y 한계에서는 knee extension이지만 x 방향 외란을 막을 때는 hip flexion이다.",
+    "4.3절은 RL의 낮은 에너지 사용을 특정 관절에 집중하기 때문으로 보지만 결론은 개선의 일부를 고주파 제어 입력 덕분으로 돌리며 이는 분석되지 않았다.",
+    "5.2절은 이 결과가 RL의 generalization 능력을 보여준다고 말하지만 결과와 그 절의 나머지 내용은 반대를 보여준다.",
+    "초록은 지형 적응성을 벤치마크의 기준으로 들지만 다른 지형에서는 RL만 시험했다."
+  ]
+}

@@ -1,0 +1,850 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "ARS trains ==new:one network to do both self-righting and standing up, by adding an imitation loss on a three-network controller to PPO==. In simulation ==result:it recovers in 90.0% of falls against 90.4% for that controller, at 247 instead of 519 µs per step==, and it runs on a 60 kg quadruped.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Falls are inevitable for legged robots, and hand-designed recovery trajectories cannot cover every posture. Learned recovery either needed several networks with a selector or, according to the authors, focused on orientation rather than standing up.",
+    "proposal": "A hierarchical controller with a self-righting policy, a standing-up policy and a behavior selector is trained first. ==new:A single network is then trained from scratch with PPO plus a loss that pulls its actions toward that controller==.",
+    "validation": "Four policies are compared in Isaac Gym, and ARS is run on the AiDIN-VIII robot. ==result:The standard deviation of the action rate falls to 0.066, from 0.197 for the hierarchical controller==. ==caveat:Hardware recovery is shown as snapshots, with no trial count or success rate=="
+  },
+  "contributions": [
+    "A two-phase framework that ==new:condenses a three-network hierarchical recovery controller into one network==.",
+    "Hardware demonstrations of the single network recovering from random postures, a fully inverted posture and a kick.",
+    "A hip torque limit reward for a parallel hip-knee drive that the simulator models as a serial one, with a hardware ablation."
+  ],
+  "terms": [
+    {
+      "term": "ARS",
+      "definition": "The proposed single-network policy, trained with PPO loss plus imitation loss."
+    },
+    {
+      "term": "Self-righting",
+      "definition": "First stage of recovery: bringing the body from any orientation to upright. Its target posture is sitting."
+    },
+    {
+      "term": "Standing up",
+      "definition": "Second stage of recovery: rising from an upright, low posture to the standing posture."
+    },
+    {
+      "term": "Behavior selector",
+      "definition": "A network with a Softmax output that chooses, from the robot state, which of the two policies acts."
+    },
+    {
+      "term": "Hierarchical controller",
+      "definition": "The phase 1 controller: selector plus two policies, following Lee et al. (2019). It is both the teacher and the baseline."
+    },
+    {
+      "term": "DAgger",
+      "definition": "Data Aggregation. The student acts, and the teacher is asked for its action in the states the student visits."
+    },
+    {
+      "term": "Action rate",
+      "definition": "Difference between the actions at steps t and t − 1. Its standard deviation is used as a measure of smoothness."
+    },
+    {
+      "term": "Scap joint",
+      "definition": "The hip abduction/adduction joint. Each leg has scap, hip and knee joints."
+    },
+    {
+      "term": "AiDIN-VIII",
+      "definition": "The test robot: 12 degrees of freedom, approximately 60 kg, 89.8 Nm peak torque and 10 rad/s maximum speed per actuator."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.27,
+        "y0": 0.102,
+        "x1": 0.932,
+        "y1": 0.421
+      },
+      "what": "The two training phases of ARS.",
+      "howToRead": "Phase 1 is above the dashed line and phase 2 below it. Blue boxes are the hierarchical controller and the green box is the single network. The grey arrow marks the imitation loss between their actions.",
+      "finding": "Both controllers use proprioception and output joint targets, so the single network can regress directly onto the hierarchical controller's actions.",
+      "originalCaption": "Figure 1. The proposed method, ARS, consists of two phases. In phase 1, fall recovery is executed by learning a self-righting and standing-up policy and training a behavior selector that chooses between them based on the state. In phase 2, a single neural network is trained to recover from a fall using reinforcement learning, incorporating imitation loss to replicate the actions of the hierarchical behavior-based controller learned in phase 1.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.275,
+        "y0": 0.691,
+        "x1": 0.93,
+        "y1": 0.867
+      },
+      "what": "Smoothness of each joint on the real robot during recovery from a kick.",
+      "howToRead": "The left panel is the standard deviation of the action rate, the right panel that of the joint acceleration. Blue is the hierarchical baseline and orange is ARS. Lower is smoother.",
+      "finding": "==result:ARS is below the baseline on all 12 joints in both measures==.",
+      "originalCaption": "Figure 3. Comparison of standard deviation of action rate and joint acceleration during fall recovery in real robot experiment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 10,
+      "crop": {
+        "x0": 0.272,
+        "y0": 0.101,
+        "x1": 0.916,
+        "y1": 0.445
+      },
+      "what": "ARS recovering the real robot from lying on its back.",
+      "howToRead": "Read left to right, top to bottom. Frames are 0.4 s apart.",
+      "finding": "The robot rolls over, gets its feet on the ground and ==result:stands by the 3.2 s frame after starting completely inverted==.",
+      "originalCaption": "Figure 5. Fall recovery from a completely inverted posture.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "scene",
+      "page": 10,
+      "crop": {
+        "x0": 0.277,
+        "y0": 0.48,
+        "x1": 0.928,
+        "y1": 0.826
+      },
+      "what": "ARS recovering after a person kicks the standing robot.",
+      "howToRead": "Read left to right, top to bottom. Frames are 0.4 s apart. The kick is in the first two frames.",
+      "finding": "The robot lands without flipping over and is standing again in the 3.2 s frame.",
+      "originalCaption": "Figure 6. Snapshot of AiDIN-VIII recovering after being kicked using a single neural network trained with the proposed framework.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.28,
+        "y0": 0.109,
+        "x1": 0.931,
+        "y1": 0.384
+      },
+      "what": "Training reward with and without the imitation loss.",
+      "howToRead": "The horizontal axis is training epochs and the vertical axis is reward; higher is better. Blue uses the imitation loss, pink does not. Pale lines are raw values and solid lines are moving averages.",
+      "finding": "The blue curve first drops much lower, then passes the pink one before 500 epochs. ==result:With imitation loss the reward settles clearly higher than without it==.",
+      "originalCaption": "Figure 8. This graph depicts the learning performance with and without imitation loss. The blue line is when trained using imitation loss, and the pink line is when trained with a single neural network without imitation loss. The line represents the moving average of the reward, while the lighter color in the background represents the raw data of the reward.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.283,
+        "y0": 0.468,
+        "x1": 0.935,
+        "y1": 0.791
+      },
+      "what": "Front hip torques and robot snapshots without and with the hip torque limit reward.",
+      "howToRead": "Panels (a) and (c) are without the reward, (b) and (d) with it. In the plots red is the torque the PD controller asks for and dashed black is the measured torque. A gap between them means the motor cannot deliver the request.",
+      "finding": "Without the reward the request rises far above what the motor gives and the robot does not get up. ==result:With the reward the two torques stay close and the robot stands==.",
+      "originalCaption": "Figure 9. The red solid line represents the desired torque calculated through the PD controller, while the black dashed line represents the actual torque calculated using the current measured from the robot’s motor driver. Graph (a) displays the results of applying the policy learned without considering a hip torque limit reward, whereas graph (b) illustrates the results of applying the policy learned while considering a hip torque limit reward. Snapshots (c,d) depict experimental snapshots using a real robot without and with the hip torque limit reward, respectively.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Can one network do the whole recovery from a fall?",
+      "kind": "intro",
+      "lead": "Recovery has two stages, self-righting and standing up, and earlier learned controllers used several networks or concentrated on orientation. The paper aims for one network that covers both stages on a real robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Reinforcement learning has produced strong walking controllers, but fall recovery has received less attention. Some robots, such as HyQ2Max and Unitree Go1, follow a pre-defined trajectory to get up. Designing one takes much engineering effort and cannot consider every situation.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Three learned approaches come closest:\n\n- **Lee et al. (2019)** trained one network per stage and a selector that switches between them.\n- **Smith et al. (2022)** trained a single reset policy. It is rewarded for being upright first, and for imitating a standing pose once it is upright.\n- **Nahrendra et al. (2023)** used the observation history to infer the terrain and recover in various environments.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors see a gap between these: ==new:one network that restores orientation and also stands up==. They get it by transferring the knowledge of the multi-network controller into a single one.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and Methods",
+      "heading": "Train a three-network teacher, then one student with PPO and imitation",
+      "kind": "method",
+      "lead": "The student maps 45 proprioceptive values to 12 joint targets and learns from its own rewards and from the teacher's actions together. A torque penalty that reflects the real hip-knee drive helps the policy transfer to hardware.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1-2.2",
+          "text": "Phase 1: the hierarchical teacher"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the two phases. In phase 1 a self-righting policy, a standing-up policy and a behavior selector are trained with PPO, following Lee et al. (2019). The authors confirmed that this controller works on the real robot before using it as the teacher.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "1",
+              "page": 3
+            },
+            {
+              "section": "2.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "2.3",
+          "text": "Phase 2: the single network"
+        },
+        {
+          "type": "text",
+          "md": "Data collected by running the teacher would contain only good states, and a student trained on it would not cope with its own mistakes. So the student acts in the simulation, and the teacher's action in each visited state is the target. ==new:This imitation loss is added to the PPO loss, and the student starts from scratch==.",
+          "sources": [
+            {
+              "section": "2.3",
+              "equation": "3-4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{revised}=L_{PPO}+\\beta L_{imitation},\\qquad L_{imitation}=\\left\\|\\pi_{base}(\\cdot|s)-\\pi_{single}(\\cdot|s)\\right\\|_2^2",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "L_{PPO}",
+              "meaning": "standard clipped PPO loss"
+            },
+            {
+              "symbol": "\\beta",
+              "meaning": "weight of the imitation term, 0.05"
+            },
+            {
+              "symbol": "\\pi_{base}(\\cdot|s)",
+              "meaning": "action of the hierarchical controller in state s"
+            },
+            {
+              "symbol": "\\pi_{single}(\\cdot|s)",
+              "meaning": "action of the single network (ARS) in state s"
+            }
+          ],
+          "purpose": "Trains the single network to earn reward while staying close to the teacher's actions."
+        },
+        {
+          "type": "subheading",
+          "number": "2.4",
+          "text": "Input and output"
+        },
+        {
+          "type": "text",
+          "md": "The input has 45 values: base linear velocity, base angular velocity and projected gravity (3 each), and joint positions, joint velocities and previous actions (12 each). No terrain information is used.",
+          "sources": [
+            {
+              "section": "2.4",
+              "page": 4
+            },
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The output is 12 values clipped to [−5, +5] and scaled by 0.1. They are added to the current joint position, not to a nominal standing pose as in many walking controllers. This choice follows Lee et al. (2019) and helps exploration while the robot is on its back. A PD controller tracks the targets.",
+          "sources": [
+            {
+              "section": "2.4",
+              "equation": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{q}^{des}_t=\\mathbf{q}_t+k\\,\\mathbf{a}_t",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{q}^{des}_t",
+              "meaning": "joint target positions sent to the motor drivers"
+            },
+            {
+              "symbol": "\\mathbf{q}_t",
+              "meaning": "current joint positions"
+            },
+            {
+              "symbol": "k",
+              "meaning": "scaling factor, 0.1, chosen heuristically"
+            },
+            {
+              "symbol": "\\mathbf{a}_t",
+              "meaning": "clipped network output"
+            }
+          ],
+          "purpose": "Turns the network output into joint targets relative to the current posture."
+        },
+        {
+          "type": "subheading",
+          "number": "2.5",
+          "text": "Rewards"
+        },
+        {
+          "type": "text",
+          "md": "The reward is a weighted sum of eight terms. The weights below are for ARS and the standing-up policy. For self-righting the base height weight is 0 and the joint position weight is 8. For the selector the joint position weight is 0.",
+          "sources": [
+            {
+              "section": "2.5",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Reward terms and weights for ARS and the standing-up policy",
+          "columns": [
+            "Term",
+            "What it measures",
+            "Weight"
+          ],
+          "rows": [
+            [
+              "Joint position",
+              "Kernel of the distance to the task posture: sitting for self-righting, standing otherwise",
+              "1.0"
+            ],
+            [
+              "Orientation",
+              "Squared distance of projected gravity from straight down",
+              "−5.0"
+            ],
+            [
+              "Base height",
+              "Indicator on body height relative to a desired height",
+              "1.0"
+            ],
+            [
+              "Joint torque",
+              "Squared norm of torque",
+              "−0.00001"
+            ],
+            [
+              "Action magnitude",
+              "Squared norm of the action",
+              "−0.025"
+            ],
+            [
+              "Joint velocity",
+              "Squared excess over a velocity limit",
+              "−1.0"
+            ],
+            [
+              "Joint acceleration",
+              "Squared norm of joint acceleration",
+              "−0.000001"
+            ],
+            [
+              "Hip torque limit",
+              "Number of legs whose hip-knee torque difference exceeds the limit",
+              "−1.0"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 7,
+              "col": 0,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "section": "2.5",
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The last term comes from the hardware. On the real robot the hip and knee links are driven in parallel, but the simulator can only model them in series. The real hip motor therefore carries the difference of the two simulated torques, so the penalty acts on that difference, not only on each joint torque.",
+          "sources": [
+            {
+              "section": "2.5",
+              "equation": "6-7",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{real}=\\mathbf{T}\\,\\tau_{sim},\\qquad \\mathbf{T}=\\begin{bmatrix}1&0&0\\\\0&1&-1\\\\0&0&1\\end{bmatrix}",
+          "number": "6-7",
+          "symbols": [
+            {
+              "symbol": "\\tau",
+              "meaning": "torques of one leg in the order scap, hip, knee"
+            },
+            {
+              "symbol": "\\tau_{sim}",
+              "meaning": "torques in the serial simulation model"
+            },
+            {
+              "symbol": "\\tau_{real}",
+              "meaning": "driving torques on the real robot"
+            },
+            {
+              "symbol": "\\mathbf{T}",
+              "meaning": "transformation from serial to parallel drive"
+            }
+          ],
+          "purpose": "Shows why the hip motor can saturate on hardware even when each simulated joint is within its limit."
+        },
+        {
+          "type": "subheading",
+          "number": "2.6",
+          "text": "Transfer to the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Training randomizes the base mass by [−5, 5] kg and friction in [0.5, 1.25]. Noise is added to joint position ([−0.01, 0.01] rad), joint velocity ([−1.5, 1.5] rad/s), base linear velocity ([−0.1, 0.1] m/s) and base angular velocity ([−0.2, 0.2] rad/s). Every 10 s the base is pushed by up to ±2 m/s in x and y.",
+          "sources": [
+            {
+              "section": "2.6",
+              "table": "2",
+              "page": 6
+            },
+            {
+              "section": "2.6",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "Does one network recover as well as three, and more smoothly?",
+      "kind": "experiment",
+      "lead": "In simulation ARS recovers about as often as its teacher, needs about half the computation time and moves more smoothly. On the real robot it recovers in every sequence shown, but the paper gives no hardware success rate.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1-3.3",
+          "text": "Training setup and robot"
+        },
+        {
+          "type": "text",
+          "md": "Training runs in Isaac Gym with 4096 parallel agents and 24 steps per update. The two stage policies train for 5000 iterations each, and the selector and ARS for 3000 each. Policies run at 100 Hz and the simulation at 400 Hz. Episodes start by dropping the robot in a random state; for ARS and the standing-up policy, 10% start near the standing posture. Episodes end only on time.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "All networks are MLPs with hidden layers of 512, 256 and 128 neurons and ELU activations. The discount factor is 0.995, the clipping range 0.2 and the imitation weight 0.05.",
+          "sources": [
+            {
+              "section": "3.2",
+              "table": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AiDIN-VIII weighs approximately 60 kg. An IMU, a tracking camera and joint encoders supply the observations. The network runs on the onboard PC at 100 Hz, with PD gains of 200 and 3 as in simulation.",
+          "sources": [
+            {
+              "section": "3.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "Comparison in simulation"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "The phase 1 hierarchical controller, trained with the pipeline of Lee et al. (2019). It needs two network inferences per step."
+            },
+            {
+              "name": "ImitationNet",
+              "definition": "One network trained only with the imitation loss on the baseline, using DAgger."
+            },
+            {
+              "name": "ARS",
+              "definition": "The proposed network, trained with PPO loss plus imitation loss, also using DAgger."
+            },
+            {
+              "name": "SingleNet",
+              "definition": "One network trained with the pipeline of Smith et al. (2022): orientation reward first, standing-pose reward once upright. No teacher."
+            },
+            {
+              "name": "Scenario",
+              "definition": "The robot is dropped from a certain height into a random posture. The number of trials is not reported."
+            },
+            {
+              "name": "Success",
+              "definition": "Body height exceeds 0.55 m within 5 s of the start of recovery."
+            },
+            {
+              "name": "Smoothness",
+              "definition": "Standard deviation of the action rate and of the joint acceleration. Lower is smoother."
+            }
+          ],
+          "source": {
+            "section": "3.4",
+            "page": 7
+          }
+        },
+        {
+          "type": "results",
+          "title": "Fall recovery in simulation",
+          "columns": [
+            "Policy",
+            "Success rate (%)",
+            "Computation time (µs)",
+            "Std. dev. of action rate",
+            "Std. dev. of joint acceleration"
+          ],
+          "rows": [
+            [
+              "Baseline",
+              "90.4 ± 1.90",
+              "519 ± 18.98",
+              "0.197",
+              "21.15"
+            ],
+            [
+              "ImitationNet",
+              "90.0 ± 1.04",
+              "250 ± 3.70",
+              "0.206",
+              "20.91"
+            ],
+            [
+              "ARS",
+              "90.0 ± 0.77",
+              "247 ± 3.54",
+              "0.066",
+              "16.36"
+            ],
+            [
+              "SingleNet",
+              "83.1 ± 0.68",
+              "247 ± 3.64",
+              "0.451",
+              "83.91"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "ARS does not raise the success rate; the baseline is best at 90.4%. Its gain is smoothness: ==result:the action rate deviation is 0.066, against 0.197 for the baseline and 0.206 for ImitationNet==. Imitation alone copies the teacher's roughness, so the PPO term matters. SingleNet tries to get upright as fast as possible and moves aggressively, which could damage hardware.",
+          "sources": [
+            {
+              "section": "3.4",
+              "table": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors explain the baseline's roughness by switching. Its two policies have different objectives and give different outputs in the same state, so the action jumps when the selector changes.",
+          "sources": [
+            {
+              "section": "3.4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 compares both controllers when the real robot is kicked over. ==result:ARS has lower deviations than the baseline on every joint==. ==caveat:The number of kicks behind the bars is not reported==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "From random postures, ARS adapts to where the legs are. When front and hind legs overlap, it folds the front scap joints to let the hind legs pass. When both front legs are stretched forward, it uses them to make room under the body. In both sequences the robot is standing in the 2.0 s frame.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the hardest start, on its back. The robot bends all scap joints to make space, pushes the ground with its two right legs to roll, places four feet and stands. ==result:It is standing in the 3.2 s frame, within the 5 s limit==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "5",
+              "page": 9
+            },
+            {
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows a fall caused by a kick. The robot lowers its body with the two legs still in contact. After the impact it lifts the opposite legs so that it does not flip over, then places four feet and stands.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "6",
+              "page": 9
+            },
+            {
+              "figure": "6",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "3.5",
+          "text": "Stairs never seen in training"
+        },
+        {
+          "type": "results",
+          "title": "ARS success rate on stairs after training on flat ground only",
+          "columns": [
+            "Step height (m)",
+            "Success rate"
+          ],
+          "rows": [
+            [
+              "0.025",
+              "85%"
+            ],
+            [
+              "0.05",
+              "80%"
+            ],
+            [
+              "0.075",
+              "74%"
+            ],
+            [
+              "0.1",
+              "58%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "3.5",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "ARS still works on low steps, but ==caveat:success drops to 58% at 0.1 m==. The other policies were not reported on stairs, and the snapshots of this test are from simulation.",
+          "sources": [
+            {
+              "section": "3.5",
+              "figure": "7",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.6",
+          "text": "Ablations"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 removes the imitation loss. ==result:Without it, the single network did not learn to recover under the authors' rewards==. They infer that it gets stuck in a local minimum. Adding their joint velocity limit reward to the method of Smith et al. also failed to train.",
+          "sources": [
+            {
+              "section": "3.6",
+              "figure": "8",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 removes the hip torque limit reward. Both versions recover in simulation, but ==result:on the real robot only the policy trained with the reward stands up==. Without it the robot rises with its weight tilted forward and overloads the front hips. The requested torque peaks at ~165 Nm (Fig. 9), against an actuator limit of 89.8 Nm. With it, the weight moves toward the center first and spreads over four legs.",
+          "sources": [
+            {
+              "section": "3.6",
+              "figure": "9",
+              "page": 11
+            },
+            {
+              "section": "3.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "One network is enough on flat ground, but leg collisions still defeat it",
+      "kind": "conclusion",
+      "lead": "The authors conclude that a single network can right the robot and stand it up from many postures and after disturbances. It does not recover in all cases, and it knows nothing about the terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The main failure is ==caveat:interference between leg links==. The authors could not use collision information between links effectively in their simulator, so the reward does not discourage it. They expect a self-collision penalty, as in Lee et al. (2019), to help.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "For recovery beyond flat ground they propose using terrain perception or a curriculum of increasing difficulty. Better sampling of initial states could make training more efficient. They also believe the method can extend to other legged robots that recover by self-righting and standing up.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A small imitation term on a multi-network teacher lets one network learn a two-stage task that it did not learn without that term under the authors' rewards.",
+    "The benefit over the teacher is smoothness and one inference instead of two, not a higher success rate.",
+    "Imitation alone inherits the teacher's jerky switching; the added PPO objective is what smooths it.",
+    "If the real drive is parallel and the simulator is serial, penalize the torque the real motor sees. Success in simulation did not reveal the problem.",
+    "The teacher is still needed: phase 1 trains three networks before the single one."
+  ],
+  "limitations": [
+    {
+      "text": "The robot does not recover in all cases. Interference between leg links is a notable failure, because self-collision is not in the reward.",
+      "by": "author"
+    },
+    {
+      "text": "The policy uses only proprioception and was trained on flat ground; recovery on other terrain is left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware results are selected sequences. No number of trials, success rate or recovery time statistics is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The number of simulated trials and the meaning of the ± values are not reported, and the standard deviations used for smoothness have no spread.",
+      "by": "reading"
+    },
+    {
+      "text": "Computation falls from 519 to 247 µs, but a 100 Hz policy has 10 ms per step, so the practical gain on this robot is small.",
+      "by": "reading"
+    },
+    {
+      "text": "The stairs test covers only ARS and only simulation, so it does not show whether the single network generalizes better or worse than the hierarchical controller.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table 1 gives a base height reward of 1 when the height is below the desired value, and Section 2.5 gives it a weight of +1.0. This would reward staying low; the inequality or the sign is probably wrong.",
+    "The kernel K is stated to have the range [0, 0.25), but its formula gives exactly 0.25 at zero error and never reaches 0.",
+    "Section 3.6 calls the method of Smith et al. impractical for a robot of this size and reports that a modified version failed to train, while SingleNet, built on the same pipeline, reaches 83.1% in Table 4. The difference between the two versions is not explained in detail.",
+    "Section 2.6 describes the random pushes as forces and as acceleration, but gives their size as a velocity, ±2 m/s.",
+    "Section 3.6 writes \"limitation loss\" twice where imitation loss is meant.",
+    "The funding statement reports no external funding, while the acknowledgments name a KRIT grant."
+  ]
+}

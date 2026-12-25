@@ -1,0 +1,867 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "DreamFLEX는 강화학습으로 학습한 사족보행 제어기로, 고유수용 감각만으로 ==new:어느 관절이 고장 났는지 추정하고 그 추정값으로 정책의 latent 입력을 조절한다==. 관절 하나가 고장 난 시뮬레이션 험지에서 ==result:평균 속도 추종 오차는 0.1786 m/s로 FT-Net의 0.2848, Kim et al.의 0.3710보다 낮다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "긴 보행이나 험지 보행 중에는 모터가 과열되고 관절이 잠기지만 학습 기반 보행 제어기 대부분은 하드웨어가 멀쩡하다고 가정한다. 기존 고장 허용 제어기는 시뮬레이션에서만 시연되었거나 실제 로봇에서는 험지가 거의 없었다.",
+    "proposal": "저자들은 기존 DreamWaQ 제어기에 FEMNet을 더했다. FEMNet은 몸체 속도, latent 벡터, 그리고 ==new:관절별 명시적 이진 고장 플래그==를 추정하는 네트워크다. 이 플래그가 latent 벡터의 스케일과 이동량을 정하므로 고장 위치에 따라 보행이 달라진다.",
+    "validation": "Isaac Gym에서 12가지 고장 사례에 대해 기존 방법 두 가지와 ablation 두 가지를 비교했다. ==result:DreamFLEX는 비교한 네 정책 모두에 대해 12개 사례 중 11개에서 가장 낮은 오차를 보인다==. Unitree Go1은 실외와 실내 코스에서 고장 상태로도 걸었지만 ==caveat:하드웨어 실험에는 지표도 baseline도 없다==."
+  },
+  "contributions": [
+    "고유수용 감각만 사용해 잠긴 관절과 약해진 모터로 학습하며 ==new:비정형 험지를 지나는 동안 다양한 관절 고장을 처리하는== 고장 허용 보행 프레임워크.",
+    "==new:명시적 관절 고장 벡터를 추정하고 이를 이용해 정책의 latent embedding을 조절하는== FEMNet.",
+    "자갈, 나무뿌리, 계단식 단차, 계단, 경사, 무른 지면에서 실제 Unitree Go1로 보인 시연이며 계획하지 않은 모터 과열 한 건도 포함한다."
+  ],
+  "terms": [
+    {
+      "term": "관절 고장 벡터(Joint fault vector)",
+      "definition": "관절마다 항목이 하나씩 있는 이진 벡터(n = 12)로 FL, FR, RL, RR 순서이며 각 다리는 hip, thigh, calf 순이다. 1은 고장, 0은 정상이다. 어떤 종류의 고장인지는 알려 주지 않는다."
+    },
+    {
+      "term": "FEMNet",
+      "definition": "고장 추정 및 조절 네트워크(Failure estimation and modulation network). 최근 관측으로 속도, 고장 벡터, latent 벡터를 추정한 뒤 고장 벡터로 latent 벡터를 조절한다."
+    },
+    {
+      "term": "잠긴 관절(Locked joint)",
+      "definition": "거의 움직이지 못하는 관절. 목표 각도를 중심 각도 주변의 좁은 범위로 제한해 모사한다."
+    },
+    {
+      "term": "약해진 모터(Weakened motor)",
+      "definition": "예를 들어 과열 뒤처럼 명령한 토크의 일부만 내는 모터. 계수가 0이면 토크가 전혀 나오지 않는다."
+    },
+    {
+      "term": "DreamWaQ / CENet",
+      "definition": "저자들의 이전 제어기와 그 추정기로, β-VAE를 써서 몸체 속도와 latent 벡터를 추론한다. DreamFLEX는 둘 모두를 기반으로 한다."
+    },
+    {
+      "term": "비대칭 actor-critic(Asymmetric actor-critic)",
+      "definition": "critic은 시뮬레이터의 privileged 상태를 보고 actor는 실제 로봇이 측정하거나 추정할 수 있는 것만 보는 학습 방식."
+    },
+    {
+      "term": "고장 커리큘럼(Failure curriculum)",
+      "definition": "과제 보상이 임계값을 넘을 때마다 고장 파라미터의 범위를 단계적으로 넓힌다."
+    },
+    {
+      "term": "프랙탈 노이즈 지형(Fractal noise terrain)",
+      "definition": "로봇이 발을 끌지 않고 들어 올리도록 학습 중에 추가하는 울퉁불퉁한 지면."
+    },
+    {
+      "term": "ATE",
+      "definition": "명령한 선속도에 대한 절대 추종 오차이며 단위는 m/s다. 낮을수록 좋다."
+    },
+    {
+      "term": "Oracle",
+      "definition": "privileged 정보에 직접 접근하는 정책으로, 학습 곡선에서 상한선으로 쓰인다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.182
+      },
+      "what": "DreamFLEX 학습 프레임워크와 배포까지의 경로.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 관측이 FEMNet(노란색)에 들어가고 그 추정값이 정책(파란색, 위)으로 간다. 가치 네트워크(파란색, 아래)는 privileged 상태를 보며 학습에만 쓰인다. 관절 목표는 PD 제어기를 거쳐 고장 난 시뮬레이션 로봇(회색) 또는 실제 로봇(녹색)으로 전달된다.",
+      "finding": "정책은 관측에 더해 추정한 속도, ==new:추정한 고장 벡터와 조절된 latent 벡터==를 입력받는다. FEMNet과 정책은 50 Hz로, PD 제어기는 200 Hz로 동작한다.",
+      "originalCaption": "Fig. 2. Overview of our proposed training framework, DreamFLEX. The framework consists of three main components: (a) learning a quadrupedal locomotion controller based on asymmetric actor-critic architecture, (b) randomly assigned joint failure scenarios, and (c) a failure estimation and modulation network (FEMNet) for estimating the failure vector, f_t, and modulating the latent embedding, z̃_t, for the policy network.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 3,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.061,
+        "x1": 0.912,
+        "y1": 0.183
+      },
+      "what": "왼쪽 앞다리 calf 관절에 모사한 두 가지 고장 유형.",
+      "howToRead": "(a) 행은 잠긴 관절이고 (b) 행은 약해진 모터다. 각 행의 오른쪽 이미지는 다리를 확대한 것이며 노란 선은 thigh와 calf, 빨간 점은 고장 난 관절이고 나머지 표시는 범례에 설명되어 있다.",
+      "finding": "잠긴 관절은 중심 각도 주변의 작은 허용 범위만 유지한다. 약해진 모터는 이상적인 명령보다 적은 토크를 낸다.",
+      "originalCaption": "Fig. 3. Examples of the fault scenarios in the front left calf joint of the quadrupedal robot: (a) locked joint and (b) weakened motor.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.512,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.159
+      },
+      "what": "FEMNet 내부 구조인 고장 추정과 조절.",
+      "howToRead": "노란색은 추정 모델이고 녹색은 조절 모델이다. 인코더가 관측 이력을 속도, 고장 벡터, latent 벡터로 바꾼다. 고장 벡터에서 γ1(곱셈)과 γ2(덧셈)가 만들어져 latent 벡터에 작용한다.",
+      "finding": "==new:고장 벡터가 latent 벡터의 스케일과 이동량을 정하며== 디코더는 조절되지 않은 latent 벡터로 다음 관측을 예측한다.",
+      "originalCaption": "Fig. 4. The architecture of FEMNet. (a) FEMNet jointly estimates the body linear velocity v_t, joint fault vector f_t, and latent vector z_t, and (b) modulates the latent vector based on the joint fault vector.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.062,
+        "x1": 0.914,
+        "y1": 0.254
+      },
+      "what": "시뮬레이션에서 모든 방법의 학습 곡선.",
+      "howToRead": "패널은 학습 반복에 따른 (a) 선속도 추종, (b) 지형 레벨, (c) 총 보상이며 값이 높을수록 좋다. 오른쪽 상자는 학습 후반부를 확대한 것이다. 파란 실선은 DreamFLEX이고 회색 점선은 oracle이다.",
+      "finding": "==result:DreamFLEX는 속도 추종과 지형 레벨에서 비교한 모든 방법보다 위에서 끝나며== oracle만 그보다 위에 있다. Kim et al.과 FT-Net은 보상 구성이 달라 (c)에서 제외했다.",
+      "originalCaption": "Fig. 5. Learning curves of the (a) linear velocity tracking, (b) terrain level, and (c) total rewards. The higher the value, the better the performance. As an upper bound performance, the oracle policy was trained by directly accessing the privileged information. Except for the oracle policy, DreamFLEX the blue solid line, outperforms all the compared algorithms.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.514,
+        "y0": 0.335,
+        "x1": 0.913,
+        "y1": 0.646
+      },
+      "what": "Gazebo에서 오른쪽 앞다리 calf 관절이 잠기는 보행.",
+      "howToRead": "시간은 8초에 걸쳐 왼쪽에서 오른쪽으로 흐르며 회색은 고장 전, 빨간색은 고장 후다. (a)는 발별 접촉, (b)는 FR calf의 추정 고장값과 실제 고장값, (c)는 명령 전진 속도, 실제 속도, 추정 속도를 보여 준다.",
+      "finding": "관절이 잠기면 추정 고장값이 급등하고 FR 발이 지면에 닿지 않게 되며 속도는 명령값 근처에 머문다.",
+      "originalCaption": "Fig. 6. Quantitative results of the transition from normal to fault conditions (locked FR calf joint) in the Gazebo simulator. Each graph shows the results of (a) foot contact, (b) joint fault vector estimation, and (c) velocity command tracking and estimation performance over 8 seconds.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.234,
+        "x1": 0.49,
+        "y1": 0.449
+      },
+      "what": "고장 상태의 실제 Go1이 다섯 가지 실외 지형을 걷는 모습.",
+      "howToRead": "지형마다 한 행이며 (a) 거친 자갈, (b) 미끄러운 나무뿌리, (c) 이산화된 단차, (d) 위로 오르는 계단, (e) 경사다. 시간은 왼쪽에서 오른쪽으로 흐른다. 빨간색은 고장 난 관절을 나타내며 (e)에서는 과열된 다리를 나타낸다. 분홍색은 충돌과 그에 맞춘 발 스윙 적응을 나타낸다.",
+      "finding": "로봇은 다섯 지형을 모두 통과한다. (e) 행은 인위적으로 가한 고장이 아니라 실제 과열 고장을 보여 준다.",
+      "originalCaption": "Fig. 7. Our controller successfully overcame numerous unstructured terrains with various fault situations in real-world: (a) rough gravel, (b) slippery tree root, (c) discretized step, (d) upstairs, and (e) slope terrains. The red dotted circle and shape indicate the fault joint and the overheated FR leg, respectively. The pink circle and arrow in (c), (d) indicate the collision with the obstacles and its foot swing adaptation to overcome, respectively.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.513,
+        "y0": 0.239,
+        "x1": 0.911,
+        "y1": 0.345
+      },
+      "what": "오른쪽 뒷다리 calf 모터가 약해진 상태로 걸은 실내 장애물 코스.",
+      "howToRead": "왼쪽 열은 코스를 3D와 번호가 붙은 위치의 지형 지도로 보여 준다. 오른쪽의 번호가 붙은 스냅샷은 해당 위치에서의 로봇을 보여 준다.",
+      "finding": "훈련에 없던 무른 지면이 있는데도 로봇은 단차, 요철, 무른 지면으로 이루어진 코스를 완주한다.",
+      "originalCaption": "Fig. 8. Our controller successfully overcame the indoor complex environment with the RR calf joint failure, i.e., weakened motor. (left column) 3D view and terrain map constructed using [43] and (right column) the snapshots of the robot.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "관절이 고장 난 뒤에도 사족보행 로봇은 험지를 계속 건널 수 있을까?",
+      "kind": "intro",
+      "lead": "학습 기반 제어기는 어려운 지형을 다루지만 대부분 모터가 정상이라고 가정하고 고장 허용 제어기는 어려운 지형에서 거의 시험되지 않았다. DreamFLEX는 고장을 명시적으로 추정하고 그에 맞춰 보행을 바꿔 두 가지를 모두 다루려 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "모터 과열이나 충격 뒤의 관절 잠김은 로봇을 넘어뜨리거나 로봇 자신과 주변을 손상시키고 사람의 도움을 필요로 하게 만들 수 있다. 험지와 긴 보행은 이런 고장의 가능성을 높인다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 기존 고장 허용 연구를 두 부류로 나눈다.\n\n- 시뮬레이션에서만 유망한 결과를 보인 메타 학습 및 강화학습 방법.\n- 실제 로봇에서 시험했지만 다양한 험지에 대한 근거가 제한적인 심층 강화학습 방법.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "DreamFLEX는 저자들의 이전 blind 보행 제어기인 DreamWaQ에서 출발한다. 여기에 ==new:관절이 고장 났는지와 어디가 고장 났는지에 대한 추정을 더하고 정책이 이를 이용해 보행을 적응시킨다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology of DreamFLEX",
+      "heading": "고장 난 관절을 추정한 뒤 정책의 입력을 그에 맞게 바꾼다",
+      "kind": "method",
+      "lead": "정책은 무작위로 정상이거나 고장 난 로봇에서 PPO로 학습하며 남은 다리로 걷도록 추가 보상을 받는다. FEMNet은 정책이 직접 측정할 수 없는 속도, 고장 벡터, 고장으로 조절된 latent 벡터를 제공한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 세 부분을 보여 준다. actor-critic 학습, 무작위 관절 고장, FEMNet이다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "정책의 입력, 출력, 보상"
+        },
+        {
+          "type": "text",
+          "md": "**입력.** 관측은 몸체 각속도, 투영된 중력, 속도 명령, 관절 각도, 관절 속도, 이전 행동으로 이루어진다. 정책은 실행 중 FEMNet이 추정하는 몸체 속도, 고장 벡터, latent 벡터도 받는다. 학습 중 가치 네트워크는 여기에 더해 실제 속도, 실제 고장 벡터, 외란, 지역 height map을 본다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**출력.** 행동은 기본 서 있는 자세의 관절 각도에 대한 오프셋이다. PD 제어기가 그 결과로 나온 목표를 관절 토크로 바꾼다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**보상.** 기본 과제 보상과 스타일 보상은 DreamWaQ에서 가져왔으며 고장 상황에서는 부자연스러운 보행을 낳았다. 저자들은 ==new:정상 다리와 고장 난 다리를 다르게 다루는 보상==을 추가했다. 정상 다리는 잘 디뎌야 하고 고장 난 다리는 가만히 있으며 지면에서 떨어져 있어야 한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "table": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "추가한 고장 허용 보상",
+          "columns": [
+            "보상",
+            "적용 대상",
+            "평가 내용",
+            "가중치"
+          ],
+          "rows": [
+            [
+              "Feet air time",
+              "정상 다리",
+              "목표 체공 시간 대비 체공 시간",
+              "1.5"
+            ],
+            [
+              "Foot clearance",
+              "정상 다리",
+              "수평 발 속도로 스케일한 발 높이 오차의 제곱",
+              "-0.5"
+            ],
+            [
+              "Raibert",
+              "정상 다리",
+              "수평 발 위치 오차의 제곱",
+              "-1 × 10^-5"
+            ],
+            [
+              "Faulty leg joint motion",
+              "고장 난 다리",
+              "목표 관절 각도에서 벗어난 편차의 제곱",
+              "-0.2"
+            ],
+            [
+              "Faulty leg contact",
+              "고장 난 다리",
+              "발 접촉력이 임계값을 넘으면 1",
+              "-0.1"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "**지형.** 커리큘럼은 매끄러운 지형, 거친 지형, 이산화된 지형, 계단 지형 순으로 쉬운 곳에서 어려운 곳으로 옮겨 간다. 세 다리 보행은 발을 끄는 쪽으로 수렴하기 쉬우며 이는 sim-to-real 격차를 키운다. 로봇이 다리를 들어 올리게 하려고 [0.04, 0.12] m 범위에서 높이 레벨이 열 개인 프랙탈 노이즈 지형을 추가했다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "시뮬레이션한 관절 고장"
+        },
+        {
+          "type": "text",
+          "md": "학습용 로봇은 각각 정상이거나 모든 관절 중에서 균등하게 뽑은 고장 관절을 하나 가진다. Fig. 3은 두 가지 고장 유형을 보여 준다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{locked: } q_{des,i}\\leftarrow \\mathrm{Clip}(q_{des,i},\\,q_{cen,i}\\pm q_{thr}),\\qquad \\text{weakened: } \\tau_i = k_\\tau\\cdot\\tau_i",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "q_{des,i}",
+              "meaning": "고장 난 관절 i의 목표 각도"
+            },
+            {
+              "symbol": "q_{cen,i}",
+              "meaning": "허용 범위의 중심 각도"
+            },
+            {
+              "symbol": "q_{thr}",
+              "meaning": "허용 범위의 반폭이며 예를 들어 0.05 rad"
+            },
+            {
+              "symbol": "\\tau_i",
+              "meaning": "고장 난 관절 i의 토크 명령"
+            },
+            {
+              "symbol": "k_\\tau",
+              "meaning": "토크 효율 계수이며 0에서 0.25까지"
+            }
+          ],
+          "purpose": "시뮬레이션에서 두 가지 고장을 만든다. 정상 관절은 목표 각도와 토크가 그대로 유지된다."
+        },
+        {
+          "type": "text",
+          "md": "관절 고장 벡터는 고장 난 관절에 1, 정상 관절에 0을 저장한다. 고장의 위치는 표시하지만 유형이나 심각도는 표시하지 않는다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "처음부터 전체 범위의 고장을 샘플링하면 학습이 불안정해질 수 있다. 그래서 고장 커리큘럼은 에피소드 과제 보상이 임계값을 넘을 때마다 범위를 넓힌다. 각 단계에서 잠금 각도 한계를 관절 한계까지 0.05 rad씩 늘리고 최소 토크 계수를 0까지 0.0125씩 낮춘다. 임계값과 시작 범위는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "6",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "FEMNet: 고장 추정과 조절"
+        },
+        {
+          "type": "text",
+          "md": "**추정.** Fig. 4(a)와 같이 인코더(512 × 256 × 128)가 N = 5인 짧은 관측 이력을 읽는다. 인코더는 몸체 속도, 관절 고장 벡터, latent 벡터를 출력한다. 디코더(64 × 128)는 latent 벡터로 다음 관측을 예측한다. ==new:기존 고장 허용 추정기는 고장 상태를 암묵적으로만 추론했다==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}_{FEM}=\\mathcal{L}_{est,f}+\\mathcal{L}_{est,v}+\\mathcal{L}_{VAE},\\qquad \\mathcal{L}_{est,f}=\\mathrm{BCE}(\\mathbf{f}_t,\\bar{\\mathbf{f}}_t)",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}_{FEM}",
+              "meaning": "FEMNet 전체 손실"
+            },
+            {
+              "symbol": "\\mathcal{L}_{est,f}",
+              "meaning": "고장 벡터 손실이며 binary cross entropy"
+            },
+            {
+              "symbol": "\\mathcal{L}_{est,v}",
+              "meaning": "추정한 몸체 속도와 실제 몸체 속도 사이의 평균 제곱 오차"
+            },
+            {
+              "symbol": "\\mathcal{L}_{VAE}",
+              "meaning": "재구성 손실(MSE)과 latent 손실(KL divergence)의 합"
+            },
+            {
+              "symbol": "\\mathbf{f}_t",
+              "meaning": "추정한 관절 고장 벡터"
+            },
+            {
+              "symbol": "\\bar{\\mathbf{f}}_t",
+              "meaning": "시뮬레이터가 제공하는 실제 관절 고장 벡터"
+            }
+          ],
+          "purpose": "FEMNet이 고장, 속도, 예측적 latent 벡터를 함께 추정하도록 학습시킨다."
+        },
+        {
+          "type": "text",
+          "md": "**조절.** 작은 네트워크(64 × 64)가 고장 벡터를 받아 스케일과 이동량을 출력한다. 이는 Fig. 4(b)에 나와 있다. ==new:이 값들이 latent 벡터를 고장 위치에 따라 변환한 뒤== 정책에 전달한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\mathbf{z}}_t=\\gamma_1\\cdot\\mathbf{z}_t+\\gamma_2",
+          "number": "9",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{z}_t",
+              "meaning": "인코더가 내놓은 latent 벡터"
+            },
+            {
+              "symbol": "\\tilde{\\mathbf{z}}_t",
+              "meaning": "정책에 전달되는 조절된 latent 벡터"
+            },
+            {
+              "symbol": "\\gamma_1,\\gamma_2",
+              "meaning": "고장 벡터로 계산한 스케일과 이동량"
+            }
+          ],
+          "purpose": "고장 위치가 정책의 행동을 바꾸게 하고 그에 따라 보행도 바뀌게 한다."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experiments",
+      "heading": "명시적 고장 추정이 도움이 되며 실제 로봇에서도 동작할까?",
+      "kind": "experiment",
+      "lead": "DreamFLEX는 시뮬레이션에서 12개 고장 사례 중 한 곳을 제외하고 기존 방법 두 가지와 ablation 두 가지보다 속도를 잘 추종한다. 고장 상태로 실제 험지도 걷지만 그 근거는 정성적이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Kim et al. [26]",
+              "definition": "공개된 보상과 암묵적 관절 상태 추정기를 teacher-student 방식으로 학습했다."
+            },
+            {
+              "name": "FT-Net [27]",
+              "definition": "공개된 1D CNN adaptor와 보상."
+            },
+            {
+              "name": "DreamFLEX w/o joint fault vector",
+              "definition": "고장 추정도 조절도 없으며 추정기는 DreamWaQ와 같다."
+            },
+            {
+              "name": "DreamFLEX w/o modulation",
+              "definition": "고장 벡터를 추정하지만 정책에 그대로 전달만 한다."
+            },
+            {
+              "name": "DreamFLEX",
+              "definition": "전체 방법. privileged 정보를 가진 oracle은 학습 곡선에만 추가했다."
+            },
+            {
+              "name": "학습",
+              "definition": "Isaac Gym에서 병렬 Unitree Go1 로봇 4,096대로 PPO를 사용했으며 NVIDIA A5000에서 약 두 시간 걸렸다. 모든 방법이 환경, 커리큘럼, 고장, 하이퍼파라미터를 공유하며 고유수용 감각만 사용한다."
+            },
+            {
+              "name": "추종 시험",
+              "definition": "Isaac Gym에서 로봇 100대가 최대 높이 진폭 0.12 m인 프랙탈 노이즈 지형에서 10초 동안 1.0 m/s로 전진한다."
+            },
+            {
+              "name": "고장 사례",
+              "definition": "기본 각도로 잠긴 관절 또는 토크 계수 0.0인 약해진 모터이며 각각 앞다리 또는 뒷다리의 hip, thigh, calf에 적용한다. 이렇게 12개 사례가 된다."
+            },
+            {
+              "name": "지표",
+              "definition": "선속도의 절대 추종 오차(ATE)이며 단위는 m/s이고 낮을수록 좋다."
+            },
+            {
+              "name": "전이 시험",
+              "definition": "Gazebo에서 0.7 m/s로 전진하는 중에 FR calf 관절을 잠근다. 시뮬레이터의 ground truth와 비교했다."
+            },
+            {
+              "name": "실제 로봇",
+              "definition": "Jetson Xavier NX를 탑재한 Unitree Go1이며 fine-tuning은 없고 고정된 고장 파라미터는 같다. 성공률과 추종 오차는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "시뮬레이션 학습"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 학습 곡선을 보여 준다. ==result:DreamFLEX는 속도 추종과 지형 레벨에서 비교한 모든 방법보다 위에서 끝나며== oracle만 더 낫다. 총 보상도 두 ablation보다 높다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "고장 관절이 있을 때의 명령 추종"
+        },
+        {
+          "type": "results",
+          "title": "절대 속도 추종 오차(m/s, 낮을수록 좋음)",
+          "columns": [
+            "고장",
+            "Kim et al.",
+            "FT-Net",
+            "w/o fault vector",
+            "w/o modulation",
+            "DreamFLEX"
+          ],
+          "rows": [
+            [
+              "잠김, 앞 hip",
+              "0.3143",
+              "0.2634",
+              "0.2745",
+              "0.2082",
+              "0.1581"
+            ],
+            [
+              "잠김, 앞 thigh",
+              "0.3965",
+              "0.3300",
+              "0.2981",
+              "0.2620",
+              "0.1761"
+            ],
+            [
+              "잠김, 앞 calf",
+              "0.4062",
+              "0.2701",
+              "0.2068",
+              "0.2397",
+              "0.1587"
+            ],
+            [
+              "잠김, 뒤 hip",
+              "0.3341",
+              "0.2694",
+              "0.2488",
+              "0.2533",
+              "0.1300"
+            ],
+            [
+              "잠김, 뒤 thigh",
+              "0.3169",
+              "0.2988",
+              "0.2516",
+              "0.2698",
+              "0.1539"
+            ],
+            [
+              "잠김, 뒤 calf",
+              "0.3921",
+              "0.3184",
+              "0.4070",
+              "0.2755",
+              "0.1407"
+            ],
+            [
+              "약해짐, 앞 hip",
+              "0.3952",
+              "0.2884",
+              "0.2750",
+              "0.2493",
+              "0.2032"
+            ],
+            [
+              "약해짐, 앞 thigh",
+              "0.4052",
+              "0.2593",
+              "0.2992",
+              "0.2511",
+              "0.1783"
+            ],
+            [
+              "약해짐, 앞 calf",
+              "0.3165",
+              "0.2738",
+              "0.2078",
+              "0.2304",
+              "0.2021"
+            ],
+            [
+              "약해짐, 뒤 hip",
+              "0.4599",
+              "0.2915",
+              "0.2480",
+              "0.2074",
+              "0.1832"
+            ],
+            [
+              "약해짐, 뒤 thigh",
+              "0.3789",
+              "0.2625",
+              "0.2510",
+              "0.2737",
+              "0.2419"
+            ],
+            [
+              "약해짐, 뒤 calf",
+              "0.3356",
+              "0.2916",
+              "0.4065",
+              "0.1904",
+              "0.2172"
+            ],
+            [
+              "평균",
+              "0.3710",
+              "0.2848",
+              "0.2812",
+              "0.2426",
+              "0.1786"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 12,
+              "col": 5,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:평균 오차는 0.1786 m/s로 고장 벡터가 없는 버전(0.2812)보다 36.49% 낮다==. 조절 없이 고장만 추정하면 0.2426이므로 두 구성 요소 모두 기여한다. ==caveat:뒤쪽 calf 모터가 약해진 경우에는 조절 없는 버전이 더 낫다. 0.1904 대 0.2172다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "III",
+              "page": 5
+            },
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이점은 잠긴 관절에서 가장 뚜렷하다. 약해진 모터에서는 일부 사례에서 차이가 작으며 앞 calf(고장 벡터가 없는 버전의 0.2078 대 0.2021)와 뒤 thigh(0.2510 대 0.2419)가 그렇다.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "보행 중 발생한 고장"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6에서 로봇은 약 4초에 FR calf 관절이 잠기기 전까지 정상적으로 trot 한다. 그 전에는 추정 고장값이 낮게 유지되며 짧게 ~0.15까지 치솟기도 한다(Fig. 6). ==result:관절이 잠긴 뒤 추정값은 실제값 1 가까이 올라가고 로봇은 나머지 세 다리로 걷는다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "속도 추종 오차는 고장 직후 약간 커졌다가 이후 작게 유지된다. 추정 속도는 실제 속도를 따라간다. ==caveat:이는 한 가지 고장 유형으로 한 번 실행한 결과이며 감지 지연과 정확도는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "실제 로봇"
+        },
+        {
+          "type": "text",
+          "md": "FEMNet과 정책은 온보드에서 50 Hz로, PD 제어기는 200 Hz로 Kp = 28.5, Kd = 0.72에서 동작한다. Fig. 7은 자갈, 미끄러운 뿌리, 단차, 계단, 경사를 보여 준다. ==result:관절이 고장 난 상태로 로봇은 10 cm 단차와 15 cm 계단을 오른다==. 저자들은 이를 정상 상태에서도 작은 사족보행 로봇에게 어렵다고 말한다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "여름철 시험 중 오른쪽 앞다리 모터가 과열되어 의도하지 않았는데도 꺼졌다. ==result:제어기는 인위적으로 가한 고장뿐 아니라 이 실제 고장도 감지하고 계속 걸었다==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8의 실내 코스는 Quadruped Robot Challenge 경기장에서 착안했으며 단차, 요철, 무른 지면이 있다. 로봇은 RR calf 모터가 약해진 상태로 이를 완주하며 ==result:변형되는 지면은 학습에 전혀 포함되지 않았다==. ==caveat:실제 시험에는 시행 횟수도 다른 제어기와의 비교도 없다==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "고장을 인식하는 보행은 동작하며 추가 하드웨어 지원이 다음 과제다",
+      "kind": "conclusion",
+      "lead": "저자들은 DreamFLEX가 시뮬레이션에서 기존 방법을 앞서고 다양한 지형의 실제 로봇에서도 실용적이라고 결론짓는다. 더 높은 견고성을 위해 manipulator 같은 하드웨어를 추가할 계획이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "향후 과제는 제어기를 manipulator 같은 추가 하드웨어로 확장해 동적 환경에서 로봇이 고장에 더 잘 대처하게 하는 것이다. 논문은 방법의 실패 사례나 한계를 논의하지 않는다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "관절별 명시적 고장 플래그는 시뮬레이션에서 지도하기 쉬우며 정책과 운용자 모두에게 읽을 수 있는 신호를 준다.",
+    "고장 플래그로 latent 벡터의 스케일과 이동량을 정하면 플래그를 정책에 전달만 하는 경우보다 평균 오차가 0.2426에서 0.1786 m/s로 낮아진다.",
+    "고장 난 다리에는 별도의 보상이 필요하다. 정상 다리가 제대로 디디는 동안 고장 난 다리는 가만히 지면에서 떨어져 있게 한다.",
+    "세 다리 정책은 발을 끄는 경향이 있다. 로봇으로 옮기기 전에 프랙탈 노이즈 지형으로 발 clearance를 강제한다.",
+    "고장 심각도를 점진적으로 넓히면 처음부터 전체 범위를 쓸 때 나타나는 불안정한 학습을 피할 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "저자들은 동적 환경에서 제어기를 더 견고하게 만들기 위해 manipulator 같은 하드웨어를 추가할 계획이다.",
+      "by": "author"
+    },
+    {
+      "text": "실제 로봇 결과는 정성적이다. 하드웨어에서는 성공률, 시행 횟수, 추종 오차, baseline이 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "고장 추정은 단독으로 평가되지 않았다. 정확도, 오경보, 감지 지연이 빠져 있으며 한 관절에 대한 Gazebo 실행 한 번만 제시된다.",
+      "by": "reading"
+    },
+    {
+      "text": "비교에서 유일한 지표는 추종 오차다. 낙상은 보고되지 않았고 로봇 100대 사이의 편차나 학습 seed 사이의 편차도 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "학습은 고장 관절 하나만 두고 설명된다. 여러 고장이 동시에 일어나는 경우는 체계적으로 시험되지 않았으며 과열된 다리는 일화 하나일 뿐이다.",
+      "by": "reading"
+    },
+    {
+      "text": "시뮬레이션 시험은 고장 유형마다 고정된 설정 하나(기본 각도, 토크 0)만 쓰므로 다른 잠금 각도와 부분적 토크 손실은 시험되지 않았다. 정상 로봇의 성능과도 비교하지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "초록은 DreamFLEX가 시뮬레이션과 실제 환경에서 기존 방법을 능가한다고 말하지만 실제 로봇에서 시험한 다른 방법은 없다.",
+    "Section III-B는 DreamFLEX가 고장 시나리오와 관계없이 다른 방법을 능가한다고 말하지만 Table III에서 뒤쪽 calf 모터가 약해진 경우에는 조절 없는 버전이 더 낫다(0.1904 대 0.2172).",
+    "개선은 \"up to 36.49% on average\"로 서술된다. 이 수치는 평균의 차이(0.2812에서 0.1786)와 일치하므로 최댓값이 아니라 평균이다.",
+    "Fig. 5에서는 조절 없는 버전이 고장 벡터 없는 버전보다 아래에서 끝나지만 Table III은 평균 추종 오차에서 둘의 순위를 반대로 매긴다(0.2426 대 0.2812). 논문은 이에 대해 언급하지 않는다.",
+    "Fig. 5의 세 패널 모두 축 라벨이 \"Episodic reward\"이지만 패널 (b)는 지형 레벨을 보여 준다.",
+    "중심 관절 각도는 본문과 Eq. 3에서 q_cen이고 Fig. 3의 범례에서는 q_des,i이다.",
+    "관측 이력은 N = 5인 o_t에서 o_(t-N)까지로 쓰여 여섯 프레임이 되며 본문은 다섯 개를 쓰는지 여섯 개를 쓰는지 밝히지 않는다."
+  ]
+}

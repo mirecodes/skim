@@ -1,0 +1,798 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "AcL trains one teacher policy per fault case and ==new:uses the teachers' actions as a style reward, not as targets to copy==, so a single student policy learns all limping gaits. A Unitree Go2 with torque-free joints ==result:switches from normal to limping gait and back without an external command==, but ==caveat:the paper reports no success rates or baseline comparison==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A quadruped whose motors lose power must change its gait at once. Most earlier learned controllers handle one faulty joint, switch gaits abruptly, or ignore the return to normal walking once the fault clears.",
+    "proposal": "Eleven teacher policies are trained separately, one for normal walking and ten for faulty legs. ==new:A student with a fault-classifying encoder and an action decoder is rewarded for resembling the matching teacher==, alongside regularization rewards for stability.",
+    "validation": "Teachers are checked in Gazebo and the student is deployed on a Unitree Go2. ==result:The robot limps, recovers its normal gait and resists kicks and pushes==. ==caveat:The abstract limits hardware tests to single- and double-joint faults, not the claimed four==."
+  },
+  "contributions": [
+    "One policy that walks with ==new:up to four torque-free joints spread over one or two legs==, and returns to normal walking when the fault clears.",
+    "A teacher-student scheme in which ==new:several fault-specific teachers shape the student through style rewards== instead of strict imitation.",
+    "An actor split into an encoder that outputs a four-bit fault label and a decoder that outputs actions, trained with separate updates."
+  ],
+  "terms": [
+    {
+      "term": "Torque-losing fault",
+      "definition": "A joint whose motor output torque is set to zero, in simulation and on the robot. The joint swings freely; it is not locked."
+    },
+    {
+      "term": "Fault case",
+      "definition": "One of 11 situations: normal (Case 0), one faulty leg (Cases 1-4) or two faulty legs (Cases 5-10). Each has its own teacher."
+    },
+    {
+      "term": "Fault label",
+      "definition": "A four-digit binary code for the fault case. The encoder predicts it and the decoder receives it with the observation."
+    },
+    {
+      "term": "Style reward",
+      "definition": "Reward for similarity between the student's action and the action of the teacher for the current fault case. It has a scale part and a direction part."
+    },
+    {
+      "term": "Regularization reward",
+      "definition": "Reward terms in the student's training for stable motion and smooth transitions. The teachers were not trained for gait transitions. The individual terms are not listed."
+    },
+    {
+      "term": "AMP",
+      "definition": "Adversarial Motion Prior, an earlier method that rewards similarity to reference motions such as those of a real dog. It motivated AcL."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal Policy Optimization, the reinforcement learning algorithm used for the teachers and the student's decoder."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.182,
+        "x1": 0.913,
+        "y1": 0.585
+      },
+      "what": "The policy on a real Go2: gait changes, load carrying and a kick.",
+      "howToRead": "Panel (a) runs left to right from normal to limping to normal. Panel (b) shows a change from a front-left to a front-right fault. Panel (c) shows an unattached load of about 1 kg, and panel (d) an external push.",
+      "finding": "==result:One policy covers normal walking, limping and the changes between them== on hardware.",
+      "originalCaption": "Fig. 1. We propose a deep reinforcement learning controller that ensures stable and robust locomotion for a quadruped robot, even when multiple joints experience control failures. The joint faults are enabled by setting the control torque to zero (the thigh and knee joints of the left-rear leg for the figure's case). (a) The quadruped is capable of seamlessly transitioning between a normal gait and a fault-tolerant limping gait, depending on whether the affected joints are functioning or faulted. (b) Quadruped can achieve adaptively transition not only between normal and limping gaits but also among different limping gaits. (c) The limping gait demonstrates smooth walking that keeps an unattached load stable. (d) This approach also demonstrates strong adaptability and robustness even in the presence of external disturbances during the limping gait.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.062,
+        "x1": 0.914,
+        "y1": 0.457
+      },
+      "what": "The AcL training framework with teachers, student and rewards.",
+      "howToRead": "Orange (a) holds the 11 teachers. Green (b) is the student: the observation enters the RNN encoder, and its label joins the observation as input to the MLP decoder. Grey (c) compares the student action a with the teacher action a* to form the reward.",
+      "finding": "The teachers guide the student's actions through the reward, and their data also pre-trains the encoder. ==new:No teacher weights are copied and no action is enforced==.",
+      "originalCaption": "Fig. 2. Overview of the proposed AcL framework — a teacher-student approach for learning multiple gaits within a single policy network. (a) The teacher policies are trained separately, each corresponding to a different fault scenario. (b) The student policy backbone uses an encoder-decoder architecture, with both the encoder and decoder trained online, but with separate parameter updates. The encoder is pre-trained using a supervised method with the datasets collected from training the teacher policies, while the decoder is pre-trained via reinforcement learning. Both encoder and decoder will be trained together online to further improve the performance. (c) The rewards consist of two components: style rewards, based on the similarity between the teacher and student policies, and regularization rewards, aimed at ensuring robust locomotion. The trained agent can autonomously and smoothly switch between different fault scenarios.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.489,
+        "y1": 0.458
+      },
+      "what": "Snapshots of the 11 teacher gaits in Gazebo.",
+      "howToRead": "Each row is one case and time runs left to right. The groups are normal, single-leg fault and dual-leg fault.",
+      "finding": "With one faulty leg the robot lifts it and stands on the other three. With two, both faulty legs are lifted, and in some rows the body becomes nearly upright.",
+      "originalCaption": "Fig. 3. Quadruped with teacher policies deployed in Gazebo for all 11 cases.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.516,
+        "y0": 0.073,
+        "x1": 0.898,
+        "y1": 0.326
+      },
+      "what": "Similarity of the student to the normal teacher and to the fault teacher over time.",
+      "howToRead": "One panel per faulty leg. Red is similarity to the normal teacher, blue to the matching fault teacher, and bold lines are means over six joint combinations. The fault starts at step 300 and ends at step 600.",
+      "finding": "==result:The matching teacher changes at the fault and again at recovery==: red drops from ~100 to ~30 and blue rises to ~100 (Fig. 4).",
+      "originalCaption": "Fig. 4. Style reward evolution during locomotion tasks under fault conditions, indicating the switching of gait patterns. Blue curves: style rewards evaluated between the learned policy and the teacher police of the corresponding faulty case; Red curves: style rewards evaluated between the learned policy and the teacher policy of the normal case. Faults are introduced at step 300 and removed at step 600. For each leg, with one or two faulty joints, there are six possible fault scenarios. Reward values are generated for all scenarios, and the mean values are represented by bold curves.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.06,
+        "x1": 0.913,
+        "y1": 0.19
+      },
+      "what": "Which rewards matter for which teacher.",
+      "howToRead": "Columns are reward types and rows are fault cases. Darker means a larger weight. FL, FR, RL and RR are the front-left, front-right, rear-left and rear-right legs.",
+      "finding": "Each group needs a different mix. Base height stands out when both front or both rear legs fail, and symmetry matters mainly for normal walking.",
+      "originalCaption": "Fig. 5. Reward design for teacher policy training. The color intensity represents the relative significance of each reward in shaping the gait — darker shades indicate higher importance and larger weights.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.228,
+        "y0": 0.066,
+        "x1": 0.775,
+        "y1": 0.304
+      },
+      "what": "Body rotation and translation before, during and after a fault.",
+      "howToRead": "Left: roll, pitch and yaw angular velocity. Right: change of the x, y and z coordinates. The fault lasts from step 300 to step 600.",
+      "finding": "Motion stays bounded and settles after the fault. ==caveat:Pitch rate swings to ~±7 during the fault (Fig. 6)==, far more than roll or yaw.",
+      "originalCaption": "Fig. 6. Rotation stability and translation stability of quadruped during a locomotion task with joint faults. Faults are introduced at step 300 and released at step 600. The stable evolution of the angular velocities and linear velocities indicate overall system stability.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is one policy for many joint faults hard to learn?",
+      "kind": "intro",
+      "lead": "Each fault changes the robot's kinematics and calls for its own gait, so one policy trained on everything tends to mix gaits up. AcL learns the gaits separately and then combines them in one student.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robust locomotion policies are usually trained for difficult terrain, not for motors that stop working. The authors see three gaps in earlier fault-tolerant work:\n\n- Most methods handle a single failed motor.\n- The change from normal to limping gait is often abrupt.\n- The return to normal walking after recovery is neglected.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two simple solutions have drawbacks. A single model trained on all faults may produce gaits that do not fit the fault, above all when two legs fail. Separate policies need an estimator or a person to choose between them.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AcL takes the idea of a similarity reward from AMP, but ==new:the reference is the action of a trained teacher, not a recorded motion==. Fig. 1 shows the resulting behavior on the robot.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Earlier fault-tolerant controllers stop at simple faults",
+      "kind": "related",
+      "lead": "Teacher-student learning is common for quadrupeds, mostly to move from privileged to limited observations. Fault-tolerant versions have dealt mainly with one faulty joint.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "In the usual teacher-student setup, a teacher trained with privileged simulator data guides a student that sees only what the real robot can measure. Massively parallel simulation has made this training fast.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The closest fault-tolerant methods are:\n\n- Anne et al. [1]: model-based RL for fast adaptation to jammed motors or a missing leg.\n- Hou et al. [8]: multi-task learning for joint power loss and joint locking.\n- Liu et al. [13]: teacher-student training for one faulty joint.\n- Wu et al. [26], ADAPT: any single one of 12 joints locked.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AcL targets ==new:up to four torque-free joints in one or two legs at the same time==. None of the earlier methods is run as a baseline.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methods",
+      "heading": "Many teachers, one student, guided by reward instead of imitation",
+      "kind": "method",
+      "lead": "The student reads ten steps of proprioception, classifies the fault and outputs an action. During training, the teacher for the current fault supplies a reference action that is turned into reward.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Two training stages"
+        },
+        {
+          "type": "text",
+          "md": "As Fig. 2 shows, the first stage trains one teacher per case. Each is a three-layer MLP with its own rewards and tuning. The second stage trains the student. Its network differs from the teachers', so weights cannot be copied, and ==new:the teachers shape its actions through style rewards, not strict imitation==. Data collected from the teachers also pre-trains the encoder.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Input: proprioception only"
+        },
+        {
+          "type": "text",
+          "md": "The input holds signals from onboard sensors, the velocity command and the previous action. No camera or state estimator is needed. One time step has 45 values, and the encoder receives the last 10 steps.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "1-2",
+              "page": 4
+            },
+            {
+              "table": "I",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{Input}=\\begin{bmatrix} o_{\\text{proprioceptive}}^{\\top} & c^{\\top} & a_{\\text{previous}}^{\\top}\\end{bmatrix}^{\\top},\\qquad o_{\\text{proprioceptive}}=\\begin{bmatrix}\\omega_{\\text{base}}^{\\top} & g^{\\top} & p_{\\text{DoF}}^{\\top} & \\omega_{\\text{DoF}}^{\\top}\\end{bmatrix}^{\\top}",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "\\omega_{\\text{base}}",
+              "meaning": "angular velocity of the base link, 3 values"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravity vector, 3 values"
+            },
+            {
+              "symbol": "p_{\\text{DoF}}",
+              "meaning": "joint positions, 12 values"
+            },
+            {
+              "symbol": "\\omega_{\\text{DoF}}",
+              "meaning": "joint velocities, 12 values"
+            },
+            {
+              "symbol": "c",
+              "meaning": "velocity command, 3 values"
+            },
+            {
+              "symbol": "a_{\\text{previous}}",
+              "meaning": "action from the previous step, 12 values"
+            }
+          ],
+          "purpose": "Defines everything the student sees at one time step. The fault itself is not an input at deployment and must be inferred."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Processing: encoder for the fault, decoder for the action"
+        },
+        {
+          "type": "text",
+          "md": "The encoder is a recurrent network that outputs the four-bit fault label. The label is joined to the observation and passed to the decoder, an MLP that outputs the action. The two parts are trained with separate updates, because learning fault recognition and gaits together by RL is hard.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Student training has three steps:\n\n1. The encoder is pre-trained by supervised learning on data collected from the teachers, covering all 11 cases.\n2. The decoder is pre-trained by RL with the true fault label as input, while the state switches between normal and faulty.\n3. Both are trained together online. The encoder keeps learning from the true fault type and the decoder from RL.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Output objective: similar to the teacher, but stable"
+        },
+        {
+          "type": "text",
+          "md": "Two style rewards compare the student action with the reference action. The scale reward asks for the same amplitude. The direction reward uses cosine similarity, which helps early in training, when hard gaits such as walking with two faulty legs earn little reward.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "3-4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\text{scale}}=e^{-\\lVert a-a^{*}\\rVert},\\qquad r_{\\text{direction}}=e^{\\frac{a\\cdot a^{*}}{\\lVert a\\rVert\\,\\lVert a^{*}\\rVert}}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "a",
+              "meaning": "action taken by the student"
+            },
+            {
+              "symbol": "a^{*}",
+              "meaning": "reference action from the teacher of the current fault case"
+            }
+          ],
+          "purpose": "Style rewards. The first rewards a small Euclidean distance to the teacher action, the second a matching direction."
+        },
+        {
+          "type": "text",
+          "md": "The teachers were trained on flat ground, from a static pose, with a fixed fault. They therefore know nothing about gait changes or uneven terrain. Regularization rewards fill this gap, but their terms are not reported.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_{1}r_{\\text{scale}}+c_{2}r_{\\text{direction}}+c_{3}r_{\\text{regularization}}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "total reward of the student"
+            },
+            {
+              "symbol": "r_{\\text{scale}},\\,r_{\\text{direction}}",
+              "meaning": "the two style rewards"
+            },
+            {
+              "symbol": "r_{\\text{regularization}}",
+              "meaning": "rewards for stable motion and smooth transitions"
+            },
+            {
+              "symbol": "c_{1},c_{2},c_{3}",
+              "meaning": "weights; c1 = 100, c2 = 5, c3 not reported"
+            }
+          ],
+          "purpose": "The objective for the decoder. It trades similarity to the teacher against stability."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experiments",
+      "heading": "Does the student switch gaits on its own and stay upright?",
+      "kind": "experiment",
+      "lead": "The student changes to the matching gait at the fault and back at recovery, and it works on a real Go2. The evidence is plots, photos and descriptions; success rates, tracking errors and trial counts are not reported.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Environment and training"
+        },
+        {
+          "type": "text",
+          "md": "All policies are trained with PPO in Isaac Gym. Teacher rewards penalize contact of the faulty leg, reward lifting it, keep the body high and promote contact of the healthy legs. Fig. 5 shows how their weights differ between cases.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "For the student, the faulty joints change at random every 300 simulation steps, and the teacher changes with them. The time step is not an input, so the policy cannot learn the schedule. Friction, base mass and motor output are randomized, and the robot is pushed at intervals.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 6
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Teachers",
+              "definition": "11 separate policies, tested in Gazebo and reported to work on the real robot without further adaptation."
+            },
+            {
+              "name": "AcL student",
+              "definition": "The single policy with encoder, style rewards and regularization rewards, deployed on a Unitree Go2."
+            },
+            {
+              "name": "Ablations",
+              "definition": "Three variants: without style rewards (teacher training rewards used instead), without regularization rewards, and without the encoder. Other settings are identical."
+            },
+            {
+              "name": "Fault",
+              "definition": "Motor torque of the chosen joints set to zero. In the plots it starts at step 300 and ends at step 600."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Similarity to the normal and fault teachers, body angular velocity and coordinate change. Success rate and velocity tracking error are not reported."
+            },
+            {
+              "name": "External baselines",
+              "definition": "None."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Teacher gaits"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the teachers in Gazebo. The normal gait is a trot. With one faulty leg, the three healthy feet form a triangular support. With two, both faulty legs are lifted.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Switching without a command"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 tracks which teacher the student resembles. At the fault, similarity to the normal teacher falls from ~100 to ~30 (Fig. 4) while similarity to the fault teacher rises; at recovery this reverses. ==result:The gait changes promptly in both directions with no upper-level command==. ==caveat:Only single-leg faults are plotted==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Stability and disturbances"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows body motion through one fault. ==result:Angular velocities stay bounded and return to their earlier level after the fault==. ==caveat:Pitch rate still oscillates to ~±7 during limping (Fig. 6)==. The plot gives no units and the fault case is not named.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "On the real robot, the policy also walks on uneven terrain, recovers from kicks and pushes, and ==result:changes gait while carrying an unsecured parcel without dropping it==. ==caveat:Push force and number of trials are not reported==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Ablations"
+        },
+        {
+          "type": "results",
+          "title": "What fails when a component is removed (qualitative)",
+          "columns": [
+            "Variant",
+            "Outcome in the text",
+            "Outcome in Fig. 7"
+          ],
+          "rows": [
+            [
+              "Without style rewards",
+              "Gaits differ from the teachers and cannot be transferred to the real robot",
+              "Larger sim-to-real gap; cannot walk stably in the real world"
+            ],
+            [
+              "Without regularization rewards",
+              "Cannot learn locomotion when faults are enabled",
+              "Less stable during gait transitions"
+            ],
+            [
+              "Without encoder",
+              "Cannot identify the fault case; fails when faults are enabled",
+              "Cannot recognize and adapt to different gait patterns"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "figure": "7",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:All three variants do worse than the full method==, which supports the design. ==caveat:The comparison is descriptive, with no numbers or learning curves==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "A modular recipe that could take in other skills",
+      "kind": "conclusion",
+      "lead": "The authors conclude that style rewards and the encoder-decoder actor combine fault-specific gaits in one policy. They expect the same recipe to work for terrain skills, but do not test it.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Because each teacher is tuned alone, gaits can be improved one at a time. The authors suggest adding teachers for stairs, slopes or stepping stones, so that the student recognizes the terrain and adapts.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The teacher can be any controller that outputs position commands. A model-based controller could therefore serve as a teacher and pass on more symmetric motions.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "Network sizes and randomization ranges",
+      "kind": "appendix",
+      "lead": "The networks are small and use a history of ten steps. The tables omit the regularization weight and most units.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "Student network and training settings",
+          "columns": [
+            "Setting",
+            "Value"
+          ],
+          "rows": [
+            [
+              "Input time sequence length S",
+              "10"
+            ],
+            [
+              "Encoder dims",
+              "[512,512,512]"
+            ],
+            [
+              "Encoder input dim",
+              "[1,10,45]"
+            ],
+            [
+              "Encoder output dim",
+              "[4]"
+            ],
+            [
+              "Decoder dims",
+              "[512,256,128]"
+            ],
+            [
+              "Decoder input dim",
+              "[1,49]"
+            ],
+            [
+              "Critic network dims",
+              "[512,256,128]"
+            ],
+            [
+              "Number of environments N",
+              "3456"
+            ],
+            [
+              "Training iterations",
+              ">5000"
+            ],
+            [
+              "Reward scale c1",
+              "100"
+            ],
+            [
+              "Reward scale c2",
+              "5"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 7
+          }
+        },
+        {
+          "type": "results",
+          "title": "Domain randomization for the student",
+          "columns": [
+            "Setting",
+            "Value (units not reported)"
+          ],
+          "rows": [
+            [
+              "Friction range",
+              "[0.5,1.25]"
+            ],
+            [
+              "Base mass range",
+              "[-1.0,1.0]"
+            ],
+            [
+              "Push forces velocity",
+              "1.0"
+            ],
+            [
+              "Push forces interval",
+              "15"
+            ],
+            [
+              "Fault switch steps (printed as \"False switch steps\")",
+              "300"
+            ],
+            [
+              "Motor output range",
+              "[0.8,1.2]"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The decoder input of 49 values is the 45-value observation plus the four-bit label. The type of recurrent cell is not reported.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "When behaviors need conflicting rewards, train one teacher per behavior and pass them on through a similarity reward.",
+    "A separate amplitude and direction reward gives a useful signal early on, when the student is still far from the teacher.",
+    "Supervised fault classification from a short proprioceptive history can replace an external fault estimator or gait selector.",
+    "Switching faults during training, without giving the policy a clock, is how the student learns transitions in both directions.",
+    "Treat the results as a demonstration: there are no numbers to compare a new method against."
+  ],
+  "limitations": [
+    {
+      "text": "The abstract reports real-robot tests for single- and double-joint faults only. Walking with three or four faulty joints is not documented on hardware.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no external baseline, although several fault-tolerant methods are cited.",
+      "by": "reading"
+    },
+    {
+      "text": "Success rate, fall rate, velocity tracking, encoder accuracy and detection delay are not reported, so failures would not be visible.",
+      "by": "reading"
+    },
+    {
+      "text": "The switching plots cover single-leg faults only. The harder dual-leg faults are shown for the teachers in Gazebo, not in the student's plots.",
+      "by": "reading"
+    },
+    {
+      "text": "Faults are always a clean loss of torque. Locked joints, partial power loss and sensor faults are not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "The regularization terms, their weight c3 and the teacher reward scales are missing, so the training cannot be reproduced from the paper.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Without regularization rewards, the text says the robot cannot learn locomotion with faults, while Fig. 7 says only that it is less stable during gait transitions.",
+    "Section IV-B cites Fig. 1(b) for kicks and pushes, but the disturbance is shown in Fig. 1(d).",
+    "The legend of Fig. 5 calls both RL and RR \"Left Rear Leg Fault\"; RR should be the right rear leg.",
+    "Fig. 2 seems to pair Case 10, a dual-leg fault, with the label 1111. The meaning of the four bits is never defined, and at most two legs are faulty.",
+    "The caption of Fig. 6 speaks of linear velocities, but the right-hand plots are titled coordinate smoothness and show coordinate changes.",
+    "In Fig. 4 the matching teacher's curve sits flat at about 100, the maximum of the weighted scale reward (c1 = 100). That would mean an exact match, which Section III-D calls unlikely; any normalization is not explained.",
+    "The text speaks of 11 fault cases, but one of them is the normal case."
+  ]
+}

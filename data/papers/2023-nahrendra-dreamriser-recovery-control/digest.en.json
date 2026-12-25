@@ -1,0 +1,658 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "DreamRiser is a single learned policy that stands a fallen quadruped up again, using ==new:a terrain estimate inferred only from proprioception==. In simulation, ==result:success on level-5 stairs is ~81% (Fig. 2) against ~51% (Fig. 2) for a policy without that estimate==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "Quadrupeds still fall in cluttered places where nobody can set them upright. Earlier learned recovery controllers were designed for and shown on mostly flat ground, not on stairs, slopes or piles of objects.",
+    "proposal": "The authors carry the implicit terrain estimation of their walking controller DreamWaQ over to fall recovery. ==new:One policy receives an estimated body velocity and a latent terrain vector==, and it is rewarded for foot contact as well as for being upright.",
+    "validation": "The policy is compared with a plain RL baseline on four simulated terrain types at ten difficulty levels, then run on Unitree A1 and Go1 robots. ==result:From difficulty level 5 upward it keeps higher success than the baseline on stairs, slopes and blocks==. ==caveat:The hardware tests are shown as snapshots, with no trial counts or success rates==."
+  },
+  "contributions": [
+    "A recovery policy framework that ==new:adapts its motion to the terrain without any terrain sensor==, for stairs, slopes, blocks and rough ground.",
+    "A definition of recovery that ==new:requires all feet on the ground in addition to an upright base==.",
+    "An evaluation in simulation over ten difficulty levels and on real robots, with and without payload."
+  ],
+  "terms": [
+    {
+      "term": "DreamRiser",
+      "definition": "The proposed framework for learning a recovery policy: policy network, value network and CENet trained together."
+    },
+    {
+      "term": "DreamWaQ",
+      "definition": "Earlier walking controller by the same group. It infers terrain properties implicitly from proprioception, and DreamRiser builds on it."
+    },
+    {
+      "term": "CENet",
+      "definition": "Context-aided estimator network. It uses variational inference to estimate the body velocity and a latent state that describes the surrounding terrain."
+    },
+    {
+      "term": "Implicit terrain imagination",
+      "definition": "Representing the terrain as a learned latent vector inferred from proprioception instead of as an explicit map."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "A training setup in which the value network sees privileged simulator data that the policy does not get."
+    },
+    {
+      "term": "Baseline",
+      "definition": "A policy trained with vanilla end-to-end RL, without CENet and without asymmetric actor-critic. The paper cites Lee et al. (2019) for it."
+    },
+    {
+      "term": "Success rate",
+      "definition": "Share of simulated robots that reach a stable upright pose within five seconds."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "A method that projects high-dimensional vectors to 2D for viewing. Distances between clusters are only a qualitative hint."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 3,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.062,
+        "x1": 0.915,
+        "y1": 0.211
+      },
+      "what": "Recovery success rate against difficulty level for DreamRiser and the baseline.",
+      "howToRead": "Left panel is DreamRiser, right panel is the baseline. The x axis is difficulty from 1 to 10 and the y axis is success rate in percent. Each line is one terrain type, with the standard deviation over ten seeds shaded. The y axes of the two panels do not line up, so compare values, not heights.",
+      "finding": "==result:DreamRiser stays high up to about level 6 on all terrains, while the baseline drops early on slopes and stairs and after level 4 on discrete terrain==. DreamRiser falls steeply after level 8 on all terrains, as does the baseline on rough terrain.",
+      "originalCaption": "Fig. 2: Recovery success rate on different environments. The lines indicate mean of the success rates, while shaded regions indicate the standard deviation of the success rates from ten random seeds.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "scene",
+      "page": 4,
+      "crop": {
+        "x0": 0.118,
+        "y0": 0.063,
+        "x1": 0.87,
+        "y1": 0.495
+      },
+      "what": "Snapshots of real robots recovering in five settings.",
+      "howToRead": "Each row is one test and time runs left to right. Rows: (a) sponge, (b) irregular bumps, (c) piles of boxes, (d) and (e) with a payload on the back. Red boxes mark the leg motions the authors call adaptive. Green dots mark the left side of the robot and orange dots the right side.",
+      "finding": "The leg motion differs between settings: wide hip abduction in (a) and (b), folding and swinging in (c), and small leg motions in (d) and (e).",
+      "originalCaption": "Fig. 3: Recovery motion using the policy learned with DreamRiser. Red boxes in the snapshots highlight the adaptive recovery motion. The recovery controller enabled the robot to recover its pose in various terrains such as (a) sponge, (b) irregular bumps, (c) piles of boxes, and (d)-(e) with payloads on top of the robot. The recovery motion is not limited to a single predefined motion but instead allows for adaptive and dynamic adjustments by quickly assessing the terrain properties.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.566,
+        "x1": 0.915,
+        "y1": 0.725
+      },
+      "what": "2D t-SNE projection of the latent states recorded during recovery.",
+      "howToRead": "Left is DreamRiser, right is the baseline. Each point is one latent state, colored by surface: red hard surface, blue sponge, green grass field, orange plastic boxes. Look at whether the colors separate.",
+      "finding": "For DreamRiser most plastic box points form their own group far from the rest, while hard surface, sponge and grass are mostly closer together. In the baseline the hard surface points follow one arc, and the other colors are scattered and mixed around and below it.",
+      "originalCaption": "Fig. 4: Two–dimensional t-SNE plot for qualitative embedding analysis of our proposed DreamRiser and baseline approach. Latent embeddings from DreamRiser have better disentanglement than the baseline, as shown by more distinct cluster points in the plot.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is getting up on rough terrain still an open problem?",
+      "kind": "intro",
+      "lead": "Learned walking controllers are robust but still fall, and known recovery controllers were made for flat ground. The paper proposes one recovery policy that senses the terrain implicitly.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Quadrupeds are used for inspection and exploration in remote places. A perfect success rate in highly cluttered environments is out of reach, so a robot must be able to get up quickly by itself.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two earlier learned recovery controllers are discussed:\n\n- Lee et al. (2019) use a hierarchy with separate policies for self-righting and standing up. It was tested only on flat laboratory floors.\n- Smith et al. (2022) use a single policy trained by motion imitation, as a reset step while fine-tuning walking in the real world. It works mainly on relatively flat surfaces.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "DreamRiser is meant to close this gap. It extends the authors' walking framework DreamWaQ, so that ==new:the recovery policy has an implicit perception of the terrain around the fallen robot==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology of DreamRiser",
+      "heading": "One policy that infers the terrain from the robot's own body signals",
+      "kind": "method",
+      "lead": "The policy maps proprioception, an estimated velocity and a latent terrain vector to twelve joint targets. A value network with privileged terrain data and a reward for foot contact shape the training.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "Task: when does the robot count as recovered?"
+        },
+        {
+          "type": "text",
+          "md": "The problem is modeled as a partially observable Markov decision process. The goal is a state from which any walking controller can take over. Two conditions define it: all feet touch the ground, and the base is upright.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:The foot contact condition is what separates this task from the earlier recovery work==. On bumpy ground the final pose may not be fully upright, and stable contact helps keep the robot from tipping again before it starts to walk.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Input: proprioception and the CENet estimate"
+        },
+        {
+          "type": "text",
+          "md": "A robot lying on its back often cannot use cameras or a terrain map, so only proprioception is left. The CENet, taken from DreamWaQ, uses variational inference to estimate the body velocity and a latent state of the surrounding terrain. It is trained jointly with the policy. The paper does not repeat the CENet architecture or its loss.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The policy receives three inputs:\n\n- an observation of 252 values with body angular velocity, gravity vector in the body frame, velocity command, joint angles, joint velocities and previous action\n- the estimated body velocity, 3 values\n- the latent state, 32 values",
+          "sources": [
+            {
+              "section": "II-C.1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Training: a value network that sees more"
+        },
+        {
+          "type": "text",
+          "md": "The value network is used only for training. It is given the disturbance force and a height map in addition to the policy's observation.",
+          "sources": [
+            {
+              "section": "II-C.2",
+              "equation": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{s}_t = \\begin{bmatrix} \\mathbf{o}_t & \\mathbf{v}_t & \\mathbf{d}_t & \\mathbf{h}_t \\end{bmatrix}^T",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{s}_t",
+              "meaning": "privileged observation of the value network at time t"
+            },
+            {
+              "symbol": "\\mathbf{o}_t",
+              "meaning": "proprioceptive observation"
+            },
+            {
+              "symbol": "\\mathbf{v}_t",
+              "meaning": "body velocity"
+            },
+            {
+              "symbol": "\\mathbf{d}_t",
+              "meaning": "disturbance force applied randomly to the body"
+            },
+            {
+              "symbol": "\\mathbf{h}_t",
+              "meaning": "height map scan of the robot's surroundings"
+            }
+          ],
+          "purpose": "Defines what the value network sees. The height map and the disturbance are never given to the policy directly."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Output: joint targets around the standing pose"
+        },
+        {
+          "type": "text",
+          "md": "The action has 12 values, one offset per joint. It is added to a fixed self-righted pose, which makes learning easier. A PD controller turns the target angles into torques.",
+          "sources": [
+            {
+              "section": "II-C.3",
+              "equation": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\boldsymbol{\\theta}_{\\text{target}} = \\boldsymbol{\\theta}_{\\text{stand}} + \\mathbf{a}_t",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\boldsymbol{\\theta}_{\\text{target}}",
+              "meaning": "target joint angles sent to the PD controller"
+            },
+            {
+              "symbol": "\\boldsymbol{\\theta}_{\\text{stand}}",
+              "meaning": "default joint angles of the self-righted robot"
+            },
+            {
+              "symbol": "\\mathbf{a}_t",
+              "meaning": "policy action at time t"
+            }
+          ],
+          "purpose": "Turns the policy output into joint targets. A zero action means the standing pose."
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Reward"
+        },
+        {
+          "type": "text",
+          "md": "The reward is a weighted sum of five terms. Uprightness and foot contact pull toward the goal. The three small penalties hold back aggressive motion.",
+          "sources": [
+            {
+              "section": "II-D",
+              "table": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Reward terms and weights",
+          "columns": [
+            "Reward",
+            "Equation",
+            "Weight"
+          ],
+          "rows": [
+            [
+              "Base uprightness",
+              "1 − g_z (g_z: z component of gravity in the body frame)",
+              "1.0"
+            ],
+            [
+              "Foot contact",
+              "c_foot (1 in contact, 0 not in contact)",
+              "1.0"
+            ],
+            [
+              "Joint accelerations",
+              "joint acceleration squared",
+              "−10⁻⁶"
+            ],
+            [
+              "Joint power",
+              "|torque| × |joint velocity|",
+              "−10⁻⁵"
+            ],
+            [
+              "Action rate",
+              "(a_t − a_{t−1})²",
+              "−0.05"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 0,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "Terrain curriculum"
+        },
+        {
+          "type": "text",
+          "md": "At the start of each episode the robot is dropped in various poses onto discrete terrain. There are ten levels. The height range grows from [0, 0.1] to [0, 1.0], and the maximum rises by 10 cm per level. The aim is a policy that also works outside its training terrain.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 2
+            },
+            {
+              "section": "II-E",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experiments",
+      "heading": "Does inferring the terrain help the robot get up?",
+      "kind": "experiment",
+      "lead": "In simulation the terrain-aware policy beats the plain baseline clearly on stairs, slopes and blocks, and about ties with it on rough terrain. On real robots it gets up in five shown settings, but the paper gives no success rate for them.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "DreamRiser",
+              "definition": "The proposed policy with CENet and a value network that sees privileged data."
+            },
+            {
+              "name": "Baseline",
+              "definition": "A policy trained with vanilla end-to-end RL, without CENet and without asymmetric actor-critic. The paper cites Lee et al. (2019) for it."
+            },
+            {
+              "name": "Rough",
+              "definition": "Terrain noise that increases with level, within [−0.5, 0.5] m."
+            },
+            {
+              "name": "Discrete",
+              "definition": "Blocks placed at random on flat ground, box size within [−0.5, 0.5] m."
+            },
+            {
+              "name": "Slopes",
+              "definition": "Slope angle that increases with level, within [10.0, 30.0] deg."
+            },
+            {
+              "name": "Stairs",
+              "definition": "Stairs of fixed width with an angle that increases with level, within [10.0, 30.0] deg."
+            },
+            {
+              "name": "Success",
+              "definition": "A stable upright pose within five seconds. 1,000 robots are deployed in the same environment, and results are averaged over ten random seeds."
+            },
+            {
+              "name": "Real-world tests",
+              "definition": "Unitree A1 and Go1, with and without payload, judged from snapshots. The number of trials is not reported."
+            }
+          ],
+          "source": {
+            "section": "III-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A, III-B",
+          "text": "Training and deployment"
+        },
+        {
+          "type": "text",
+          "md": "Training runs in Isaac Gym with the legged robot gym library, 4,096 parallel agents and PPO. The clipping range is 0.2, the generalized advantage estimation factor 0.95, the discount factor 0.99 and the learning rate 10⁻³ with Adam. It ran on a desktop PC with an RTX 3080Ti. Training time is not reported.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "To help transfer to hardware, these quantities are randomized:\n\n- payload: [−1, 2] kg\n- Kp, Kd and motor strength factors: [0.9, 1.1] each\n- center of mass shift: [−50, 50] mm",
+          "sources": [
+            {
+              "table": "II",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On the robots, the policy and the CENet run at 50 Hz on the onboard Jetson NX. The PD controller runs at 200 Hz with Kp = 28 and Kd = 0.7.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Success rate in simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows success against difficulty. The paper prints no numbers for it, so the table below holds estimates.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "Recovery success rate at difficulty levels (L) 5, 7 and 10, estimates (Fig. 2)",
+          "columns": [
+            "Terrain",
+            "DreamRiser L5",
+            "Baseline L5",
+            "DreamRiser L7",
+            "Baseline L7",
+            "DreamRiser L10",
+            "Baseline L10"
+          ],
+          "rows": [
+            [
+              "Rough",
+              "~90%",
+              "~91%",
+              "~88%",
+              "~86%",
+              "~32%",
+              "~33%"
+            ],
+            [
+              "Discrete",
+              "~87%",
+              "~73%",
+              "~83%",
+              "~61%",
+              "~32%",
+              "~25%"
+            ],
+            [
+              "Slopes",
+              "~88%",
+              "~62%",
+              "~73%",
+              "~51%",
+              "~31%",
+              "~22%"
+            ],
+            [
+              "Stairs",
+              "~81%",
+              "~51%",
+              "~71%",
+              "~44%",
+              "~24%",
+              "~15%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "2",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "The gain depends on the terrain. ==result:On level-7 stairs DreamRiser reaches ~71% (Fig. 2) against ~44% (Fig. 2) for the baseline==, while on rough terrain the two are nearly equal at every level. ==caveat:At level 10 DreamRiser also fails in most trials, with at best ~32% (Fig. 2)==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Recovery on real robots"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the real tests. The policy is not told the terrain or the payload, yet the motion changes with them:\n\n- Sponge and irregular bumps (a, b): the front left leg abducts deeply at the hip to lift the body, the rear left leg swings to start the roll, and the right legs carry the weight.\n- Piles of boxes (c): the robot folds all legs to search for a surface, then swings them quickly to roll.\n- With payload (d, e): it moves its legs as little as possible to avoid hitting the load. The legs in contact find support first, then the others swing to roll the body.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "These tests show that the policy transfers from simulation to hardware. ==caveat:No success rate, trial count, recovery time or baseline is given for the real robots==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "What does the latent state encode?"
+        },
+        {
+          "type": "text",
+          "md": "The authors recorded latent states during recovery and projected them to 2D, as shown in Fig. 4. ==result:DreamRiser's states cluster by surface more distinctly than the baseline's==. The boxes lie far from the other surfaces, which the authors link to the different motion in Fig. 3(c). ==caveat:The comparison is visual only, with no separation score==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "Recovery works across terrains, but is not yet joined with walking",
+      "kind": "conclusion",
+      "lead": "The authors conclude that the learned policy recovers the robot's pose on diverse terrain in simulation and on hardware. Detecting the fall and switching between walking and recovery are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The planned next step is to train recovery together with a fall detector and a walking policy. The goal is one policy that walks, notices a failure and reacts to it quickly.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A terrain estimate learned from proprioception is useful for getting up, not only for walking. It helps most on stairs, slopes and blocks.",
+    "On unstructured rough terrain the plain RL baseline does about as well, so the extra estimator pays off mainly on structured obstacles.",
+    "Rewarding foot contact as well as uprightness targets a final pose from which a walking controller can start.",
+    "A single policy with joint targets around the standing pose is enough. Separate policies for self-righting and standing up are not required.",
+    "Treat the hardware part as a demonstration, not as a measured success rate."
+  ],
+  "limitations": [
+    {
+      "text": "Recovery is not yet integrated with a fall detector or a walking policy; the authors name this as future work.",
+      "by": "author"
+    },
+    {
+      "text": "The real-robot tests are qualitative. Trials, failures, recovery times and a baseline comparison are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The baseline lacks both the CENet and the privileged value network, so the results do not show which of the two causes the gain. There is also no ablation of the foot contact reward or the curriculum.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no comparison with the published hierarchical or imitation-based recovery controllers in their original form.",
+      "by": "reading"
+    },
+    {
+      "text": "Success means a stable upright pose within five seconds. Recovery speed, foot contact, impacts and joint loads are not measured, although the abstract claims rapid and secure recovery.",
+      "by": "reading"
+    },
+    {
+      "text": "The CENet architecture, its loss and the observation history length are not given, so the DreamWaQ paper is needed to reproduce the method.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The listed parts of the observation add up to 45 values for a 12-joint robot, and 252 is not a multiple of 45. It equals 6 × 42, which would fit a stack of six steps without the velocity command. The paper does not explain the size.",
+    "The baseline is cited as Lee et al. (2019), which the introduction describes as a hierarchy of separate policies, but Section III-C describes it as vanilla end-to-end RL.",
+    "Section III-C says the baseline has no CENet, yet Fig. 4 shows latent embeddings for it. The paper does not say which layer they come from.",
+    "Section II-B requires all feet in contact for a recovered state, but the success criterion in Section III-C mentions only a stable upright pose.",
+    "Table II gives physical units (Nm/rad, Nms/rad, Nm) for the Kp, Kd and motor strength factors, although their ranges of [0.9, 1.1] look like dimensionless multipliers."
+  ]
+}

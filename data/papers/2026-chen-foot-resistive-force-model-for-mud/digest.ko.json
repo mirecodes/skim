@@ -1,0 +1,1173 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "이 논문은 로봇 발에 작용하는 진흙의 힘을 탄성 응력, 틱소트로픽 응력, 흡착 응력으로 모델링하고 ==new:세 가지 발 형상에 대한 닫힌 형태의 3D 힘을 제시한다==. 이 모델을 바탕으로 만든 수동 모핑 발은 보행하는 이족 로봇에서 ==result:평평한 발에 비해 최대 흡착력을 32%, 보행 에너지를 26% 줄였다==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "진흙은 발이 가라앉는 동안 발을 떠받치고 발을 들어 올릴 때는 다시 끌어당긴다. 모래용 저항력 이론(resistive force theory)은 이러한 흡착과 시간에 따른 응력 이완을 무시하며 보행 로봇을 위한 기존 진흙 모델은 수직 운동만 다룬다.",
+    "proposal": "저자들은 발의 각 미소 패치에 비선형 탄성 응력, 틱소트로픽 점성 응력, 흡착 응력을 더한다. ==new:패치를 적분하면 평평한 발, 반원통형 발, 반구형 발에 대한 3D 힘을 얻는다==. 힘이 접촉 면적에 비례한다는 결과에서 하중을 받으면 패드를 펼치고 들어 올리면 접는 발이 나온다.",
+    "validation": "평판 시험으로 모델을 보정하고 단일 발 궤적 시험으로 힘 예측을 검증하며 네 가지 발을 신은 이족 로봇을 진흙 탱크에서 걷게 한다. ==result:수직력 오차는 상대 RMSE 4.19%에서 9.79%이고 측방력 오차는 9.60%에서 18.09%이다==. ==caveat:모든 시험은 함수율을 제어한 실험실 점토-모래 혼합물 한 종류만 사용했다=="
+  },
+  "contributions": [
+    "침입과 후퇴를 모두 다루며 ==new:탄성, 틱소트로피, 흡착을 하나의 응력 방정식으로 결합한== 발-진흙 힘 모델.",
+    "수직 침입 모델을 3D로 확장하고 ==new:평평한 발, 반원통형 발, 반구형 발에 대한 닫힌 형태의 힘==을 도출했다.",
+    "공동(cavity)의 밀폐 정도에 따라 ==new:압력 형성과 누설이 경쟁하는 과정==으로 표현한 흡착항.",
+    "직렬 스프링 두 개로 ==new:입각기에는 접촉 면적을 넓히고 유각기에는 줄이는== 수동 모핑 발."
+  ],
+  "terms": [
+    {
+      "term": "틱소트로피(Thixotropy)",
+      "definition": "진흙의 내부 구조가 전단을 받으면 무너지고 정지 상태에서 다시 형성되므로 점도가 이력에 따라 달라지는 성질이다."
+    },
+    {
+      "term": "구조 매개변수 ξ",
+      "definition": "진흙의 미세구조가 얼마나 온전한지를 0과 1 사이의 수로 나타낸 값이다. 숙성(aging)으로 증가하고 회춘(rejuvenation, 전단)으로 감소한다."
+    },
+    {
+      "term": "흡착(Suction)",
+      "definition": "후퇴하는 발을 아래로 끌어당기는 힘이다. 발 아래에 생긴 공동이 진흙이나 공기로 다시 채워지기 전까지 유지되는 낮은 압력에서 나온다."
+    },
+    {
+      "term": "밀폐 상태 ϕε",
+      "definition": "변위에 대한 매끄러운 함수이다. 1은 발 아래 공동이 완전히 밀폐된 상태를 뜻하고 값이 낮을수록 누설이 크다."
+    },
+    {
+      "term": "RFT",
+      "definition": "저항력 이론(Resistive force theory)이다. 표면의 작은 패치에 작용하는 국소 응력을 합산하며 일반적인 형태는 모래 같은 건조 입상 매질을 위해 개발되었다."
+    },
+    {
+      "term": "무차원 변위 γ와 변위율 γ̇",
+      "definition": "침입 깊이와 속도를 각각 평판의 특성 길이 Lc로 나눈 값이다."
+    },
+    {
+      "term": "스케일링 계수 fn과 ft",
+      "definition": "패치가 운동 방향과 이루는 각도에 따라 패치의 법선 응력과 접선 응력에 곱하는 경험적 가중치이다."
+    },
+    {
+      "term": "함수율 W",
+      "definition": "진흙 전체 부피에 대한 액체 부피의 비율이다."
+    },
+    {
+      "term": "유효 면적 Se",
+      "definition": "현재 깊이에서 발의 수평 접촉 면적이다. 수직력은 이 면적에 비례한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.362,
+        "x1": 0.922,
+        "y1": 0.497
+      },
+      "what": "평판 침입 시험과 진흙 모델의 기계적 유사 모형이다.",
+      "howToRead": "패널 (a)는 깊이, 속도, 평판 길이 Lc를 정의한다. 패널 (b)에서 평판 아래의 각 가지는 응력 하나를 나타낸다. 파란 스프링과 댐퍼는 틱소트로피를 뜻하고 갈색 스프링은 탄성을 뜻하며 빨간 요소는 흡착을 뜻한다.",
+      "finding": "세 응력은 평판에 병렬로 작용하며 흡착 가지는 인출하는 동안에만 작동한다.",
+      "originalCaption": "Fig. 3. (a) A simple flat-plate intrusion into mud. (b) The schematic of the foot-mud constitutive model.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.592,
+        "x1": 0.925,
+        "y1": 0.738
+      },
+      "what": "모핑 발과 두 가지 끝 위치이다.",
+      "howToRead": "왼쪽에서 1은 스프링이 달린 텔레스코픽 기둥이고 2는 패드이며 3은 2-링크 기구이다. 가운데는 기둥의 두 상태를 보여 주고 오른쪽은 펼쳐진 발(위)과 접힌 발(아래)을 보여 준다.",
+      "finding": "기둥을 압축하면 패드 여덟 개가 바깥으로 펼쳐지고 압축을 풀면 거의 위쪽으로 접히며 모터는 필요 없다.",
+      "originalCaption": "Fig. 6. Left: A 3D model of the morphing foot showing three core components. Right: Two modes of the morphing foot. Top: fully-expanded; Bottom: fully retracted.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.097,
+        "y0": 0.073,
+        "x1": 0.905,
+        "y1": 0.219
+      },
+      "what": "세 가지 실험 구성인 평판 시험, 단일 발 시험, 이족 보행이다.",
+      "howToRead": "패널 (a)는 매니퓰레이터가 평판을 진흙 상자에 밀어 넣는 모습이고 (b)는 로봇 발 시험과 발 형상이며 (c)는 진흙 탱크 앞의 이족 로봇이다.",
+      "finding": "시험은 보정된 평판에서 시작해 보행하는 로봇 전체로 나아간다. (c)에서는 진흙 탱크 옆에 단단한 트랙이 놓여 있다.",
+      "originalCaption": "Fig. 7. (a) Experimental setup for vertical and horizontal penetration tests for mud rheology behavior calibrations using a robotic manipulator. (b) Robotic foot penetration tests with fixed shaped feet and the morphing foot. (c) Biped walking tests with various types of feet.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.26,
+        "x1": 0.915,
+        "y1": 0.398
+      },
+      "what": "정사각형 평판으로 수행한 탄성 응력과 각도 가중치의 보정이다.",
+      "howToRead": "패널 (a)와 (b)는 수직 운동과 수평 운동에 대한 응력을 변위에 따라 그린 것이다. 파란색은 침입이고 빨간색은 흡착이다. 패널 (c)와 (d)는 fn(위)과 ft(아래)를 평판 각도에 따라 그린 것이며 함수율마다 마커 하나를 쓰고 가정한 곡선은 빨간 점선으로 표시했다.",
+      "finding": "멱법칙은 두 방향 모두에서 응력을 따른다. 각도 가중치는 전반적으로 가정한 곡선을 따르지만 ==caveat:(d)의 W=35%에서 ft처럼 곡선에서 크게 벗어난 점도 있다==.",
+      "originalCaption": "Fig. 8. Results of the vertical and horizontal intrusion E3 and E4 using a square plate. (a)-(b) Vertical and horizontal stress versus intrusion displacement. Blue and red dashed curves are fitting curves of σb using σb = αγ^n for the penetration and suction stress, respectively. (c)-(d) Two dimensionless scaling factors fn and ft versus penetration angle ψ1 and ψ2 for the vertical and horizontal intrusion, respectively. Red dashed curves are empirical modeling of fn and ft.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.082,
+        "y0": 0.071,
+        "x1": 0.912,
+        "y1": 0.321
+      },
+      "what": "한 번의 침입과 후퇴 동안 예측한 힘과 측정한 힘이다.",
+      "howToRead": "열은 Fx, Fy, Fz이다. 행은 반원통형 발, 반구형 발, 평평한 발이다. 빨간 점선은 실험이고 파란색은 모델이며 띠는 표준편차 1배를 나타낸다.",
+      "finding": "모델은 끝부분 근처의 음의 흡착 처짐을 포함해 Fz를 정확히 따른다. 눈에 띄는 가장 큰 차이는 Fx와 Fy에서 나타나며 반구형 발의 Fy가 그 예이다.",
+      "originalCaption": "Fig. 9. Comparison of model predictions and experimental results for three representative feet (top row: semi-cylindrical; middle row: semi-spherical; bottom row: flat) at medium intrusion speed (0.2 m/s) and water content of 25%. (a) Fx. (b) Fy. (c) Fz.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F12",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.571,
+        "x1": 0.448,
+        "y1": 0.713
+      },
+      "what": "네 가지 발에 대한 수직 접촉 응력과 침하 깊이의 관계이다.",
+      "howToRead": "양의 변위는 가라앉는 것이고 음의 변위는 시작 높이 위로 후퇴한 것이다. 0보다 큰 응력은 로봇을 지지하고 0보다 작은 응력은 흡착이다. 각 루프 안쪽의 면적은 손실된 에너지이다.",
+      "finding": "모핑 발(초록색)은 지지 응력의 최댓값이 평평한 발과 비슷하면서도 ==result:네 가지 발 중 침하가 가장 얕고 흡착 응력이 가장 작다==.",
+      "originalCaption": "Fig. 12. Comparisons of the mud vertical resistance stress of three fix-shaped feet and the morphing foot for mud with 25% water content.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.506,
+        "y0": 0.7,
+        "x1": 0.927,
+        "y1": 0.881
+      },
+      "what": "네 가지 발의 최대 흡착력, 보행 에너지, 충격량이다.",
+      "howToRead": "(a)에서 파란색은 왼쪽 축(흡착력, N)을 쓰고 주황색은 오른쪽 축(에너지, J)을 쓴다. (b)에서는 각 축을 가장 나쁜 발 또는 가장 큰 발이 100%가 되도록 맞췄으며 흡착력 축과 에너지 축에서는 중심에 가까울수록 좋다.",
+      "finding": "모핑 발은 평균 흡착력과 에너지가 가장 낮다. ==caveat:(a)의 오차 막대는 넓고 에너지의 오차 막대는 발 사이에 겹친다==.",
+      "originalCaption": "Fig. 13. (a) Comparisons of the maximum suction force and energy consumption with various feet. (b) Comprehensive comparison of impulse, maximum suction force and gait energy consumption for different feet.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "기존 발 힘 모델은 왜 진흙에서 실패하는가?",
+      "kind": "intro",
+      "lead": "진흙은 시간, 속도, 함수율에 따라 달라지는 방식으로 발에 저항하며 발을 뒤로 끌어당기기도 한다. 이 논문은 이러한 효과를 3D로 모델링하고 그 모델로 더 나은 발을 설계하는 것을 목표로 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "대부분의 발 힘 이론은 모래 같은 건조 입상 매질을 위해 만들어졌다. 진흙은 다르게 행동한다. 점탄성을 띠고 전단을 받으면 강도가 변하며 조성과 함수율에 따라 반응이 달라진다. 일반적인 유변학 모델은 이를 기술하지만 로봇 보행에 바로 쓸 수 있는 수준은 아니다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "진흙에서 이루어진 기존 로봇 연구는 서로 분리된 여러 부분을 다루었다.\n\n- 휘어진 다리를 가진 사족 로봇의 보행과 추진, 그리고 플리퍼로 구동하는 로봇에서 미끄러짐이나 빠짐으로 인한 실패.\n- 수직 발 하중에서 진흙을 다룬 모델로 이력 현상과 함수율에 따른 강도를 포함한다.\n- 사족 로봇에서 침하와 에너지 비용을 줄인 부드러운 갈라진 발굽형 발이 있었으나 설계를 이끌 모델은 없었다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 논문의 기여는 두 가지이다. 하나는 ==new:수직 하중에서 3D로 확장하고 틱소트로피를 포함한 물리 기반 힘 모델==이고 다른 하나는 그 모델로 설계한 모핑 발이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Foot-Mud Interaction Model",
+      "heading": "각 패치의 세 가지 응력을 더하면 발에 작용하는 힘이 된다",
+      "kind": "method",
+      "lead": "작은 패치에 작용하는 응력은 탄성 성분, 틱소트로픽 성분, 흡착 성분의 합이며 흡착은 발이 후퇴할 때만 작용한다. 이 응력에 패치 각도로 가중치를 주고 표면에 대해 적분하면 3D 힘을 얻는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "입력: 발이 진흙에서 움직이는 방식"
+        },
+        {
+          "type": "text",
+          "md": "진흙에서의 한 걸음은 접촉, 압밀을 동반한 침입, 흡착을 동반한 후퇴, 마지막으로 진흙 목(neck)의 끊어짐이라는 뚜렷한 단계로 나뉜다. 모델은 발의 깊이와 속도를 입력받아 종방향, 횡방향, 수직 방향의 힘 Fx, Fy, Fz를 출력한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "작은 평판 하나에 작용하는 응력"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 평평한 평판에 대한 유사 모형을 보여 준다. 깊이와 속도를 평판 길이 Lc로 나누어 γ와 γ̇를 얻는다. 평판은 국소적으로 평평하다고 가정하므로 깊이가 균일하다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\sigma_{tot}=\\sigma_b+\\sigma_{th}+H_\\nu(\\dot\\gamma)\\,\\sigma_s,\\qquad H_\\nu(\\dot\\gamma)=\\tfrac12\\left(1-\\tanh\\tfrac{\\dot\\gamma}{\\nu}\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\sigma_{tot}",
+              "meaning": "평판에 작용하는 총 응력"
+            },
+            {
+              "symbol": "\\sigma_b",
+              "meaning": "즉각적인 탄성 저항"
+            },
+            {
+              "symbol": "\\sigma_{th}",
+              "meaning": "틱소트로픽 응력"
+            },
+            {
+              "symbol": "\\sigma_s",
+              "meaning": "흡착 응력"
+            },
+            {
+              "symbol": "H_\\nu",
+              "meaning": "매끄러운 스위치이며 침입에서는 약 0이고 후퇴에서는 약 1이다"
+            },
+            {
+              "symbol": "\\dot\\gamma",
+              "meaning": "무차원 침입 속도"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "스위치의 급격함을 정하는 작은 상수"
+            }
+          ],
+          "purpose": "침입과 후퇴를 하나의 연속적인 식으로 다룬다."
+        },
+        {
+          "type": "text",
+          "md": "**탄성 성분**은 멱법칙 σb = αγⁿ이다. 여기서 α는 깊이와 관련된 강성이고 n은 0과 1 사이의 상수이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**틱소트로픽 성분**은 시간에 따라 현재 점도가 정하는 값으로 이완한다. 이 점도는 진흙 구조가 얼마나 온전한지를 추적하는 ξ에 따라 달라진다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot\\sigma_{th}=\\frac{1}{\\lambda}f_\\xi(\\dot\\gamma,\\ddot\\gamma)-\\frac{1}{\\lambda}\\sigma_{th},\\quad \\dot\\xi=k_a(1-\\xi)-k_r|\\dot\\gamma|\\xi,\\quad f_\\xi=(\\eta_\\infty+\\xi\\eta_m)\\dot\\gamma+\\lambda\\eta_\\infty\\ddot\\gamma",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\sigma_{th}",
+              "meaning": "틱소트로픽 응력"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "0과 1 사이의 구조 매개변수"
+            },
+            {
+              "symbol": "\\lambda",
+              "meaning": "이완 시간이며 \\eta_m/G_m과 같다"
+            },
+            {
+              "symbol": "G_m",
+              "meaning": "진흙의 탄성 계수"
+            },
+            {
+              "symbol": "\\eta_m",
+              "meaning": "구조 점도"
+            },
+            {
+              "symbol": "\\eta_\\infty",
+              "meaning": "전단 점도"
+            },
+            {
+              "symbol": "k_a, k_r",
+              "meaning": "구조가 형성되는 속도와 붕괴하는 속도"
+            },
+            {
+              "symbol": "\\dot\\gamma, \\ddot\\gamma",
+              "meaning": "평판의 무차원 속도와 가속도"
+            }
+          ],
+          "purpose": "발의 속도와 가속도를 포함해 응력 이완과 전단에 따른 강도 손실을 기술한다."
+        },
+        {
+          "type": "text",
+          "md": "정상 상태에서는 항복 응력 σY = (ηm − η∞)γ̇c가 나온다. 임계 속도 γ̇c = ka/kr은 진흙이 완전히 흐르기 시작하는 지점이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**흡착 성분**은 후퇴가 시작되어 발 아래에 공동이 열릴 때 시작된다. ==new:압력 형성과 누설이 경쟁하며 밀폐 상태가 어느 쪽이 이길지 정한다==. 항복 응력 σY는 흡착이 얼마나 강해질 수 있는지를 제한한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot\\sigma_s=-\\frac{\\phi_\\varepsilon(\\gamma)}{\\tau_{build}}(\\sigma_s+\\sigma_Y)-\\frac{1-\\phi_\\varepsilon(\\gamma)}{\\tau_{leak}}\\sigma_s,\\qquad \\phi_\\varepsilon(\\gamma)=\\tfrac12\\left(1-\\tanh\\tfrac{\\gamma-\\gamma_0}{\\varepsilon}\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\sigma_s",
+              "meaning": "흡착 응력"
+            },
+            {
+              "symbol": "\\sigma_Y",
+              "meaning": "진흙의 항복 응력이며 흡착은 그 음의 값에서 포화된다"
+            },
+            {
+              "symbol": "\\phi_\\varepsilon",
+              "meaning": "밀폐 상태이며 공동이 완전히 밀폐되면 1이다"
+            },
+            {
+              "symbol": "\\tau_{build}, \\tau_{leak}",
+              "meaning": "흡착 형성과 누설의 시간 척도"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "무차원 변위"
+            },
+            {
+              "symbol": "\\gamma_0",
+              "meaning": "후퇴가 시작되는 변위"
+            },
+            {
+              "symbol": "\\varepsilon",
+              "meaning": "밀폐가 깨지는 변위 척도이며 실험으로 식별한다"
+            }
+          ],
+          "purpose": "공동 압력을 측정하지 않고도 흡착이 커지고 무너지는 과정을 예측한다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "출력: 임의 형상에 대한 3D 힘"
+        },
+        {
+          "type": "text",
+          "md": "발 표면을 무한소 평판으로 나눈다. 모델은 침하 속도로 수직 응력 하나를 계산하고 미끄러짐 속도로 수평 응력 하나를 계산한다. 각 응력은 각도 가중치 fn(ψ) = ½(1 + cos 2ψ)와 ft(ψ) = ½(1 − cos 2ψ)로 법선 성분과 접선 성분으로 나뉜다. 여기서 ψ는 수직 평면에서는 ψ1이고 수평 평면에서는 ψ2이다. 표면에 대해 적분하면 전체 힘이 나온다. ==caveat:이 가중치는 유변학에서 유도한 것이 아니라 실험으로 확인한 경험적 곡선이다==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "6-7",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Resultant Forces and Robotic Foot",
+      "heading": "힘은 접촉 면적에 따라 커지므로 발은 면적을 바꿔야 한다",
+      "kind": "method",
+      "lead": "준정적 운동에서는 응력이 단순한 해를 가지며 이로부터 세 가지 발 형상의 닫힌 형태 힘을 얻는다. 수직력이 접촉 면적에 비례하므로 저자들은 입각기에는 넓고 유각기에는 좁은 발을 설계한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "규칙적인 발에 대한 닫힌 형태의 힘"
+        },
+        {
+          "type": "text",
+          "md": "가속도를 무시하면 두 미분방정식은 정상값으로 향하는 지수 접근으로 단순해진다. 틱소트로픽 응력은 σth = (1 − e^(−t/λ))σth,ss이다. 흡착 응력은 σs = (1 − e^(−aΔt))σs,ss이며 Δt는 후퇴가 시작된 시점부터 센다. 완전히 밀폐되면 σs,ss는 −σY와 같고 완전히 깨지면 0이다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "8-10",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 응력을 평평한 발, 반원통형 발, 반구형 발의 식에 넣는다. 평평한 발이 가장 단순한 경우이다. 곡면 발은 같은 응력을 쓰되 접촉각 θc = cos⁻¹(1 − z/R)에 대한 항이 추가된다. 여기서 R은 발의 반지름이다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "11-13",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "F_x=z\\left[Lf_n(\\varphi)\\sigma_x+Wf_t(\\varphi_c)\\sigma_y\\right],\\quad F_y=z\\left[Lf_t(\\varphi)\\sigma_x+Wf_n(\\varphi_c)\\sigma_y\\right],\\quad F_z=S_e\\sigma_z",
+          "number": "11",
+          "symbols": [
+            {
+              "symbol": "F_x, F_y, F_z",
+              "meaning": "종방향 힘, 횡방향 힘, 수직력"
+            },
+            {
+              "symbol": "z",
+              "meaning": "진흙 속 발바닥의 깊이"
+            },
+            {
+              "symbol": "L, W",
+              "meaning": "평평한 발의 길이와 너비"
+            },
+            {
+              "symbol": "\\varphi",
+              "meaning": "수평 발 속도와 x축이 이루는 각이며 \\varphi_c=\\pi/2-\\varphi이다"
+            },
+            {
+              "symbol": "f_n, f_t",
+              "meaning": "법선 방향과 접선 방향의 각도 가중치"
+            },
+            {
+              "symbol": "\\sigma_x, \\sigma_y, \\sigma_z",
+              "meaning": "각 방향의 탄성, 틱소트로픽, 흡착 응력의 합"
+            },
+            {
+              "symbol": "S_e",
+              "meaning": "유효 면적이며 평평한 발에서는 LW와 같다"
+            }
+          ],
+          "purpose": "깊이와 속도로부터 평평한 발에 작용하는 힘을 직접 구하며 수직력이 면적에 비례함을 보여 준다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "모핑 발"
+        },
+        {
+          "type": "text",
+          "md": "면적이 넓으면 지지력이 커지지만 흡착도 커진다. 그래서 Fig. 6의 발은 ==new:입각기와 유각기 사이에서 면적을 수동적으로 바꾼다==. 이 발은 세 부분으로 이루어진다. 스프링이 달린 2단 텔레스코픽 기둥, 패드 여덟 개, 그리고 이들을 연결하는 2-링크 기구 여덟 개이다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "강성이 다른 스프링 두 개가 기둥 안에 직렬로 들어 있다.\n\n- 침입할 때는 부드러운 스프링이 먼저 압축되므로 작은 하중에서도 패드가 펼쳐진다. 이후 단단한 스프링이 나머지 하중을 받는다.\n- 발을 뗄 때는 압축된 단단한 스프링이 링크를 빠르게 끌어올려 면적을 줄이고 흡착을 깬다.\n\n스프링 상수와 펼쳤을 때 및 접었을 때의 면적은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "모델은 힘을 예측하는가, 그리고 모핑 발은 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "모델은 세 가지 발 형상에서 수직력을 상대 RMSE 10% 이내로 예측하며 측방력에서는 정확도가 더 낮다. 보행하는 이족 로봇에서 모핑 발은 평균 흡착력, 침하, 에너지가 가장 낮지만 시행 사이의 편차가 크다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "실험 구성"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 세 가지 실험 구성을 보여 준다. 진흙은 점토와 모래를 3대 1로 섞고 물의 부피를 제어한 것이다. 평판 시험은 로봇 매니퓰레이터와 28 × 23 × 15 cm 용기를 사용한다. 발 시험은 발목에 Mini45 힘/토크 센서를 단 YoboGo-10S 이족 로봇을 사용한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "7",
+              "page": 4
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "평판 시험 E1, E2",
+              "definition": "함수율 25%와 각도 0°에서 정사각형, 반원형, 삼각형 평판으로 수행한 수직(E1) 침입과 수평(E2) 침입이다."
+            },
+            {
+              "name": "평판 시험 E3, E4",
+              "definition": "정사각형 평판을 함수율 15, 25, 35%와 각도 0, 22.5, 45, 67.5, 90°에서 수직(E3)과 수평(E4)으로 침입시킨 시험이다. 조건마다 세 번 시행했다."
+            },
+            {
+              "name": "고정 발",
+              "definition": "반원통형(80 × 65 × 26 mm, R = 45 mm), 반구형(R = 45 mm, 높이 26 mm), 평평한 발(80 × 65 × 26 mm)이다."
+            },
+            {
+              "name": "모핑 발",
+              "definition": "제안하는 수동 발이다. 보행에서 고정 발 세 가지와 비교한다."
+            },
+            {
+              "name": "단일 발 시험",
+              "definition": "느린 속도(0.13 m/s), 중간 속도(0.2 m/s), 빠른 속도(0.26 m/s)로 수행한 3D 보행 유사 궤적이다. 발 형상 조건마다 세 번 시행했다."
+            },
+            {
+              "name": "보행 시험",
+              "definition": "이족 로봇이 MPC와 전신 제어로 진흙 위를 천천히 걷는다. 정확한 보행 속도와 시행 횟수는 보고되지 않았다."
+            },
+            {
+              "name": "지표",
+              "definition": "예측한 힘의 상대 RMSE(정규화 방법은 보고되지 않았다), 최대 흡착력, 침하 깊이, 충격량, 관절 토크와 속도로 계산한 보행 한 주기당 에너지이다."
+            },
+            {
+              "name": "기준 데이터",
+              "definition": "힘은 발목 센서로 측정했고 발 위치는 100 Hz 모션 캡처로 측정했다."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "평판을 이용한 보정"
+        },
+        {
+          "type": "text",
+          "md": "평판 형상은 응력에 거의 영향을 주지 않으며 이는 작은 패치를 합산하는 접근을 뒷받침한다. Fig. 8은 정사각형 평판을 이용한 보정을 보여 준다. 멱법칙은 두 방향 모두에서 탄성 응력에 잘 맞는다. 저자들은 세 가지 함수율의 데이터가 가정한 두 각도 곡선 위로 모인다고 보고한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "실제 발 형상에 대한 힘 예측"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9는 중간 속도와 함수율 25%에서 예측과 측정을 비교한다. 모델은 수직력의 상승, 정체 구간, 음의 흡착 단계를 재현한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "9",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "results",
+          "title": "예측한 힘의 상대 RMSE (평균 ± 표준편차)",
+          "columns": [
+            "발",
+            "속도",
+            "Fz (%)",
+            "Fx (%)",
+            "Fy (%)"
+          ],
+          "rows": [
+            [
+              "평평한 발",
+              "느림",
+              "9.03 ± 1.10",
+              "8.72 ± 1.84",
+              "12.50 ± 3.90"
+            ],
+            [
+              "평평한 발",
+              "중간",
+              "7.69 ± 2.07",
+              "9.80 ± 1.48",
+              "12.80 ± 3.90"
+            ],
+            [
+              "평평한 발",
+              "빠름",
+              "9.21 ± 1.67",
+              "8.88 ± 2.20",
+              "18.09 ± 3.30"
+            ],
+            [
+              "반원통형",
+              "느림",
+              "5.11 ± 1.09",
+              "7.88 ± 4.72",
+              "9.60 ± 2.20"
+            ],
+            [
+              "반원통형",
+              "중간",
+              "6.81 ± 1.16",
+              "7.64 ± 1.84",
+              "11.20 ± 3.10"
+            ],
+            [
+              "반원통형",
+              "빠름",
+              "4.19 ± 0.77",
+              "6.08 ± 1.08",
+              "12.10 ± 3.10"
+            ],
+            [
+              "반구형",
+              "느림",
+              "4.59 ± 0.37",
+              "12.32 ± 1.36",
+              "13.10 ± 2.20"
+            ],
+            [
+              "반구형",
+              "중간",
+              "5.10 ± 0.87",
+              "11.60 ± 6.88",
+              "12.30 ± 5.40"
+            ],
+            [
+              "반구형",
+              "빠름",
+              "9.79 ± 0.83",
+              "15.72 ± 4.71",
+              "10.60 ± 6.50"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:수직 오차는 모든 형상과 속도에서 9.79% 이하이며 측정한 힘에 가깝다==. ==caveat:측방 오차는 더 커서 빠른 속도의 평평한 발에서는 최대 18.09%이다==.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "힘을 단면적으로 나누면 조건끼리 비교할 수 있다(논문의 Fig. 10).\n\n- 평평한 발은 수직 지지 응력이 가장 크고 흡착도 가장 크다. 반구형 발은 흡착이 가장 작다.\n- 저자들은 속도가 저항력을 바꾸지 않았다고 보고한다.\n- 물이 많을수록 진흙이 뚜렷하게 약해진다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "10",
+              "page": 6
+            },
+            {
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "보행 중인 모핑 발"
+        },
+        {
+          "type": "text",
+          "md": "고정 발에서는 침입 중 흡착이 지지력만큼 크다. ==result:모핑 발에서는 흡착이 침입 저항의 40%에 불과하다==. Fig. 12는 함수율 25%에서 이에 대응하는 응력 루프를 보여 준다. 모핑 발이 가장 적게 가라앉고 루프도 가장 작다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "11",
+              "page": 6
+            },
+            {
+              "figure": "12",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 13은 최대 흡착력과 보행 한 주기당 에너지를 요약한다. 표에는 반원통형 발을 기준으로 한 인쇄된 백분율과 절대 평균의 추정값을 나란히 실었다.",
+          "sources": [
+            {
+              "figure": "13",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        },
+        {
+          "type": "results",
+          "title": "이족 보행에서 네 가지 발",
+          "columns": [
+            "발",
+            "최대 흡착력(상대)",
+            "보행 에너지(상대)",
+            "최대 흡착력(N)",
+            "보행 에너지(J)",
+            "가장 깊은 침하(mm)"
+          ],
+          "rows": [
+            [
+              "반원통형",
+              "100%",
+              "100%",
+              "~105 (Fig. 13)",
+              "~4.1 (Fig. 13)",
+              "~19 (Fig. 12)"
+            ],
+            [
+              "반구형",
+              "–",
+              "–",
+              "~59 (Fig. 13)",
+              "~2.8 (Fig. 13)",
+              "~22 (Fig. 12)"
+            ],
+            [
+              "평평한 발",
+              "–",
+              "–",
+              "~69 (Fig. 13)",
+              "~3.2 (Fig. 13)",
+              "~15 (Fig. 12)"
+            ],
+            [
+              "모핑",
+              "44%",
+              "57%",
+              "~46 (Fig. 13)",
+              "~2.4 (Fig. 13)",
+              "~12 (Fig. 12)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "13",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "본문은 ==result:반원통형 발에 비해 흡착이 57% 감소하고 에너지가 44% 감소하며 평평한 발에 비해서는 각각 32%와 26% 감소한다==고 보고한다. 저자들은 에너지 절감을 더 작은 이력 루프로 설명한다. ==caveat:반구형 발이 가장 가까운 경쟁 상대이지만 본문은 이에 대한 감소율을 제시하지 않는다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "13",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "논의"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 모델이 진흙 유변학에 기반한 최초의 3D 닫힌 형태 힘 모델이라고 주장한다. 모래 모델은 압력에 비례하는 마찰을 가정하고 흡착과 이완을 빠뜨리므로 진흙에 쓸 수 없다고 강조한다. ==caveat:이 모델은 함수율 15 ∼ 35%를 대상으로 하며 매우 묽은 진흙에는 맞지 않는다==. 또한 발을 뗀 뒤 발에 붙어 있는 진흙도 무시하는데 이는 유각기 동역학과 다음 걸음의 발 형상을 바꿀 수 있다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "쓸 수 있는 진흙 힘 모델과 그로부터 나온 발",
+      "kind": "conclusion",
+      "lead": "모델은 탄성, 틱소트로피, 흡착으로 진흙의 저항을 설명하고 이를 3D로 예측한다. 모핑 발은 접촉 면적을 바꾸면 침하가 줄고 에너지가 절약됨을 보여 준다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "두 방향의 연구가 진행 중이다. 하나는 모델을 더 복잡한 야외 진흙에 적용하는 것이고 다른 하나는 지형을 온라인 촉각 센싱으로 파악하여 모핑 발을 최적화하는 것이다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "어떤 매개변수가 중요하며 그 밖에 무엇을 확인했는가?",
+      "kind": "appendix",
+      "lead": "강성과 항복 응력은 함수율에 크게 의존하고 속도에는 거의 의존하지 않으므로 현장에서 식별해야 하는 매개변수이다. 추가 시험은 모델이 어디서 맞지 않게 되는지와 모핑 발이 모든 균형 지표에서 최선은 아님을 보여 준다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "1",
+          "text": "단순한 응력 해의 배경 가정"
+        },
+        {
+          "type": "text",
+          "md": "틱소트로픽 응력의 닫힌 형태는 구조와 응력이 같은 시간 척도로 이완한다고 가정한다. 저자들은 실험이 이를 정당화한다고 말하지만 이를 따로 검증한 시험은 보이지 않는다.",
+          "sources": [
+            {
+              "section": "Supplementary 1.1",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "식별한 매개변수"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "방향",
+              "definition": "매개변수는 수직 평판 침입과 수평 평판 침입에 대해 따로 식별한다."
+            },
+            {
+              "name": "W",
+              "definition": "함수율이다. 표에는 25, 35, 45%가 실려 있다."
+            },
+            {
+              "name": "단위",
+              "definition": "점도의 MPa/s를 포함해 논문에 인쇄된 그대로이다."
+            }
+          ],
+          "source": {
+            "section": "Supplementary 3.1",
+            "page": 13
+          }
+        },
+        {
+          "type": "results",
+          "title": "방향과 함수율에 따른 주요 모델 매개변수",
+          "columns": [
+            "경우",
+            "α (MPa)",
+            "n",
+            "ηm (MPa/s)",
+            "η∞ (MPa/s)",
+            "γ̇c (1/s)",
+            "τbuild (s)",
+            "τleak (s)",
+            "σY (MPa)"
+          ],
+          "rows": [
+            [
+              "수직, 25%",
+              "0.024",
+              "0.53",
+              "0.067",
+              "0.014",
+              "0.14",
+              "0.32",
+              "0.17",
+              "0.0071"
+            ],
+            [
+              "수직, 35%",
+              "0.013",
+              "0.20",
+              "0.27",
+              "0.0031",
+              "0.042",
+              "0.49",
+              "0.089",
+              "0.011"
+            ],
+            [
+              "수직, 45%",
+              "0.010",
+              "0.18",
+              "0.31",
+              "0.0026",
+              "0.027",
+              "0.58",
+              "0.052",
+              "0.0086"
+            ],
+            [
+              "수평, 25%",
+              "0.018",
+              "0.12",
+              "0.46",
+              "0.010",
+              "0.31",
+              "0.63",
+              "0.99",
+              "0.013"
+            ],
+            [
+              "수평, 35%",
+              "0.011",
+              "0.32",
+              "0.41",
+              "0.021",
+              "0.019",
+              "0.25",
+              "0.67",
+              "0.0094"
+            ],
+            [
+              "수평, 45%",
+              "0.0078",
+              "0.95",
+              "0.63",
+              "0.065",
+              "0.028",
+              "0.21",
+              "0.022",
+              "0.0061"
+            ]
+          ],
+          "source": {
+            "table": "S1, S2",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "α와 σY는 속도에 따라 거의 변하지 않는다. ==caveat:함수율이 15%에서 35%로 오르면 각각 95%와 88% 감소한다==. 따라서 로봇은 이들을 현장에서 식별해야 한다. 보행 속도에서는 모델이 침입에 대해 σtot ≈ αγⁿ + η∞γ̇로 단순해진다. 저자들은 α, σY, η∞, n, τbuild를 온라인으로 추정할 것을 제안하지만 아직 수행하지 않았다.",
+          "sources": [
+            {
+              "section": "Supplementary 3.1",
+              "figure": "S4",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "매우 젖은 진흙"
+        },
+        {
+          "type": "text",
+          "md": "함수율 80%에서 진흙은 젤과 매우 비슷하게 행동한다. 법선 가중치 fn은 여전히 잘 맞지만 ==caveat:접선 가중치 ft는 낮은 각도에서 분명히 틀리며== 이 구간에서는 전단 점도가 지배한다.",
+          "sources": [
+            {
+              "section": "Supplementary 3.2",
+              "figure": "S5",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.3",
+          "text": "모핑 발 단독"
+        },
+        {
+          "type": "text",
+          "md": "단단한 지면에서 이 발은 스프링 두 개가 의도한 대로 두 개의 강성 구간을 보인다. 함수율 15%와 20%의 진흙에서는 완전히 펼쳐진다. ==caveat:함수율 25%와 30%에서는 패드가 일부만 펼쳐진다==. 25% 진흙에서 자유롭게 모핑하는 발은 접힌 위치에 고정한 발보다 훨씬 적게 가라앉으며 밀폐를 깨서 흡착을 낮춘다.",
+          "sources": [
+            {
+              "section": "Supplementary 3.3",
+              "figure": "S6, S7",
+              "page": 15
+            },
+            {
+              "section": "Supplementary 3.3",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "보행 주기 동안의 에너지와 균형"
+        },
+        {
+          "type": "text",
+          "md": "모핑 발은 입각기 초반과 유각기 내내 가장 적은 동력이 필요하지만 입각기 후반에는 높은 동력이 필요하다. 그래도 한 주기의 총합은 가장 낮다. 균형에서는 결과가 엇갈린다. 롤과 요 편차는 가장 작지만 ==caveat:몸통의 흔들림은 평평한 발이 가장 작다==. 피치는 반구형 발과 비슷하다.",
+          "sources": [
+            {
+              "section": "Supplementary 3.4",
+              "figure": "S8-S10",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5",
+          "text": "다른 모델과의 비교"
+        },
+        {
+          "type": "text",
+          "md": "수직 평판 시험에서 이 모델을 저자들의 이전 Maxwell형 모델 및 선형 강성 모델과 비교한다. 선형 모델은 두꺼워짐, 이완, 흡착을 놓친다. 이전 모델은 이를 포착하며 ==result:저자들은 이전 모델보다 정확도가 더 높다고 보고한다==. ==caveat:다만 오차 값 없이 곡선으로만 보여 준다==.",
+          "sources": [
+            {
+              "section": "Supplementary 3.5",
+              "figure": "S12",
+              "page": 19
+            },
+            {
+              "section": "Supplementary 3.5",
+              "page": 20
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "진흙에서는 발을 들어 올리는 일이 딛는 일만큼 중요하다. 고정 발에서는 흡착이 지지력만큼 크다.",
+    "수직력은 접촉 면적에 비례하므로 넓은 발은 침하를 줄이는 대신 흡착이 커진다. 입각기와 유각기 사이에서 면적을 바꾸면 이 맞교환을 피할 수 있다.",
+    "강성 α와 항복 응력 σY는 함수율에 크게 의존하고 속도에는 거의 의존하지 않으므로 온라인 지형 식별의 자연스러운 대상이다.",
+    "보행 속도에서 침입 응력은 αγⁿ + η∞γ̇로 줄어들며 α와 η∞에 대해 선형이므로 시뮬레이션이나 제어에 쓰기에 충분히 단순하다.",
+    "모래용 RFT는 흡착과 응력 이완이 없으므로 진흙에 그대로 쓰면 안 된다."
+  ],
+  "limitations": [
+    {
+      "text": "모델은 입각기만 다룬다. 발에 붙은 진흙의 질량을 무시하며 이는 유각기와 다음 접촉에 영향을 줄 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "모델은 함수율 15 ∼ 35%를 대상으로 개발되었다. 더 젖은 진흙에는 다른 모델이 필요하며 그 경계는 알려져 있지 않다.",
+      "by": "author"
+    },
+    {
+      "text": "보행 패턴은 균형과 에너지에 크게 영향을 주는데 보행 패턴도 제어도 진흙에 맞게 최적화되지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "모든 진흙은 작은 준비 용기에 담은 한 종류의 점토-모래 혼합물이며 시행 전에 다시 섞고 평평하게 골랐다. 자연 상태의 진흙이나 층이 진 진흙, 평탄하지 않은 진흙은 시험되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "보행 비교는 오차 막대가 넓고 유의성 검정이 없으며 시행 횟수도 보고되지 않았다. 대표 수치인 57%와 44%는 가장 나쁜 고정 발을 기준으로 삼는다.",
+      "by": "reading"
+    },
+    {
+      "text": "모핑 발은 갈라진 발굽형 설계 같은 다른 진흙용 발과 비교되지 않았고 고정 발과 나란히 면적이 보고되지 않았으며 이 발에 대한 힘 예측도 제시되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "IV-A절은 모든 시험에서 함수율이 15%에서 35%라고 하지만 Fig. 10(c)와 Table S1, S2는 25, 35, 45%를 보고하며 15%에 대한 매개변수는 표에 없다.",
+    "부록은 σY가 함수율에 따라 크게 떨어진다고 하지만 Table S1은 35%의 수직 σY(0.011 MPa)를 25%(0.0071 MPa)보다 높게 제시한다.",
+    "Table S2의 수평 값은 σY = (ηm − η∞)γ̇c를 만족하지 않는다. 함수율 25%에서 이 식은 약 0.14 MPa를 주지만 표에는 0.013 MPa가 적혀 있다.",
+    "부록은 ηm과 η∞가 수평 방향에서 더 크다고 하지만 함수율 25%에서 η∞는 수평이 0.010이고 수직이 0.014이다.",
+    "IV-C절은 발-진흙 상호작용에서 흡착이 다른 연구에서 보고된 적이 없다고 하지만 부록은 저자들의 이전 모델이 이미 이를 포착했다고 한다.",
+    "IV-B절은 침입 속도가 저항력을 바꾸지 않았다고 하지만 부록은 높은 보행 속도에서 점성이 지배적이 된다고 한다.",
+    "Fig. S11의 캡션은 (a)와 (c)를 모두 Fz로 표기하지만 본문은 (a)가 Fx임을 시사한다.",
+    "Table S1과 S2의 점도는 MPa/s로 주어져 있으나 점도의 단위는 MPa·s여야 한다."
+  ]
+}

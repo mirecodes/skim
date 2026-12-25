@@ -1,0 +1,784 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "Experiments with a small hexapod on a tiltable granular bed lead to ==new:a force-balance model that links the shear strength of sloped sand to anchoring time and step length==. ==result:Speed falls from 15.7 cm/s on level sand to 4.98 cm/s at 20 degrees==, and the authors attribute the loss to late anchoring and backward slip, not to deeper sinkage.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "Legged robots slow down, slip or get stuck on sand slopes. Earlier models explain speed on level sand through penetration depth, but most robot studies on slopes did not directly resolve the forces, so it was unclear whether sinkage or lack of shear support causes the failure.",
+    "proposal": "The authors measure normal and shear resistance of the granular bed at several slope angles. They then ==new:predict when a leg anchors from the balance between applied and resisting shear force==, and derive slip, step length and failure maps from that time.",
+    "validation": "A 350 g robot with C-shaped legs climbs glass beads at five angles from 0 to 24 degrees. ==result:Normal resistance hardly changes with slope, while shear force at 20 degrees is about 40% of the level value==. ==caveat:The failure maps are model output and were not tested by driving a robot into failure==."
+  },
+  "contributions": [
+    "Paired measurements of robot speed and of ==new:normal and shear resistance on the same tiltable granular bed==, from 0 to 24 degrees.",
+    "Evidence that slope weakens shear resistance but not penetration resistance, so sinkage is unlikely to be the main cause of speed loss.",
+    "A closed-form model from shear strength to anchoring time, backward slip and net step length.",
+    "Phase diagrams that ==new:separate sinkage failure, slippage failure, metastable and successful locomotion== by terrain strength, slope and robot mass."
+  ],
+  "terms": [
+    {
+      "term": "Anchoring time (t1)",
+      "definition": "The moment after touchdown when the backward slip stops accelerating. In the model it is when the leg is deep enough for the sand to carry the shear load."
+    },
+    {
+      "term": "Solidification",
+      "definition": "Granular material yields and flows under a leg until the resisting force matches the load. It then behaves locally like a solid that the leg can push on."
+    },
+    {
+      "term": "kn",
+      "definition": "Normal penetration resistance, the slope of force against depth per unit contact area, in N/cm³. Force is kn times depth times area."
+    },
+    {
+      "term": "ks",
+      "definition": "Effective shear strength in N/cm³. Shear force is ks times leg width times depth squared."
+    },
+    {
+      "term": "dn and ds",
+      "definition": "Normal and shear equilibrium depths: how deep the leg must go before the sand supports the normal load (dn) or the shear load (ds)."
+    },
+    {
+      "term": "s1, s2 and s",
+      "definition": "Backward slip before anchoring, forward displacement during propulsion, and net step length s = s2 - s1."
+    },
+    {
+      "term": "Rotary walking",
+      "definition": "Earlier model for C-shaped legs on level sand. The leg sinks until the sand solidifies, then rotates about the solid ground; deeper sinkage gives a shorter step."
+    },
+    {
+      "term": "Metastable regime",
+      "definition": "Predicted net step between zero and one leg radius. The next foothold lands in disturbed sand, so steps are expected to shrink until the robot fails."
+    },
+    {
+      "term": "Angle of repose",
+      "definition": "The steepest stable slope of a granular material. It is close to 25 degrees for the prepared bed, which is why tests stop at 24 degrees."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "setup",
+      "page": 2,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.065,
+        "x1": 0.925,
+        "y1": 0.345
+      },
+      "what": "The hexapod, the leg geometry and the tiltable fluidized bed.",
+      "howToRead": "Panel a is the robot. Panel b defines leg radius R, hip height h, penetration depth d and slope angle θ. Panel c is the bed, with air blown in from below to reset the grains before each trial.",
+      "finding": "The same bed gives a repeatable, loosely packed surface at every slope angle.",
+      "originalCaption": "Fig. 2. Robot and experimental setup for studying locomotion on granular slopes. (a) Hexapedal robot used in this study. (b) Diagram illustrating the key parameters of robot leg. Here R denotes robot leg radius, d denotes the leg penetration depth, ω denotes the leg angular velocity, and h denotes the hip height, measured as the distance from the leg axle to the bottom of the robot body. (c) Schematic of the tiltable granular trackway for testing robot locomotion on sand. In b and c, θ denotes the slope angle of the granular incline.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.07,
+        "x1": 0.9,
+        "y1": 0.43
+      },
+      "what": "Climbing speed at five slope angles, and the four phases of one step.",
+      "howToRead": "Panel a is mean speed against slope. Panel b is speed over one stride: purple, red, orange, green and blue are 0, 10, 15, 20 and 24 degrees, and values below zero mean sliding downhill. Panels c and d show the phases as photos at 15 degrees and as sketches.",
+      "finding": "On slopes the speed first goes negative after touchdown, and ==result:the backward slip lasts longer on steeper slopes, while the later speed rise looks similar at all angles==.",
+      "originalCaption": "Fig. 3. Robot locomotion on sand slopes of varying inclinations. (a) Average robot up-slope speed as a function of slope angle. (b) Experimentally-measured robot speed vs. time over one stride period T. Purple, red, orange, green, and blue curves represent 0, 10, 15, 20, 24 degree inclinations, respectively. (c) Experimental image sequences showing the side view of the robot traveling on a 15-degree slope. Corresponding critical moments, t0, t1, t2, t3 are also labeled on the orange (15-deg) curve in (b). (d) Schematic of the leg-ground interaction during each phases. In c and d, images from up to bottom correspond to the critical timings, t0, t1, t2, and t3, labeled in b.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.07,
+        "x1": 0.915,
+        "y1": 0.34
+      },
+      "what": "Penetration and shear force measurements on the inclined bed.",
+      "howToRead": "The top row is penetration, the bottom row is shear. From left to right: photo, sketch, raw force curves and fitted resistance against slope angle. Curve colours go from red (0 degrees) to blue (24 degrees). Compare panels d and h.",
+      "finding": "The penetration curves nearly overlap, but ==result:shear resistance drops steadily up to 20 degrees while penetration resistance stays flat==.",
+      "originalCaption": "Fig. 4. Sand resistive force measurements on inclined granular surfaces. (a, e) Experimental setups for penetration and shear force measurements. (b, f) Schematics illustrating the penetration and shear plate motion. (c, g) Measured penetration and shear resistive forces, as functions of penetration and shear displacements. Red to blue colors represent inclination angle from 0° to 24°. (d, h) Measured sand penetration and shear resistance per unit area as functions of slope angles.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.285,
+        "x1": 0.42,
+        "y1": 0.79
+      },
+      "what": "Slip and propulsion within one step, and the model against measured anchoring time and step length.",
+      "howToRead": "In panel a the yellow area is backward slip at 24 degrees; the purple and blue areas are propulsion at 0 and 24 degrees. In panels b and c black marks are measurements and the red dashed line is the model.",
+      "finding": "The model follows both trends, but ==caveat:at 20 and 24 degrees its step length lies above the measured points==.",
+      "originalCaption": "Fig. 5. Predictive model to link anchoring timing to robot step length. (a) Comparison of robot speed vs. time on 0° and 24° sand slope in one representative step. Red and blue vertical dashed lines denote the anchoring timing t1 for 0° and 24°, respectively. The yellow shaded region indicates the backward slippage s1 on the 24° slope. The purple and blue shaded regions (net positive area under the velocity curve) denote the propulsion displacement s2 for 0° and 24°, respectively. (b) Experimentally-measured (black asterisks) and model-predicted (red dashed line) t1 as a function of slope angle. (c) Experimentally-measured (black asterisks) and model-predicted (red dashed line) robot net step length s as a function of sand slope angle.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.255,
+        "x1": 0.495,
+        "y1": 0.505
+      },
+      "what": "Predicted failure maps for two slopes and two robot masses.",
+      "howToRead": "Each map has normal resistance on the horizontal axis and shear strength on the vertical axis. Left is level sand, right is 24 degrees; top is 0.35 kg, bottom is 1 kg. Blue is sinkage failure, red slippage failure, yellow metastable, green success. The star marks the tested bed and the black line is a step of one leg radius.",
+      "finding": "Slope raises the shear strength needed for success, and ==result:at 1 kg the tested bed moves from the success region to the metastable region==.",
+      "originalCaption": "Fig. 6. Model-predicted robot performance on (a) level sand when the total mass m = 0.35kg, (b) a 24° sand slope when m = 0.35kg, (c) level sand when equipped with a heavier load that m = 1kg, and (d) a 24° sand slope when m = 1kg. Blue regions denote sinkage-induced failure, red regions indicate total slippage failure, and yellow regions represent the metastable cases that experience potential locomotion risks. The light green regions correspond to successful locomotion. The black lines are the step length contours where s = R which show the boundary of the success region. The dark green stars mark the experimentally measured sand resistances reported in Fig. 4.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Do robots fail on sand slopes because they sink or because they slip?",
+      "kind": "intro",
+      "lead": "Models for level sand tie speed to sinkage, but on a slope gravity also weakens the shear support. Because most earlier robot studies on slopes did not directly resolve these forces, the cause of failure remained open.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Sand slopes occur in deserts, on coasts and on other planets. Granular material can act as a solid or as a fluid, so a leg may find support, sink or slide. On level sand, earlier work predicts step length and speed from penetration depth and normal force.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On a slope, gravity changes the stress inside the sand and favours yielding downhill. Robots and animals are known to slow down there, but most robot studies did not resolve the forces between leg and slope. ==new:This paper measures those forces together with robot speed to separate sinkage from slip==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Materials and Methods",
+      "heading": "A small hexapod and two force probes on one tiltable bed",
+      "kind": "method",
+      "lead": "Robot runs and force measurements use the same type of bed, which is reset with air before each trial. This lets the authors compare speed loss with changes in granular strength at the same slope angles.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Robot"
+        },
+        {
+          "type": "text",
+          "md": "The robot is 22 cm long, 10 cm wide and weighs 350 g. It has six 3D-printed C-shaped legs, 4 cm in radius and 1 cm wide, driven by Dynamixel XL330 servos. It walks with an alternating tripod gait at a constant leg speed of 2π rad/s. The setup is shown in Fig. 2.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Locomotion experiments"
+        },
+        {
+          "type": "text",
+          "md": "The bed measures 127 cm × 65 cm and holds a 10 cm layer of 300 µm glass beads. Air from below fluidizes the beads before each trial so that they settle into a uniform, loose packing. Two linear actuators set the slope, up to 24 degrees. Three motion capture cameras track the robot at 120 FPS. ==caveat:Glass beads stand in for natural sand==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Force measurements"
+        },
+        {
+          "type": "text",
+          "md": "A linear actuator with a load cell moves a probe at 5 cm/s, at 0, 5, 10, 15, 20 and 24 degrees:\n\n- Penetration: a disk of 1 cm radius is pushed in perpendicular to the surface.\n- Shear: a plate 2 cm high and 3 cm wide is fully inserted and dragged downslope, parallel to the surface. Runs in air at each angle give the force offset.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            },
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The bed is tilted only after the air is switched off. Steeper angles were left out because the surface starts to yield on its own near 25 degrees. The number of trials per angle is not reported.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results and Discussion",
+      "heading": "Slope weakens shear support, so the leg anchors later and slips further",
+      "kind": "experiment",
+      "lead": "Penetration resistance does not change enough with slope to explain the speed loss, but shear strength does. A model based on shear balance reproduces the later anchoring and the shorter steps in trend, with step length too high on the steepest slopes.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Hypothesis 1 (sinkage)",
+              "definition": "Slope lowers normal resistance, so the leg sinks deeper and the propulsion step s2 gets shorter."
+            },
+            {
+              "name": "Hypothesis 2 (slippage)",
+              "definition": "Slope lowers shear resistance, so the leg must go deeper before it anchors. Slip s1 grows and the net step s2 - s1 shrinks."
+            },
+            {
+              "name": "Robot scenarios",
+              "definition": "Climbing at 0, 10, 15, 20 and 24 degrees with a constant gait. Force probes also cover 5 degrees."
+            },
+            {
+              "name": "Mean speed",
+              "definition": "Velocity parallel to the surface, averaged over steps."
+            },
+            {
+              "name": "Anchoring time t1",
+              "definition": "When the acceleration changes from negative to positive after touchdown."
+            },
+            {
+              "name": "Reference data",
+              "definition": "Motion capture for speed, anchoring time and step length; load cell for force. There is no comparison with another locomotion model beyond the sinkage hypothesis."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Speed loss on slopes"
+        },
+        {
+          "type": "results",
+          "title": "Mean climbing speed",
+          "columns": [
+            "Slope angle",
+            "Mean speed (cm/s)"
+          ],
+          "rows": [
+            [
+              "0°",
+              "15.7 ± 0.97"
+            ],
+            [
+              "10°",
+              "11.0 ± 0.14"
+            ],
+            [
+              "15°",
+              "10.5 ± 0.23"
+            ],
+            [
+              "20°",
+              "4.98 ± 0.32"
+            ],
+            [
+              "24°",
+              "5.6 ± 1.6"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "III-A",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Speed drops by approximately 30% at 10 and 15 degrees and to nearly one third of the level value at 20 degrees and above==. The loss is not gradual: most of the second drop falls between 15 and 20 degrees.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows where the time goes. On level sand the robot speeds up right after touchdown. On a slope it first slides back, until t1, and t1 grows with slope angle. After that the speed rises at much the same rate at all angles, so propulsion itself is not weaker; it starts later.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Sinkage does not explain it"
+        },
+        {
+          "type": "text",
+          "md": "In the earlier rotary walking model the step is 2·sqrt(R² - (dn + h - R)²), so a larger sinkage depth dn gives a shorter step. The measured force grows almost linearly with depth at every angle, and its slope kn shows negligible change. The predicted step therefore barely varies. Videos also show similar maximum depth at all angles. ==result:Hypothesis 1 is not supported==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Shear strength does"
+        },
+        {
+          "type": "text",
+          "md": "In the shear tests the force rises quickly and then levels off. The mean of the plateau defines ks. As Fig. 4 shows, it falls with slope: ==result:the shear force at 20 degrees is only approximately 40% of that on level sand==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Granular resistance against slope",
+          "columns": [
+            "Slope angle",
+            "kn (N/cm³)",
+            "ks (N/cm³)"
+          ],
+          "rows": [
+            [
+              "0°",
+              "~0.33 (Fig. 4)",
+              "~0.25 (Fig. 4)"
+            ],
+            [
+              "5°",
+              "~0.32 (Fig. 4)",
+              "~0.24 (Fig. 4)"
+            ],
+            [
+              "10°",
+              "~0.31 (Fig. 4)",
+              "~0.21 (Fig. 4)"
+            ],
+            [
+              "15°",
+              "~0.30 (Fig. 4)",
+              "~0.18 (Fig. 4)"
+            ],
+            [
+              "20°",
+              "~0.32 (Fig. 4)",
+              "~0.10 (Fig. 4)"
+            ],
+            [
+              "24°",
+              "~0.35 (Fig. 4)",
+              "~0.11 (Fig. 4)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "4",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The value at 24 degrees has a large error bar and is not lower than at 20 degrees. The weaker sand matters twice: the downhill load grows with slope while the resistance shrinks, and the leg needs more rotation, and so more time, to get deep enough.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Model: from shear strength to anchoring time"
+        },
+        {
+          "type": "text",
+          "md": "The input is the measured ks at a slope angle, plus robot mass, leg geometry and leg speed. The load per leg is the downhill part of gravity plus an acceleration term, shared by three stance legs. The sand resists with ks·W·ds². ==new:Setting the two equal gives the depth at which the leg stops slipping==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "d_s=\\sqrt{\\frac{m\\left(g\\sin\\theta+\\frac{R\\omega}{\\Delta t}\\right)}{n\\,k_s(\\theta)\\,W}}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "d_s",
+              "meaning": "shear equilibrium depth"
+            },
+            {
+              "symbol": "m",
+              "meaning": "robot mass"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravitational acceleration"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "slope angle"
+            },
+            {
+              "symbol": "R",
+              "meaning": "leg radius"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "leg angular speed"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "characteristic elastic response time, 0.2 s, taken from earlier work"
+            },
+            {
+              "symbol": "n",
+              "meaning": "number of stance legs, 3"
+            },
+            {
+              "symbol": "k_s(\\theta)",
+              "meaning": "measured shear strength at that slope"
+            },
+            {
+              "symbol": "W",
+              "meaning": "leg width"
+            }
+          ],
+          "purpose": "Gives the depth a leg must reach before the sand can carry the shear load. It grows with slope because the load rises and ks falls."
+        },
+        {
+          "type": "text",
+          "md": "The leg rotates at constant speed, so its depth over time follows from geometry. Inverting that relation turns the depth ds into the anchoring time.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "2-3",
+              "page": 5
+            },
+            {
+              "section": "III-D",
+              "equation": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "t_1=\\frac{\\arcsin\\left(\\frac{d_s+h}{R}-1\\right)-\\phi_0}{\\omega},\\qquad \\phi_0=\\arcsin\\frac{h-R}{R}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "t_1",
+              "meaning": "anchoring time after touchdown"
+            },
+            {
+              "symbol": "d_s",
+              "meaning": "shear equilibrium depth from Eq. 1"
+            },
+            {
+              "symbol": "h",
+              "meaning": "hip height, from leg axle to the bottom of the body; value not reported"
+            },
+            {
+              "symbol": "R",
+              "meaning": "leg radius"
+            },
+            {
+              "symbol": "\\phi_0",
+              "meaning": "leg angle at touchdown"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "leg angular speed"
+            }
+          ],
+          "purpose": "Converts the required depth into the time at which slip ends and propulsion starts."
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Model: from anchoring time to step length"
+        },
+        {
+          "type": "text",
+          "md": "Before t1 the robot is assumed to slide freely under gravity, which gives a slip s1 of ½·g·sin θ·t1². After t1 the leg pushes on solid sand for the rest of the half stride. The step on level sand, s*, is scaled down for the shorter push and corrected for the downhill speed at t1. The output is the net step length.",
+          "sources": [
+            {
+              "section": "III-E",
+              "equation": "4-6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "s=s_2-s_1=-\\frac{1}{2}g\\sin\\theta\\,t_1\\,(T-t_1)+s^{*}\\left(\\frac{T/2-t_1}{T/2}\\right)^2",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "s",
+              "meaning": "net step length"
+            },
+            {
+              "symbol": "s_1",
+              "meaning": "backward slip before anchoring"
+            },
+            {
+              "symbol": "s_2",
+              "meaning": "displacement during propulsion"
+            },
+            {
+              "symbol": "s^{*}",
+              "meaning": "step length on level sand"
+            },
+            {
+              "symbol": "T",
+              "meaning": "stride period; T/2 is the propulsion time on level sand"
+            },
+            {
+              "symbol": "t_1",
+              "meaning": "anchoring time from Eq. 3"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravitational acceleration"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "slope angle"
+            }
+          ],
+          "purpose": "Predicts the net step, and so the speed, from the anchoring time alone. The first term is loss from sliding, the second is the shortened push."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 compares model and experiment. Predicted anchoring time rises from ~0.03 of a stride at 0 degrees to ~0.10 at 24 degrees (Fig. 5), and it follows the measured trend. The authors read this as support for Hypothesis 2.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The authors report good agreement for step length as well, but give no error value. The predicted step falls from ~6.8 cm to ~5 cm (Fig. 5). ==caveat:At 24 degrees the measured steps spread from ~1 to ~4.8 cm (Fig. 5), all below the prediction==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Model Generalization and Broader Applicability",
+      "heading": "Which terrain, slope and mass lead to which failure?",
+      "kind": "method",
+      "lead": "The model is run over a range of normal and shear strengths to map success and failure. Slope mainly enlarges the slippage risk, and more mass moves both failure boundaries towards stronger sand.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The input is a pair of terrain strengths (kn, ks), a slope angle and a robot mass. The output is one of four regimes, set by whether the sand can support the load and by the predicted net step s:\n\n- Sinkage failure: kn is too low for the load, and the leg swims through the sand.\n- Slippage failure: the net step is negative.\n- Metastable: 0 < s < R. The robot steps into sand it has already disturbed and is expected to fail over time.\n- Success: s > R.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows ==new:the maps for level sand and 24 degrees, at 0.35 kg and 1 kg==. On the slope, the region of success shrinks because more shear strength is needed. The normal strength needed also rises with mass.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "For the tested bed, ==result:the model puts the 0.35 kg robot in the success region at 24 degrees, but a 1 kg robot in the metastable region that ends in slippage==. In the map for level sand the 1 kg robot is also metastable, close to the sinkage boundary. ==caveat:No 1 kg robot was tested==.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors suggest using the maps to pick safer routes instead of the shortest ones, and to choose robot weight, leg size and gait. Neither use is demonstrated.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "Loss of shear strength, not sinkage, limits climbing on sand",
+      "kind": "conclusion",
+      "lead": "The paper traces slower climbing to weaker shear support, which delays anchoring, adds slip and shortens the push. The resulting model is offered as a tool to estimate risk on terrain beyond the tested bed.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The chain runs from slope to lower ks, to larger ds, to later t1, to a shorter net step. The authors see the failure maps as guidance for planning and safe operation on deformable slopes. They do not list limitations or future experiments.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "On granular slopes, look at shear strength first. Penetration resistance alone would miss the risk.",
+    "The time from touchdown to the end of backward slip is a compact, measurable indicator of how well a leg anchors.",
+    "Speed fell sharply between 15 and 20 degrees, well before the angle of repose of about 25 degrees.",
+    "More mass raises both the normal and the shear strength a robot needs, so payload is part of the slope risk.",
+    "Use the failure maps for trends. Their boundaries have not been checked by experiment."
+  ],
+  "limitations": [
+    {
+      "text": "Angles above 24 degrees were not tested, because the prepared surface becomes unstable near 25 degrees.",
+      "by": "author"
+    },
+    {
+      "text": "The failure maps are not validated. The 0.35 kg robot stays in the predicted success region, and no failure or 1 kg case was run.",
+      "by": "reading"
+    },
+    {
+      "text": "Model fit is judged by eye. No error metric or trial count is given, and predicted step length is too high at 20 and 24 degrees.",
+      "by": "reading"
+    },
+    {
+      "text": "One robot, one gait speed and one loose bed of uniform glass beads were tested. Natural sand varies in grain shape, packing and moisture.",
+      "by": "reading"
+    },
+    {
+      "text": "The slip term assumes free sliding before anchoring and ignores sand resistance in that phase, which should overstate slip.",
+      "by": "reading"
+    },
+    {
+      "text": "Using the model on a real route needs ks at the local slope. The paper does not show how a robot would measure it while walking.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Eq. 6 does not seem to reproduce the model line in Fig. 5c. With T = 1 s, t1 of ~0.10 s and 24 degrees, the gravity term alone is about -18 cm, so the net step would be negative, while the plot shows ~5 cm. The plotted line is close to the second term of Eq. 6 alone.",
+    "The text gives mean speeds of 4.98 cm/s at 20 degrees and 5.6 cm/s at 24 degrees, but Fig. 3a shows both at ~4 cm/s.",
+    "The star in the 24 degree maps of Fig. 6 sits at a ks of ~0.08 N/cm³, while Fig. 4h shows ~0.11 N/cm³ at 24 degrees.",
+    "The level-sand shear plateau of ~1.5 N (Fig. 4g) with a plate 3 cm wide and 2 cm deep gives a ks of about 0.13 N/cm³ under Fs = ks·W·d², roughly half the ~0.25 N/cm³ in Fig. 4h.",
+    "Section III-D first writes the downslope force as m(g + a)·sin θ, but the load equation and Eq. 1 use m(g·sin θ + a).",
+    "Section III-E calls the level-sand area in Fig. 5a red, while the caption calls it purple."
+  ]
+}

@@ -1,0 +1,1035 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "MELA는 전문가 네트워크 8개와 게이팅 네트워크 1개를 학습시키며 ==new:매 제어 스텝마다 전문가들의 가중치와 편향을 섞어 새로운 정책 하나를 만든다==. 실제 Jueying 사족보행 로봇에서 이 단일 정책은 트로팅, 조향, 일어서기를 모두 수행하며 ==result:넘어질 뻔한 뒤에도 사람의 도움 없이 1초 안에 트로팅으로 돌아온다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "다리 달린 로봇이 넘어짐을 막을 시간은 대략 0.2 - 0.5초이므로 트로팅, 균형 잡기, 회복 사이를 매우 빠르게 전환해야 한다. 모델 기반 제어는 접촉을 미리 지정해야 하고 대부분의 강화학습 정책은 하나의 작업만 익힌다.",
+    "proposal": "저자들은 먼저 넘어짐 회복 정책과 트로팅 정책을 학습시킨 뒤 이를 전문가 8개로 복사한다. 이어서 게이팅 네트워크가 전문가들과 함께 학습하며 ==new:전문가 하나를 고르거나 전문가 출력을 섞는 대신 네트워크 파라미터를 평균하는 법==을 익힌다.",
+    "validation": "정책은 PyBullet에서 학습하고 40 kg의 Jueying 로봇으로 실내와 잔디에서 실행하며 더 극단적인 테스트는 시뮬레이션에서 수행한다. ==result:MELA는 좌우 대칭으로 조향하며 좌우로 흔들리는 목표를 따라가는 반면 Mixture of Experts는 yaw가 한쪽으로 흐른다==. ==caveat:근거는 대부분 단일 시연이며 성공률은 보고되지 않는다==."
+  },
+  "contributions": [
+    "==new:전문가 네트워크 8개를 파라미터 공간에서 융합하여 실제 로봇의 피드백 제어기로 쓰는== 계층적 정책. 이 아이디어의 기존 사용처는 키네마틱 애니메이션이었다.",
+    "==new:사전 학습된 기술 2개가 8개의 특화된 전문가로 분화하는== 2단계 학습 절차. 게이팅 네트워크와의 공동 학습으로 이루어진다.",
+    "서기, 트로팅, 좌우 회전, 넘어짐 회복과 그 사이의 전환까지 모두 포괄하는 단일 정책.",
+    "관절 목표값이 실제 액추에이터에서 실현 가능하도록 유지하는 smoothing loss와 action filter."
+  ],
+  "terms": [
+    {
+      "term": "MELA",
+      "definition": "Multi-Expert Learning Architecture. 전문가 네트워크 8개와 이를 하나의 정책으로 합치는 게이팅 네트워크 1개로 구성된다."
+    },
+    {
+      "term": "Gating network (GNN)",
+      "definition": "전문가마다 가중치 하나를 출력하는 작은 네트워크이다. 이 논문에서 GNN은 graph neural network가 아니라 gating neural network를 뜻한다."
+    },
+    {
+      "term": "Expert",
+      "definition": "특화된 운동 기술을 가진 신경망이다. 모든 전문가의 구조가 같아서 파라미터를 평균할 수 있다."
+    },
+    {
+      "term": "Synthesised network",
+      "definition": "실제로 로봇을 구동하는 정책이다. 이 정책의 가중치와 편향은 전문가 8개의 가중 평균이며 매 스텝 다시 계산된다."
+    },
+    {
+      "term": "Motor skill",
+      "definition": "특정 종류의 작업을 위해 협응된 행동을 만들어내는 피드백 정책이다."
+    },
+    {
+      "term": "Locomotion mode",
+      "definition": "서기, 제자리 회전, 트로팅, 조향, 넘어짐 회복처럼 사지를 움직이는 방식이다."
+    },
+    {
+      "term": "Mixture of Experts (MoE)",
+      "definition": "비교 대상 방법이다. 모든 전문가를 실행한 뒤 파라미터가 아니라 출력의 가중합을 취한다."
+    },
+    {
+      "term": "Expert imbalance",
+      "definition": "일부 전문가만 선호되어 향상되고 나머지는 퇴화하는 학습 실패 현상이다."
+    },
+    {
+      "term": "Equilibrium-point hypothesis",
+      "definition": "신경계가 기준 위치를 옮겨서 사지를 움직인다는 생각이다. 여기서는 정책이 관절 set-point를 옮기고 impedance controller가 토크를 만든다."
+    },
+    {
+      "term": "SAC",
+      "definition": "Soft Actor Critic. 두 학습 단계에서 모두 쓰인 off-policy 강화학습 알고리즘으로 return뿐 아니라 엔트로피에도 보상을 준다."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "고차원 데이터를 2D로 투영하여 비슷한 샘플이 가까이 놓이게 하는 방법이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.322,
+        "x1": 0.885,
+        "y1": 0.792
+      },
+      "what": "Jueying 로봇이 발판을 잃는 상황과 그에 대한 반응.",
+      "howToRead": "패널 A는 접촉 주변을 흰 원으로 표시한 특이한 접촉 상황 세 가지를 보여준다. B의 각 행은 회복 한 번이며 숫자는 초 단위이다. 패널 C는 로봇이 걷다가 밀려 넘어지고 다시 일어서는 장면의 합성 이미지이다.",
+      "finding": "접촉은 몸의 어느 곳에서나 일어날 수 있으며 보여준 회복은 모두 1초 안에 이루어진다.",
+      "originalCaption": "Fig. 1. Challenging locomotion scenarios and agile manoeuvres of a quadruped robot.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 6,
+      "crop": {
+        "x0": 0.135,
+        "y0": 0.411,
+        "x1": 0.87,
+        "y1": 0.702
+      },
+      "what": "실행 시점의 MELA 구조.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 게이팅 네트워크가 작업 목표와 상태 피드백을 받아 전문가 8개에 각각 가중치 α를 준다. 파란 선은 전문가 파라미터를 육각형 안의 synthesised network로 합치며 이 네트워크가 로봇에 명령을 내린다.",
+      "finding": "==new:매 스텝 전문가 8개 모두로부터 다시 만들어지는== 네트워크 하나만이 로봇에 행동을 보낸다.",
+      "originalCaption": "Fig. 2. Multi-Expert Learning Architecture (MELA): a hierarchical deep reinforcement learning framework that generates adaptive behaviour by combining multiple deep neural networks (DNNs) together to produce versatile locomotive skills.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.112,
+        "x1": 0.885,
+        "y1": 0.626
+      },
+      "what": "MELA 이전에 따로 학습한 두 정책을 실제 로봇에서 실행한 모습.",
+      "howToRead": "알파벳이 붙은 각 띠는 시도 한 번이며 각 프레임 모서리에 초 단위 시간이 있다. A에서 C는 넘어짐 회복이고 D에서 F는 단단한 바닥, 부드러운 폼 매트, 흩어진 벽돌 위에서의 트로팅이다.",
+      "finding": "회복 정책은 여러 자세에서 일어서고 트로팅 정책은 세 가지 지면 모두에서 보행을 유지한다.",
+      "originalCaption": "Fig. 3. Individual motor skills for the fall recovery and trotting respectively.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.11,
+        "x1": 0.862,
+        "y1": 0.738
+      },
+      "what": "시뮬레이션에서 측정한 전문가들의 특화 과정.",
+      "howToRead": "A에서 각 막대그래프는 운동 기술 하나이고 각 막대는 전문가 하나의 가중치이며 가장 높은 막대를 찾는다. B와 C는 같은 게이팅 출력을 2D로 보여주며 각각 지배적 전문가와 운동 기술별로 색을 입혔다. D와 E는 넘어짐 회복과 트로팅 중 각 전문가, 사전 학습 정책, synthesised policy의 행동을 보여준다.",
+      "finding": "기술마다 지배적인 전문가가 다르며 ==result:공동 학습된 전문가 8개는 출발점이었던 사전 학습 정책에서 대부분 분리된다==.",
+      "originalCaption": "Fig. 4. Analysis of the specialisation of experts across different motor skills, and the patterns of the gating network and the expert networks using the t-distributed Stochastic Neighbour Embedding (t-SNE).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 14,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.183,
+        "x1": 0.885,
+        "y1": 0.867
+      },
+      "what": "실제 로봇에서 단일 MELA 정책으로 수행한 다섯 가지 실험.",
+      "howToRead": "알파벳이 붙은 각 블록은 실험 하나이며 숫자는 초 단위이다. A는 넘어짐 회복, B는 제자리 조향, C는 조향하며 트로팅, D는 걸려 넘어졌다 회복하는 트로팅, E는 잔디에서 밀림을 받는 트로팅이다.",
+      "finding": "D에서 로봇은 세 번 걸려 넘어지며 ==result:매번 스스로 회복하여 트로팅을 재개한다==.",
+      "originalCaption": "Fig. 5. Dynamically synthesised MELA policy running on a real quadruped robot and demonstrating adaptive and agile locomotion behaviours.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 20,
+      "crop": {
+        "x0": 0.115,
+        "y0": 0.11,
+        "x1": 0.885,
+        "y1": 0.819
+      },
+      "what": "네트워크 크기와 제어 주기를 포함한 두 학습 단계.",
+      "howToRead": "패널 A는 정책 하나의 루프로 위쪽이 rollout이고 아래쪽이 네트워크 업데이트이다. 패널 B의 왼쪽은 사전 학습된 두 정책이 각각 전문가 4개로 복사되는 모습이고 오른쪽은 공동 학습되는 gating, expert, synthesised 네트워크이다. 층 아래의 작은 숫자는 층의 크기이다.",
+      "finding": "정책은 두 단계 모두에서 1000 Hz 관절 impedance 루프 위에서 25 Hz로 실행된다.",
+      "originalCaption": "Fig. 6. Two-stage training of MELA.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Introduction",
+      "heading": "넘어질 수 있는 로봇에게 특화된 정책 하나로는 왜 부족한가?",
+      "kind": "intro",
+      "lead": "넘어짐은 1초 안에 진행되므로 로봇은 지체 없이 보행 모드 사이를 옮겨 다녀야 한다. 이 논문은 여러 학습된 기술 사이를 전환하는 대신 연속적으로 합치는 방법을 제안한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "DARPA Robotics Challenge의 로봇들은 넘어진 뒤 스스로 일어나지 못했다. 넘어짐을 막을 수 있는 시간은 0.2 - 0.5초 정도이며 Fig. 1에서 보듯 로봇은 몸의 어느 부위로든 지면에 닿을 수 있다.",
+          "sources": [
+            {
+              "section": "Background",
+              "page": 3
+            },
+            {
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 기존 연구의 세 갈래에서 공백을 발견한다.\n\n- 모델 기반 최적화는 접촉 위치와 시점을 제약으로 요구하므로 복잡한 환경에서는 계산 비용이 크다.\n- 심층 강화학습은 실시간으로 동작하지만 보통 작업마다 좁은 정책 하나를 학습시킨다. 기존 하드웨어 연구는 보행과 넘어짐 회복에 별도의 정책을 썼다.\n- 표준 계층적 학습은 한 번에 전문가 하나만 선택하므로 새로운 기술을 만들 수 없다. Mixture of Experts는 출력을 섞지만 일부 전문가만 선호하는 경향이 있다.",
+          "sources": [
+            {
+              "section": "Related work",
+              "page": 3
+            },
+            {
+              "section": "Related work",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "MELA는 대신 모든 전문가의 파라미터를 평균한다. 컴퓨터 그래픽스에서 키네마틱 애니메이션에 쓰인 적은 있지만 ==new:로봇 같은 동역학계의 피드백 정책으로 개발된 적은 없다==.",
+          "sources": [
+            {
+              "section": "Contributions",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "제어는 equilibrium-point hypothesis에서 착안하여 두 계층으로 나뉜다. 신경망이 관절 위치를 정하고 관절 impedance controller가 위치 오차를 토크로 바꾼다. 이로써 역동역학 계산을 피한다.",
+          "sources": [
+            {
+              "section": "Our approach",
+              "page": 4
+            },
+            {
+              "section": "Our approach",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Results",
+      "heading": "하나의 혼합 정책으로 트로팅, 조향, 넘어짐 회복을 모두 할 수 있는가?",
+      "kind": "experiment",
+      "lead": "실제 로봇에서 MELA 정책 하나가 일어서기부터 걸려 넘어진 뒤 회복하며 목표 따라가기까지 시연된 모든 작업을 완수했다. 시뮬레이션 분석은 전문가들이 사전 학습되지 않은 조향을 포함해 각기 뚜렷한 역할을 맡았음을 보여준다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "Multi-expert learning framework"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2에서 보듯 게이팅 네트워크가 전문가마다 가중치를 부여하고 ==new:모든 전문가 파라미터의 가중 평균이 매 time step마다 새로운 정책을 이룬다==.",
+          "sources": [
+            {
+              "section": "Multi-expert learning framework",
+              "figure": "2",
+              "page": 6
+            },
+            {
+              "section": "Multi-expert learning framework",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "전문가 수는 상황의 수에서 나온다. 저자들은 등에서의 회복, 옆구리에서의 회복, 서서 균형 잡기, 자세 제어, 전진 트로팅, 좌조향, 우조향의 일곱 가지를 꼽는다. 여기에 여분의 전문가 하나를 더해 모두 8개로 한다. 8개를 넘기면 성능이 더 좋아지지 않았고 수렴만 느려졌다.",
+          "sources": [
+            {
+              "section": "Multi-expert learning framework",
+              "page": 7
+            },
+            {
+              "figure": "S1",
+              "page": 36
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "테스트한 것"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Single-skill policies",
+              "definition": "넘어짐 회복과 트로팅을 각각 1단계에서 따로 학습시켜 실제 로봇에서 실행한다."
+            },
+            {
+              "name": "MELA",
+              "definition": "전문가 8개와 게이팅 네트워크로 공동 학습한 정책이다. 모든 모드에 같은 정책을 쓴다."
+            },
+            {
+              "name": "Engineered baseline",
+              "definition": "고정된 동작 순서로 사람이 설계한 로봇의 넘어짐 회복과 제조사의 트로팅 보행이다."
+            },
+            {
+              "name": "MoE",
+              "definition": "같은 사전 학습 전문가와 같은 학습 절차를 쓰는 Mixture of Experts이다. 출력을 섞는다. 결과는 보충 자료 장에 있다."
+            },
+            {
+              "name": "Real scenarios",
+              "definition": "넘어짐 회복, 제자리 조향, 조향하며 트로팅, 모든 모드를 쓰는 목표 따라가기를 실험실 바닥과 경사진 잔디에서 수행한다. 목표는 사용자가 지정한 가상의 위치이다."
+            },
+            {
+              "name": "Simulated scenarios",
+              "definition": "자갈, 기울어진 슬래브, 움직이는 경사면, 거친 판자, 로봇 질량 변경, 모터 고장, 상자 충격, 미끄러운 지면, 절벽이다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "회복 시간, yaw rate, 전문가 가중치이다. 성공률은 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "Results",
+            "page": 12
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "개별 기술: 넘어짐 회복과 트로팅"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 1단계의 두 정책을 하드웨어에서 보여준다. 회복 정책은 중력을 이용해 구르기, 능동적으로 몸을 밀어 뒤집기, 엎드린 자세에서 일어서기, 걸음을 디뎌 균형 되찾기의 네 가지 전략을 쓴다. 걸음 딛기는 손으로 설계한 것이 아니다.",
+          "sources": [
+            {
+              "section": "Learning individual motor skills",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "==result:학습된 두 회복은 약 2.50 s(Fig. 3A)와 약 2.82 s(Fig. 3B)에 서기에 도달하는 반면 설계된 순서는 12 s 넘게 걸린다==. ==caveat:시작 자세가 같은지는 논문에 명시되어 있지 않으므로== 통제된 비교가 아니라 하나의 지표로만 봐야 한다.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 9
+            },
+            {
+              "figure": "S2",
+              "page": 36
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "트로팅 정책은 얇고 마찰이 큰 카펫, 더 부드럽고 미끄러운 2 cm 폼 매트, 흩어진 5 cm 벽돌 위에서 안정적인 보행을 유지했다.",
+          "sources": [
+            {
+              "section": "Learning individual motor skills",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "학습된 MELA 정책 분석"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 시뮬레이션 로봇에 극단적인 동작을 시키며 게이팅 가중치를 기록했다. Fig. 4는 ==result:사전 학습된 기술은 2개뿐인데도 8개 기술 각각에 고유한 지배적 전문가가 있음==을 보여준다. ==caveat:이 분석은 학습 한 번의 결과를 쓰며== 저자들은 이를 대표적인 것이라고 말한다.",
+          "sources": [
+            {
+              "figure": "4",
+              "page": 11
+            },
+            {
+              "section": "Analysis of learned MELA policy",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "운동 기술별로 이끄는 전문가",
+          "columns": [
+            "Motor skill",
+            "Dominant expert",
+            "Second active expert"
+          ],
+          "rows": [
+            [
+              "I. Back righting",
+              "6",
+              "5"
+            ],
+            [
+              "II. Lateral rolling",
+              "8",
+              "6"
+            ],
+            [
+              "III. Posture control",
+              "5",
+              "6"
+            ],
+            [
+              "IV. Standing balance",
+              "2",
+              "1"
+            ],
+            [
+              "V. Left turning",
+              "4",
+              "7"
+            ],
+            [
+              "VI. Right turning",
+              "1",
+              "6"
+            ],
+            [
+              "VII. Small-step trotting",
+              "7",
+              "3"
+            ],
+            [
+              "VIII. Large-step trotting",
+              "3",
+              "7"
+            ]
+          ],
+          "source": {
+            "section": "Analysis of learned MELA policy",
+            "figure": "4A",
+            "table": "S1",
+            "page": 59
+          }
+        },
+        {
+          "type": "text",
+          "md": "여분의 전문가도 활용되었다. 전문가 3과 7이 트로팅을 나누어 맡아 하나는 큰 걸음을 다른 하나는 작은 걸음을 담당한다.",
+          "sources": [
+            {
+              "section": "Analysis of learned MELA policy",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "t-SNE 지도도 이 그림을 뒷받침한다. 게이팅 출력은 보행과 넘어짐 회복에 대해 서로 분리된 영역을 이룬다. 전문가 8개의 행동은 서로 멀리 떨어져 있고 1단계 정책과는 거의 겹치지 않는다. synthesised policy는 1단계 정책과 겹치므로 원래 기술의 일부가 남아 있다.",
+          "sources": [
+            {
+              "section": "Analysis of skill adaptation and transfer",
+              "figure": "4",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "실제 로봇에서의 다중 기술 보행"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5의 하드웨어 테스트는 회복만 하는 것에서 모든 모드를 쓰는 목표 따라가기까지 모드를 단계적으로 추가한다.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "figure": "5",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "실제 Jueying 로봇에서의 MELA",
+          "columns": [
+            "Experiment",
+            "Condition",
+            "Outcome"
+          ],
+          "rows": [
+            [
+              "제자리 좌조향",
+              "목표가 방향을 바꾼다",
+              "평균 1.6 rad/s, 최대 2.7 rad/s"
+            ],
+            [
+              "제자리 우조향",
+              "목표가 방향을 바꾼다",
+              "평균 -1.1 rad/s, 최대 -2.7 rad/s"
+            ],
+            [
+              "조향하며 트로팅",
+              "목표는 예를 들어 0.28 m 앞, 14초",
+              "목표를 따라갔다"
+            ],
+            [
+              "더 큰 걸음으로 트로팅",
+              "목표 0.48 m 앞, 18초",
+              "세 번 걸려 넘어졌고 매번 1초 안에 회복했다"
+            ],
+            [
+              "경사진 잔디",
+              "긴 보행 중 넘어뜨림",
+              "회복하여 약 0.25 m/s로 트로팅을 재개했다"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "Multi-skill locomotion",
+            "figure": "5, S6, S7, S10",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "조향은 ==result:사전 학습된 조향 전문가 없이 2단계에서 나타난== 기술이다. 평균적으로 왼쪽으로 도는 것이 오른쪽보다 빨랐다.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "세 번의 걸림은 큰 걸음에서 모터 토크가 포화되어 생겼다. 포화된 다리가 의도대로 움직이지 못했다. ==result:자세 복구에는 평균 0.5초 걸렸고 트로팅 복귀에는 0.4초 걸렸다==. 걸림 동안 roll은 최대 0.47 rad에 pitch는 최대 0.7 rad에 이르렀다.",
+          "sources": [
+            {
+              "figure": "5",
+              "page": 15
+            },
+            {
+              "figure": "S8",
+              "page": 40
+            },
+            {
+              "figure": "S9",
+              "page": 41
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "시뮬레이션에서의 더 어려운 테스트"
+        },
+        {
+          "type": "text",
+          "md": "정책은 학습 중에 보지 못한 조건도 처리했다.\n\n- 지면: 최대 0.05 m의 느슨한 큐브, 무작위로 기울어진 슬래브, 최대 0.17 rad까지 기우는 시소, 흩어진 판자.\n- 미끄러짐: 마찰 계수 0.1.\n- 충격: 8 m/s로 날아오는 20 kg 상자.\n- 낙하: 높이 1 m의 절벽을 앞을 보지 못하고 넘는 경우.\n- 로봇 변화: 질량이 원래의 60%에서 140% 사이로 변하는 경우와 앞다리 또는 뒷다리 모터가 1초간 꺼지는 경우.",
+          "sources": [
+            {
+              "figure": "S4",
+              "page": 38
+            },
+            {
+              "figure": "S14",
+              "page": 45
+            },
+            {
+              "figure": "S15",
+              "page": 46
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:이 테스트들은 시행 횟수나 실패 횟수 없이 예시 실행으로만 보고된다==.",
+          "sources": [
+            {
+              "section": "Multi-skill locomotion",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Discussion",
+      "heading": "파라미터를 섞으면 전문가가 다양하게 유지되지만 로봇은 여전히 앞을 보지 못한다",
+      "kind": "conclusion",
+      "lead": "저자들은 출력을 섞으면 일부 전문가가 덜 학습되는 반면 파라미터를 융합하면 전문가가 다양해지고 전환이 매끄럽다고 결론짓는다. 지각의 부재와 시뮬레이션과 현실 사이의 간극이 주된 미해결 과제이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "파라미터 융합에는 대가가 있다. 모든 전문가가 같은 네트워크 구조여야 한다. 그 대신 ==result:MELA는 모든 전문가를 유용하게 유지한 반면 MoE는 퇴화한 조향 전문가와 비대칭 보행이 나타났다==.",
+          "sources": [
+            {
+              "section": "Discussion",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 두 가지 한계를 든다. 정책에는 시각이나 촉각 센싱이 없는데 장기 계획과 거친 환경에는 이것이 필요하다. 시뮬레이션에서만 학습하는 것은 모드가 늘어날수록 모델 오차가 누적될 수 있어 문제가 될 수 있다. 이들은 실제 하드웨어에서의 안전한 학습을 연구할 계획이다.",
+          "sources": [
+            {
+              "section": "Limitations and future work",
+              "page": 15
+            },
+            {
+              "section": "Limitations and future work",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Materials and Methods",
+      "heading": "전문가 8개는 어떻게 학습되고 하나의 정책으로 합쳐지는가?",
+      "kind": "method",
+      "lead": "고유수용성 상태가 입력되고 25 Hz로 관절 위치 목표가 출력되며 1000 Hz의 impedance 루프가 토크를 만든다. 학습은 두 기술을 따로 익힌 뒤 전문가 8개를 게이팅 네트워크와 공동 학습하는 두 단계로 이루어진다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "로봇과 입력"
+        },
+        {
+          "type": "text",
+          "md": "Jueying은 다리마다 3개씩 모두 12개의 구동 관절이 있고 기어비는 7:1로 낮다. 상태에는 몸체 좌표계에서의 중력 방향, 몸체 각속도, 몸체 선속도, 관절 위치, 보행을 위한 2D phase 벡터, 수평 목표 위치가 들어 있다.",
+          "sources": [
+            {
+              "section": "Robot platform",
+              "page": 16
+            },
+            {
+              "section": "State observation",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "두 네트워크 층위는 서로 다른 입력을 본다. 게이팅 네트워크는 중력 방향, 두 속도, 목표를 받는다. synthesised network는 목표를 제외한 모든 것을 받는다. 따라서 명령은 전문가가 섞이는 방식을 통해서만 동작에 영향을 준다.",
+          "sources": [
+            {
+              "table": "S5",
+              "page": 62
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "전문가 섞기"
+        },
+        {
+          "type": "text",
+          "md": "게이팅 네트워크는 뉴런 128개의 은닉층 2개를 가지며 Softmax로 끝나므로 가중치 8개의 합은 1이다. 각 전문가는 뉴런 256개의 은닉층 2개를 가진다. 정책의 모든 가중치 행렬과 편향은 전문가들에 대한 가중합이다.",
+          "sources": [
+            {
+              "section": "MELA training procedure",
+              "page": 19
+            },
+            {
+              "section": "MELA training procedure",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "W_i=\\sum_{n=1}^{8}\\alpha_n W_i^n,\\qquad B_i=\\sum_{n=1}^{8}\\alpha_n B_i^n",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "W_i, B_i",
+              "meaning": "synthesised network의 층 i의 가중치와 편향"
+            },
+            {
+              "symbol": "W_i^n, B_i^n",
+              "meaning": "전문가 n의 층 i의 가중치와 편향"
+            },
+            {
+              "symbol": "\\alpha_n",
+              "meaning": "게이팅 네트워크가 내는 전문가 n의 가중치이며 [0,1] 범위이고 합은 1"
+            },
+            {
+              "symbol": "n",
+              "meaning": "전문가 인덱스, 1부터 8"
+            },
+            {
+              "symbol": "i",
+              "meaning": "층 인덱스, 0부터 2"
+            }
+          ],
+          "purpose": "매 제어 스텝마다 모든 전문가로부터 새 정책 하나를 만든다. 이것이 MELA의 핵심이다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\Phi_{synth}=\\mathrm{Tanh}\\left(W_2\\,\\mathrm{ReLU}\\left(W_1\\,\\mathrm{ReLU}(W_0X+B_0)+B_1\\right)+B_2\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\Phi_{synth}",
+              "meaning": "관절 목표값을 정하는 synthesised network의 출력"
+            },
+            {
+              "symbol": "X",
+              "meaning": "로봇 상태를 담은 입력 벡터"
+            },
+            {
+              "symbol": "W_i, B_i",
+              "meaning": "식 4에서 융합된 파라미터"
+            },
+            {
+              "symbol": "\\mathrm{Tanh}, \\mathrm{ReLU}",
+              "meaning": "비선형 활성화 함수"
+            }
+          ],
+          "purpose": "융합된 파라미터로 로봇 상태를 행동으로 사상한다. 융합이 비선형 층 안에서 일어나므로 결과는 전문가 출력의 단순한 혼합이 아니다."
+        },
+        {
+          "type": "subheading",
+          "text": "2단계 학습"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 절차를 보여준다.\n\n1. 1단계는 넘어짐 회복 정책과 트로팅 정책을 각각 250 에피소드씩 따로 학습시킨다. 트로팅은 로봇 공장 제어기의 기준 보행도 모방한다.\n2. 2단계는 각 정책을 전문가 4개로 복사하고 게이팅 네트워크는 무작위로 시작한다. 이후 모든 네트워크를 목표 따라가기에 대해 5000 샘플의 에피소드 최대 600개 동안 함께 학습시킨다.\n\n전체 구조가 미분 가능하므로 게이팅 네트워크와 전문가는 일반적인 backpropagation으로 함께 업데이트된다.",
+          "sources": [
+            {
+              "section": "MELA training procedure",
+              "figure": "6",
+              "page": 19
+            },
+            {
+              "section": "MELA training procedure",
+              "page": 21
+            },
+            {
+              "figure": "S25",
+              "page": 56
+            },
+            {
+              "section": "Note S2",
+              "page": 33
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "두 단계 모두 SAC를 쓴다. 보상은 최대 14개 항의 가중합이다. 7개는 모든 작업에 공통이며 몸체 자세, 높이, 속도, 관절 토크, 관절 속력, 몸체 및 발 접촉이다. 트로팅은 보행 항 5개를 더하고 목표 따라가기는 방향과 목표 위치를 더한다.",
+          "sources": [
+            {
+              "section": "Reward design",
+              "page": 16
+            },
+            {
+              "section": "Reward design",
+              "page": 17
+            },
+            {
+              "table": "S4",
+              "page": 61
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "실제 모터가 따라갈 수 있는 출력"
+        },
+        {
+          "type": "text",
+          "md": "시뮬레이션의 모터는 이상적이므로 정책이 하드웨어에서 실패할 거친 동작을 학습할 수 있다. 이를 막는 조치는 두 가지이다. 1차 Butterworth 필터가 행동을 학습 중에는 5 Hz로 로봇에서는 더 신중한 3 Hz로 제한한다. 보행 자체는 1.67 Hz로 돌아간다. smoothing loss도 명령된 위치 오차의 크기를 제한한다.",
+          "sources": [
+            {
+              "section": "Action filtering",
+              "page": 17
+            },
+            {
+              "section": "Action filtering",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "J_{smoothing}(\\mu(s_t))=\\lVert \\mu(s_t)-q\\rVert_2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "J_{smoothing}",
+              "meaning": "smoothing loss"
+            },
+            {
+              "symbol": "\\mu(s_t)",
+              "meaning": "상태 s_t에서의 정책 평균 출력이며 목표 관절 위치로 쓰인다"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "시각 t의 상태"
+            },
+            {
+              "symbol": "q",
+              "meaning": "측정된 관절 위치"
+            }
+          ],
+          "purpose": "목표를 측정된 관절 가까이에 둔다. 토크는 이 차이에 따라 커지므로 이 loss는 부드러운 토크와 compliant한 접촉을 유도한다."
+        },
+        {
+          "type": "text",
+          "md": "이 항은 보상 대신 ==new:SAC 학습 loss에 더해지며== 계수는 2.0이다. 이 항의 gradient는 정책에 직접 도달하므로 좋은 Q-function 추정을 기다릴 필요가 없다.",
+          "sources": [
+            {
+              "section": "Smoothing loss",
+              "page": 18
+            },
+            {
+              "table": "S7",
+              "page": 62
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "파라미터 대신 출력을 섞으면 무엇이 잘못되는가?",
+      "kind": "appendix",
+      "lead": "사전 학습이 같을 때 MoE는 학습된 기술에서는 MELA와 대등하지만 고르게 조향하지 못한다. 노트에는 학습을 재현하는 데 필요한 초기화와 종료 규칙도 실려 있다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "실제 로봇에서의 전문가 가중치"
+        },
+        {
+          "type": "text",
+          "md": "기록된 가중치는 전문가들이 무리 지어 일함을 보여준다. 트로팅 중에는 3과 7이 넘어짐 회복 중에는 5, 6, 8이 일하고 우회전과 좌회전 중에는 1과 4가 서로 반대로 움직인다. 가중치는 모드 경계에서 매끄럽게 변한다.",
+          "sources": [
+            {
+              "section": "Note S1",
+              "page": 30
+            },
+            {
+              "figure": "S12",
+              "page": 44
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "학습 세부 사항"
+        },
+        {
+          "type": "text",
+          "md": "에피소드는 다양한 상태에서 시작한다. 넘어짐 회복은 서 있는 자세에서 등을 대고 눕거나 무릎 꿇은 자세까지 아홉 가지 자세를 쓴다. 목표 따라가기는 이를 트로팅 상태와 결합하고 목표를 로봇으로부터 6 m 이내에 둔다. 보행 에피소드는 발 이외의 신체 부위가 지면에 닿거나 몸체가 90°를 넘게 기울거나 시간 제한에 이르면 끝난다. 넘어짐 회복은 시간 제한만 쓴다.",
+          "sources": [
+            {
+              "section": "Note S2",
+              "page": 33
+            },
+            {
+              "section": "Note S2",
+              "page": 34
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "관절 gain은 모든 관절에서 stiffness 700 Nm/rad과 damping 10 Nms/rad이다. 정책이 set-point를 측정된 위치 쪽으로 옮기므로 여전히 부드럽게 행동할 수 있다.",
+          "sources": [
+            {
+              "section": "Note S2",
+              "page": 31
+            },
+            {
+              "table": "S6",
+              "page": 62
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S3",
+          "text": "MELA와 Mixture of Experts의 비교"
+        },
+        {
+          "type": "equation",
+          "tex": "o=\\sum_{n=1}^{8}\\alpha_n o_n",
+          "number": "4 (Note S3)",
+          "symbols": [
+            {
+              "symbol": "o",
+              "meaning": "MoE의 최종 출력"
+            },
+            {
+              "symbol": "o_n",
+              "meaning": "전문가 n의 출력"
+            },
+            {
+              "symbol": "\\alpha_n",
+              "meaning": "게이팅 네트워크가 내는 전문가 n의 가중치"
+            }
+          ],
+          "purpose": "비교 대상인 MoE를 정의한다. 합은 출력에 대해 이루어지는 반면 MELA는 ���트워크 파라미터에 대해 합한다."
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MELA and MoE",
+              "definition": "같은 사전 학습 전문가와 같은 학습 절차를 쓰며 둘 다 600 에피소드까지 학습한다."
+            },
+            {
+              "name": "Test",
+              "definition": "일어선 뒤 0-7s 동안은 직선으로 움직이고 7-40s 동안은 옆으로 사인 운동이 더해지는 목표를 따라간다."
+            },
+            {
+              "name": "Distinct experts",
+              "definition": "행동이 t-SNE 지도에서 고유한 군집을 이루는 전문가이며 저자들이 눈으로 판단한다."
+            }
+          ],
+          "source": {
+            "section": "Note S3",
+            "page": 35
+          }
+        },
+        {
+          "type": "results",
+          "title": "목표 따라가기 테스트에서의 MELA와 MoE",
+          "columns": [
+            "Aspect",
+            "MELA",
+            "MoE"
+          ],
+          "rows": [
+            [
+              "넘어짐 회복과 전진 트로팅",
+              "비슷함",
+              "비슷함"
+            ],
+            [
+              "좌우 조향",
+              "0 주변에서 대칭인 yaw",
+              "yaw가 흐르고 우조향에 반응하지 않음"
+            ],
+            [
+              "넘어짐 회복에서의 고유한 전문가",
+              "8 of 8",
+              "5 of 8"
+            ],
+            [
+              "트로팅에서의 고유한 전문가",
+              "8 of 8",
+              "4 of 8"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "Note S3",
+            "figure": "S22",
+            "page": 35
+          }
+        },
+        {
+          "type": "text",
+          "md": "MELA는 에피소드 120에서 300 사이에 MoE보다 높은 보상도 얻었다. MoE 로봇은 일정한 방향 오프셋을 둔 채 목표를 향해 옆걸음으로 움직였다. ==caveat:추적 오차는 제시되지 않으므로 이점의 크기는 알 수 없다==.",
+          "sources": [
+            {
+              "section": "Note S3",
+              "page": 35
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "전문가 파라미터를 평균하면 time step마다 정책 하나가 나오므로 보행과 회복 사이에 하드한 전환이 없다.",
+    "좋은 사전 학습 기술 두 개만으로 전문가 8개를 시작시키기에 충분했으며 조향은 공동 학습 중에 나타났다.",
+    "목표를 게이팅 네트워크에만 주면 무엇을 할지와 어떻게 움직일지가 분리된다.",
+    "학습 초기부터 행동의 부드러움이 작용하게 하려면 정책 loss에 넣고 액추에이터 대역폭은 필터로 맞춘다.",
+    "MoE에 대한 우위는 사전 학습된 기술이 아니라 사전 학습되지 않은 기술에서 나타난다."
+  ],
+  "limitations": [
+    {
+      "text": "정책에 시각이나 촉각 지각이 없으므로 지형을 예측할 수 없다.",
+      "by": "author"
+    },
+    {
+      "text": "학습은 시뮬레이션에서만 이루어지며 작업이 늘어날수록 현실과의 간극이 누적될 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "모든 전문가가 같은 네트워크 구조를 공유해야 한다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어와 시뮬레이션 어디에도 성공률이나 시행 횟수가 주어지지 않으므로 제시된 실행만으로는 신뢰성을 판단할 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "학습된 baseline은 MoE뿐이며 주로 정성적으로 비교된다. 1단계 정책 두 개 사이를 전환하는 방식과의 비교는 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "절벽, 상자 충격, 질량 변화, 모터 고장 같은 가장 가혹한 테스트는 시뮬레이션에만 있다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "식 2와 3은 첫 번째 편향 B_0에 입력 차원 x를 주지만 식 5는 이를 첫 은닉층에 더하므로 차원 h가 필요하다.",
+    "Fig. 6A는 선속도와 phase를 포함해 정책 입력이 23개라고 보여주며 2단계는 두 정책을 동일한 전문가로 복사한다. Table S5는 넘어짐 회복 정책이 이 두 입력을 쓰지 않는다고 한다. 크기를 어떻게 맞추는지는 설명되지 않는다.",
+    "Fig. 6B는 전문가 1에서 4를 넘어짐 회복 정책의 복사본으로 5에서 8을 트로팅 정책의 복사본으로 그린다. Fig. 4A에서는 전문가 1에서 4가 회전, 서기, 트로팅을 이끌고 5, 6, 8이 자세와 회복을 이끈다. 논문은 Fig. 6B의 번호 매김이 단지 예시인지 밝히지 않는다.",
+    "Table S3에는 \"Swing and stance\" 보상이 있지만 Table S4에는 그 자리에 \"Foot clearance\"가 있다."
+  ]
+}

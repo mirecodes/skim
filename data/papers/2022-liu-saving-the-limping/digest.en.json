@@ -1,0 +1,743 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A quadruped policy is trained in simulation while ==new:a random joint locks at a random moment of the episode==, using a teacher and a student trained in one phase. On a real Unitree A1 with a locked calf joint, ==result:it keeps running at 0.39 m/s, while the policy trained without failures and the built-in controller fall==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Joints of a quadruped can lock during deployment far from help. Commercial robots have little protection against motor failures, learned locomotion policies are trained for healthy robots, and model-based fault-tolerant gaits are mostly designed for one specific robot.",
+    "proposal": "The authors ==new:simulate joint locking by shrinking a joint's limits around its current angle during a rollout==. A teacher sees the failure flag and other privileged data; a student infers the same information from 50 steps of onboard sensing. Teacher, student and policy are trained together, and control shifts gradually from teacher to student.",
+    "validation": "Policies are trained in Isaac Gym and moved to a Unitree A1 without fine-tuning. ==result:With one calf joint locked the robot runs at 0.39 m/s, against 0.82 m/s when healthy; both comparison controllers fall==. ==caveat:The number of hardware trials is not reported, and only a locked calf joint is tested==."
+  },
+  "contributions": [
+    "A failure model for simulation that ==new:locks one of 12 joints at a random time by overwriting its limits==.",
+    "A teacher-student scheme trained in a single phase, where ==new:the policy input blends from the teacher's to the student's latent vector==.",
+    "A 3D-printed device that restricts the calf joint of a real robot, so that locking can be tested without modifying the motors.",
+    "A zero-shot hardware test in which ==result:the policy keeps running with a locked joint where two other controllers fall=="
+  ],
+  "terms": [
+    {
+      "term": "Joint locking",
+      "definition": "A fault in which a joint can move only within a small range around the angle where it failed. The leg can still support the body."
+    },
+    {
+      "term": "Free swing",
+      "definition": "A fault in which a joint has no actuation and moves under any external force. The leg cannot support the body. Not handled in this paper."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "Data available only in the simulator: domain parameters including the failure flag, clean body velocities, and the terrain height map."
+    },
+    {
+      "term": "Teacher (μ)",
+      "definition": "Encoder that compresses the privileged information into a latent vector of length 8. It is removed at deployment."
+    },
+    {
+      "term": "Student or adaptor (φ)",
+      "definition": "1D CNN that predicts the same latent vector from the last 50 observations."
+    },
+    {
+      "term": "TO (teacher-only)",
+      "definition": "Agent that uses the teacher's latent vector throughout. It cannot be deployed and serves as the upper bound."
+    },
+    {
+      "term": "JT (joint training)",
+      "definition": "The proposed training, in which student and policy are optimized together and the student ends up as the only source of the latent vector."
+    },
+    {
+      "term": "BaseEnv, FailureEnv",
+      "definition": "Training environments without and with random joint locking. The names are also used for the agents trained in them."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "Drawing physical parameters at random in simulation so that the policy tolerates differences from the real robot."
+    },
+    {
+      "term": "Zero-shot transfer",
+      "definition": "Running the simulated policy on the real robot without further training."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.165,
+        "y0": 0.06,
+        "x1": 0.84,
+        "y1": 0.288
+      },
+      "what": "The training and deployment pipeline with teacher, student and policy.",
+      "howToRead": "Red paths carry simulated data during training, blue paths carry sensor data during deployment. The upper grey box is the teacher and the lower one the student. Their outputs meet at the circle on the right, weighted by 1 − α and α, and the blend feeds the policy at the bottom.",
+      "finding": "The policy sees ==new:a weighted mix of teacher and student latents==, so it can adapt to the student's errors before the teacher is removed.",
+      "originalCaption": "Fig. 2. Overview of our methodology. We adopt the reinforcement learning architecture with the teacher-student framework leveraged from prior work [7], [9] to train the policy. The architecture consists of a teacher network, a student network and a policy network. During training, synthetic data from the simulator is used to compute the latent representation zt and ẑt from the teacher and student respectively. By fusing the latent information, all the three networks are trained jointly for fast convergence in the early stage and an optimized student-policy in the end. The resulted policy and student model will be directly deployed on the physical robot without any further fine-tuning.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.083,
+        "x1": 0.9,
+        "y1": 0.238
+      },
+      "what": "The 3D-printed device that restricts the calf joint of the real robot.",
+      "howToRead": "Panel (a) shows the device on the robot's leg. Panel (b) shows the two mounts, one on the thigh link and one on the calf link. A rod joins them.",
+      "finding": "The device limits the joint from outside, so the motor and its controller stay unmodified.",
+      "originalCaption": "Fig. 3. The 3D-printed joint locking mechanism assembled in the physical device (a), containing two mounts for thigh link and calf link (b) for rod connection to form a locking situation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.555,
+        "y0": 0.07,
+        "x1": 0.87,
+        "y1": 0.377
+      },
+      "what": "Training curves of the four agents: reward and terrain level.",
+      "howToRead": "The horizontal axis is the simulation timestep. Panel (a) is episode reward, panel (b) is terrain level. Pink and blue are the teacher-only agents in BaseEnv and FailureEnv; green and orange are the jointly trained agents. Compare pink with green and blue with orange.",
+      "finding": "Terrain levels stay close for all agents. ==caveat:Late in training the reward of the jointly trained agents falls clearly below the teacher-only agents==.",
+      "originalCaption": "Fig. 4. We train each model 5 times with random seeds. (a) shows the average reward during the training progress. (b) shows the average terrain level. Due to the loop back curriculum strategy, the levels show a wave form.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.058,
+        "x1": 0.882,
+        "y1": 0.376
+      },
+      "what": "Photo sequences of three runs on the real robot.",
+      "howToRead": "Each row is one run, with time from left to right. Row (a) is the proposed agent on a healthy robot, row (b) the same agent with a locked joint, row (c) the BaseEnv agent with a locked joint.",
+      "finding": "==result:With a locked joint the FailureEnv agent stays upright and the BaseEnv agent falls==.",
+      "originalCaption": "Fig. 5. Deployment result on physical robot. (a) shows a normal run without any joint failure. (b) shows the FailureEnv agent can still run even wiht one joint locked. (c) shows the BaseEnv agent cannot handle joint locking failure and immediately fails. The safety rope is only used for preventing hardware damage and will not affect the running. Please refer to our supplementary video for more information.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 6,
+      "crop": {
+        "x0": 0.52,
+        "y0": 0.452,
+        "x1": 0.904,
+        "y1": 0.58
+      },
+      "what": "Position and velocity of the tested joint with and without the locking device.",
+      "howToRead": "Panel (a) is joint position in rad and panel (b) joint velocity in rad/s, both over about 500 timesteps. Blue is the normal joint, orange the locked joint.",
+      "finding": "The device cuts the range of motion strongly, but ==caveat:the locked joint still moves within a visible band==.",
+      "originalCaption": "Fig. 6. We track the position (a) and velocity (b) of the locked joint on the physical quadruped during testing.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why can a quadruped not simply limp home?",
+      "kind": "intro",
+      "lead": "Existing controllers assume that all joints work, and a hardware failure is hard to model by hand. The paper trains a policy on simulated joint locking and transfers it directly to a real robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Quadrupeds are sent to remote places where joints can lock or lose actuation. Commercial robots detect only a few problems, such as overheating or signal loss. Model-based controllers need manual tuning and domain knowledge, and their planned motions do not adapt well to unknown failures.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Reinforcement learning in simulation needs less domain knowledge, but the gap between simulation and reality is worse under hardware failure:\n\n- It is impossible to simulate every state in which a failure could happen, and trying to cover too many slows training or prevents convergence.\n- Robot models in simulators are simplified and do not describe a damaged robot.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The answer has three parts: ==new:a joint locking model for simulation, single-phase teacher-student training, and a locking device for real tests==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What was missing in earlier fault-tolerant control?",
+      "kind": "related",
+      "lead": "Earlier fault-tolerant gaits came mostly from classical control and were tied to particular robots. The one learning-based method the authors cite was tested only on a simulated Ant.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors group earlier work as follows:\n\n- **Fault tolerance:** gaits and inverse kinematics for a single locked joint, and whole-body control that optimizes posture. Okamoto et al. used reinforcement learning, but only in the Ant-v2 simulation.\n- **Learned locomotion:** training on rough terrain and rapid adaptation (Kumar et al., Margolis et al.), all for healthy robots.\n- **Sim-to-real:** more accurate simulation, tuning with real data, and domain randomization.\n- **Teacher-student training:** a student learns to imitate a teacher that has privileged information.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The paper builds on the adaptation framework of Kumar et al. and Margolis et al. It adds joint failure to the randomized conditions and changes how the student is trained.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            },
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methodology",
+      "heading": "Lock a random joint in simulation and train teacher, student and policy together",
+      "kind": "method",
+      "lead": "The policy maps onboard sensor data and a latent vector to 12 joint targets, and the latent vector carries what the student infers about terrain, robot and failure. Training injects one locked joint per episode and hands the latent vector over from teacher to student in one phase.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Input, output and reward"
+        },
+        {
+          "type": "text",
+          "md": "The input at each step is joint position and velocity (12 values each), the gravity direction for roll and pitch (2), four binary foot contacts, and the previous action. The last H of these observations form the history. No camera or terrain sensor is used on the robot.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The output is a target position for each of the 12 joints. A PD controller turns it into torque with a target velocity of 0. On the real robot the targets go directly to the onboard controller.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The reward follows earlier work and has three groups (term, scaling):\n\n- **Movement:** forward velocity capped at 0.5 (1.0), lateral motion (-1.5), yawing (-0.5).\n- **Stability:** vertical base motion (-2.0), base rolling (-0.02), base orientation (-1.0), joint limits (-10.0), collisions (-1.0).\n- **Smoothness:** joint acceleration (-1.0e-8), power (-5.0e-3), feet air time (1.0).\n\nCertain penalties start with a multiplier of 0.08 that grows by a fixed curriculum, so that early exploration is not suppressed. No reward term addresses the failure itself.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Joint teacher-student training"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the structure. The teacher encodes domain parameters, clean body velocities and a height map into a latent vector. The student predicts the same vector from the observation history.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "In earlier work the policy is trained only with the teacher's vector, and the student is fitted afterwards. The student never matches exactly, and a small mismatch can change the actions unpredictably. Here ==new:the policy is trained on a blend that shifts from teacher to student==, so it learns to work with the student's errors.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "z'_t=\\alpha\\hat{z}_t+(1-\\alpha)z_t,\\qquad a_t=\\pi(z'_t,o_t)",
+          "symbols": [
+            {
+              "symbol": "z_t",
+              "meaning": "latent vector from the teacher, μ(e_t)"
+            },
+            {
+              "symbol": "\\hat{z}_t",
+              "meaning": "latent vector predicted by the student from the observation history"
+            },
+            {
+              "symbol": "z'_t",
+              "meaning": "blended latent vector given to the policy"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "blending ratio, 0 at the start and raised until only the student is used"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "control policy"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "current observation"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "action: 12 target joint positions"
+            }
+          ],
+          "purpose": "Moves the policy from privileged to onboard information within one training run."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}=\\mathcal{L}_{RL}+\\beta\\mathcal{L}_{adaption},\\qquad \\mathcal{L}_{adaption}=\\lVert z_t-\\hat{z}_t\\rVert^2",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{L}_{RL}",
+              "meaning": "PPO loss"
+            },
+            {
+              "symbol": "\\mathcal{L}_{adaption}",
+              "meaning": "squared distance between teacher and student latent vectors"
+            },
+            {
+              "symbol": "\\beta",
+              "meaning": "weight of the imitation term, lowered as α rises"
+            }
+          ],
+          "purpose": "Trains all networks together. Imitation matters early and reward matters late."
+        },
+        {
+          "type": "text",
+          "md": "At deployment the teacher is removed. The student updates the latent vector much less often than the policy acts, because the environment changes slowly at these speeds.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Joint locking in simulation and on the robot"
+        },
+        {
+          "type": "text",
+          "md": "A locked joint still carries load but hardly moves. ==new:The simulator overwrites the joint's upper and lower limits when the failure occurs==, so the controller's output does not have to be manipulated. ==caveat:Only one joint fails at a time, and free swing is not modeled==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\theta_{allowed}=[\\bar{\\theta}-\\theta_t,\\ \\bar{\\theta}+\\theta_t]",
+          "symbols": [
+            {
+              "symbol": "\\theta_{allowed}",
+              "meaning": "range in which the locked joint can still move"
+            },
+            {
+              "symbol": "\\bar{\\theta}",
+              "meaning": "joint angle at the moment of failure"
+            },
+            {
+              "symbol": "\\theta_t",
+              "meaning": "tolerance, drawn from a normal distribution with σ = 0.05 (mean and unit not reported)"
+            }
+          ],
+          "purpose": "Defines the locked joint as a joint with very narrow limits."
+        },
+        {
+          "type": "equation",
+          "tex": "T_f\\sim\\mathcal{U}(0.5,1.0)\\cdot T_{max},\\qquad J_f\\sim\\mathcal{U}\\{1,\\dots,12\\}",
+          "symbols": [
+            {
+              "symbol": "T_f",
+              "meaning": "timestep at which the joint locks"
+            },
+            {
+              "symbol": "T_{max}",
+              "meaning": "maximum episode length"
+            },
+            {
+              "symbol": "J_f",
+              "meaning": "index of the joint that locks"
+            }
+          ],
+          "purpose": "Draws the time and place of the failure for every episode, so that the robot is caught in many different postures."
+        },
+        {
+          "type": "text",
+          "md": "The failure flag, 0 for healthy or the index of the locked joint, goes only to the teacher. The student has to infer the failure from the sensor history.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "For real tests the authors avoid touching the motors. The device in Fig. 3 mounts on thigh and calf and connects them with a rod of adjustable length. Zip-ties hold the rod and snap if the torque gets too large. The calf joint is used because it is exposed and easy to reach.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Randomization and terrain"
+        },
+        {
+          "type": "text",
+          "md": "The following quantities are drawn at random during training:\n\n- Friction: [0.05, 4.5]\n- PD gains: Kp [50, 60], Kd [0.4, 0.8]\n- Payload: mass [0, 6] kg, position [−0.1, 0.1] m\n- Motor strength: [90, 110] %\n- Failed joint: {0, ..., 12}",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The terrain is a rough slope, a smooth slope, or flat ground with discrete obstacles, each with 10 levels of difficulty. An agent's level depends on the total distance it travels. After the last level it starts again at level 1.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Evaluation",
+      "heading": "Does the policy survive a locked joint on the real robot?",
+      "kind": "experiment",
+      "lead": "Yes: with a locked calf joint the proposed policy runs at 0.39 m/s where two other controllers fall. The simulation results show only that joint training costs little reward, not how much fault training helps.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Implementation and setup"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "BaseEnv",
+              "definition": "Simulated environment without joint failure. The agent trained in it is the learned baseline on hardware."
+            },
+            {
+              "name": "FailureEnv",
+              "definition": "The same kind of environment with random joint locking. The agent trained in it is the proposed controller."
+            },
+            {
+              "name": "Built-in A1 controller",
+              "definition": "The controller supplied with the robot, used as a second baseline on hardware."
+            },
+            {
+              "name": "TO and JT",
+              "definition": "Teacher-only training with privileged data, as an upper bound, and the proposed joint training."
+            },
+            {
+              "name": "Simulation metrics",
+              "definition": "Accumulated reward and average speed at inference; reward and terrain level during training, with 5 random seeds per model."
+            },
+            {
+              "name": "Hardware test",
+              "definition": "Forward running on a Unitree A1, healthy or with a locked calf joint. Runs are kept short for safety. The number of trials and the run length are not reported."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Trajectory from an indoor ultra-wideband (UWB) tracking system. Its accuracy is not reported."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The teacher is an MLP with layers [512, 256, 128] and the policy one with [256, 128], both with ELU. The latent vector has length 8, and the student is a 1D CNN over 50 steps. Physics runs at 400 Hz and the agent at 100 Hz.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Training uses two A6000 GPUs with 4096 environments each. It collects 300M steps, equal to 35 days of experience, in 40 minutes. On the robot an NVIDIA Jetson Xavier NX runs the networks.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows the training. The student starts to contribute at 60M steps, and during the last 100M steps only student and policy are trained. ==caveat:At the end the jointly trained agents reach a reward of ~3.6 to ~4.0 (Fig. 4), the teacher-only agents ~5.1 to ~5.7 (Fig. 4)==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Trained agents in simulation",
+          "columns": [
+            "Environment",
+            "Reward, TO",
+            "Reward, JT",
+            "Speed, TO (m/s)",
+            "Speed, JT (m/s)"
+          ],
+          "rows": [
+            [
+              "BaseEnv",
+              "8.90",
+              "8.68",
+              "0.73",
+              "0.63"
+            ],
+            [
+              "FailureEnv",
+              "8.38",
+              "8.20",
+              "0.61",
+              "0.60"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Without privileged data the FailureEnv agent scores 8.20 against 8.38 for the teacher-only agent, at 0.60 against 0.61 m/s==. In BaseEnv the speed loss is larger, from 0.73 to 0.63 m/s. ==caveat:The table never runs the BaseEnv agent in FailureEnv, so it does not measure the gain from fault training==.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "The policy runs at 100 Hz and the student at 10 Hz, without fine-tuning. Fig. 5 shows the runs. The proposed agent moves forward with almost no sideways drift when healthy and keeps its heading when the joint is locked.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Running on the Unitree A1",
+          "columns": [
+            "Controller",
+            "Healthy",
+            "One joint locked"
+          ],
+          "rows": [
+            [
+              "FailureEnv agent (proposed)",
+              "0.82 m/s",
+              "0.39 m/s"
+            ],
+            [
+              "BaseEnv agent",
+              "not reported",
+              "falls, needs human help"
+            ],
+            [
+              "Built-in A1 controller",
+              "not reported",
+              "falls, needs human help"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:With a locked joint the proposed agent keeps running, while the BaseEnv agent and the built-in controller fall==. ==caveat:Its speed drops from 0.82 to 0.39 m/s, less than half==. No success rate, spread or lateral error is given.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 checks the locking device. The normal joint swings between ~-2.2 and ~-1.0 rad (Fig. 6), the locked one between ~-1.63 and ~-1.33 rad (Fig. 6). ==caveat:The real joint is therefore restricted rather than fully locked==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "One locked joint is manageable; other faults and robots remain open",
+      "kind": "conclusion",
+      "lead": "The authors conclude that a policy trained with simulated joint locking can drive a real quadruped with one locked joint using only low-level sensors. Steering commands, other robots and exteroceptive sensing are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The experiments cover forward motion only, for safety reasons. Planned extensions are:\n\n- user commands for controllable locomotion,\n- one transferable solution for robots with different morphology, dynamics and sensors,\n- depth cameras for safer task-level use.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Joint locking can be simulated simply: narrow the joint limits around the current angle at a random time. No change to the reward was needed.",
+    "Blending teacher and student latents during training lets the policy get used to the student's errors and removes the separate adaptation phase.",
+    "No explicit fault detector is needed on the robot. The failure flag goes only to the teacher, and the student works from 50 steps of sensor history.",
+    "An external brace on thigh and calf is a safe way to test locking on hardware, but it leaves some motion.",
+    "The strongest evidence is a qualitative hardware comparison. Repeated trials and a cross-test in simulation would be needed to quantify the gain."
+  ],
+  "limitations": [
+    {
+      "text": "Only forward motion is tested, and there is no command input for speed or direction.",
+      "by": "author"
+    },
+    {
+      "text": "Only single-joint locking is considered. Several failed joints at once and free swing are left out.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware tests lock only the calf joint. Hip and thigh locking are trained in simulation but never shown separately or on the robot.",
+      "by": "reading"
+    },
+    {
+      "text": "The number of hardware trials, success rate and speed variation are not reported, so the reliability of the result is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "No simulation test runs the BaseEnv agent with failures, and no two-phase student is compared. The benefits of fault training and of joint training are not quantified.",
+      "by": "reading"
+    },
+    {
+      "text": "Failures in training occur only in the second half of an episode. If inference used the same setup, FailureEnv averages would include healthy running and hide the cost of the failure.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-A calls the control policy φ and Section III-C calls the environmental encoder φ, while Section III-B defines φ as the student, μ as the teacher and π as the policy.",
+    "Final rewards in Table III (8.20 to 8.90) are well above the values at the end of training in Fig. 4a (~3.5 to ~5.7), and the gap between TO and JT is much smaller. The paper does not explain the difference.",
+    "Section IV-B says BaseEnv performs slightly better than FailureEnv, but in Fig. 4a the choice of TO or JT separates the final rewards more than the environment does.",
+    "The history is written as H observations from t−H+1 to t, but also as o_{t−H:t}, which would be H+1 observations.",
+    "The conclusion says the robot does not lose too much speed, while Section IV-C reports a drop from 0.82 to 0.39 m/s."
+  ]
+}

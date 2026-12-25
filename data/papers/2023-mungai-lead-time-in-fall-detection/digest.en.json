@@ -1,0 +1,755 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "The paper detects falls of a standing planar biped from ten-step feature windows, ==new:choosing how early to label data as faulty so that lead time is as long as the error bounds allow==. In simulation, with the desired false positive and negative rates set to zero, splitting the problem by fault type gives ==result:0.7 s average lead time with SVM detectors, against 0.65 s for one SVM==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A biped needs warning before a fall so that a recovery motion can start. Earlier detectors target sudden pushes and ignore slowly developing faults, whose data look almost normal at first. Declaring faults earlier also tends to raise false alarms.",
+    "proposal": "The authors ==new:label training windows by a tunable training lead time and pick the largest one that meets the error bounds==. They apply this to a nearest-neighbor detector and an SVM, then add a three-part scheme that first identifies the fault type.",
+    "validation": "Both detectors are tested on 800 simulated standing trajectories of a four-link robot with five folds. ==result:The three-part scheme adds 0.06 s (nearest-neighbor) and 0.05 s (SVM) of lead time over a single detector==. ==caveat:There is no hardware test, and standing is the only task==."
+  },
+  "contributions": [
+    "A training procedure that ==new:maximizes lead time subject to bounds on false positive and false negative rates==.",
+    "A labeling rule for windows based on the time left before the fall.",
+    "A nearest-neighbor detector using Ward's minimum variance that ==new:covers both incipient and abrupt faults==.",
+    "An SVM that identifies whether a trajectory contains an incipient or an abrupt fault, used to select a specialized fall detector.",
+    "A comparison of the nearest-neighbor detector with an existing SVM classifier."
+  ],
+  "terms": [
+    {
+      "term": "Fall",
+      "definition": "For the standing task: any link other than the feet touches the ground, or the feet are off the ground."
+    },
+    {
+      "term": "Lead time",
+      "definition": "Time between the declaration of a fall and the actual fall. Longer is better for recovery."
+    },
+    {
+      "term": "Training lead time",
+      "definition": "Time before the actual fall from which windows are labeled as faulty. It is a hyper-parameter found by grid search."
+    },
+    {
+      "term": "Abrupt fault",
+      "definition": "A fast, step-like disturbance such as a shove. Here a 0.075 s force of 0-320 N on the torso."
+    },
+    {
+      "term": "Incipient fault",
+      "definition": "A slow, drift-like disturbance. Here a 1.0 s force of 0-46 N on the torso."
+    },
+    {
+      "term": "Crowding phenomenon",
+      "definition": "Normal data and early incipient-fault data are so similar that they are hard to separate."
+    },
+    {
+      "term": "Ward minimum variance",
+      "definition": "A clustering measure: the increase in the sum of squared errors when two clusters are merged."
+    },
+    {
+      "term": "Nwindow, Nmonitor",
+      "definition": "Number of data points in a sliding window (10), and number of windows for which the detector output is monitored before a fall is declared (1)."
+    },
+    {
+      "term": "CoM, CoP",
+      "definition": "Center of mass and center of pressure. Lcom is the angular momentum about the CoM; Lcop is the one about the contact point."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "setup",
+      "page": 2,
+      "crop": {
+        "x0": 0.605,
+        "y0": 0.622,
+        "x1": 0.825,
+        "y1": 0.876
+      },
+      "what": "The planar four-link robot model used in all simulations.",
+      "howToRead": "Side view. The thick black lines are the links, from the foot at the bottom to the torso at the top. The angles mark the foot, ankle, knee and hip; the blue arrows are the x and z axes.",
+      "finding": "The robot has three actuated joints, and its foot can rotate about the toe or heel, so the foot angle and position are also part of the state.",
+      "originalCaption": "Fig. 1: Four-link robot model used in our study.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.07,
+        "x1": 0.925,
+        "y1": 0.521
+      },
+      "what": "Decision function of both detectors over time for several incipient and abrupt fault trajectories.",
+      "howToRead": "Left column is the nearest-neighbor detector, right column the SVM; the top row is incipient faults, the bottom row abrupt ones. Each dot is the last point of a window, colored by lead time, with yellow meaning no fall. Above the threshold line means faulty on the left, but below it means faulty on the right.",
+      "finding": "In the trajectories shown, safe ones stay on the safe side of the threshold, while falling ones cross it before the fall. The nearest-neighbor values start small, so its crossings are visible only in the insets.",
+      "originalCaption": "Fig. 2: Plots displaying the classification results of the nearest-neighbor and SVM classification algorithms for several trajectories. The red solid line is the threshold for the decision function. The dots are the last data point in a window. Positive and negative values for the SVM decision function result in safe and faulty classifications, respectively. On the other hand, values below and above the decision function threshold are classified as safe and faulty for the nearest-neighbor classification algorithm.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is it hard to predict a fall early?",
+      "kind": "intro",
+      "lead": "Early warning conflicts with a low false alarm rate, and slow faults look normal for a long time. The paper aims for the longest lead time that still meets given error bounds, for both slow and sudden faults.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Falls cannot be fully avoided outside the lab, so a robot should predict them early enough to run a recovery or a safer landing. The paper covers only the detection part. It studies standing, where a fall means that a link other than the feet touches the ground or the feet leave it.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Faults are grouped by how they develop:\n\n- Abrupt: step-like, for example a shove or an impact.\n- Incipient: a slow drift away from the nominal state or the assumed environment.\n- Intermittent: non-continuous. These are not addressed.",
+          "sources": [
+            {
+              "section": "I-B",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Most earlier bipedal detectors try to catch abrupt faults only. ==new:This work also includes incipient faults==, which are harder because the controller masks them and because their data overlap with normal data.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 1
+            },
+            {
+              "section": "I-D",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing data-driven methods each have a weakness. Classifiers can fail on inputs outside the training distribution. Nearest-neighbor methods give false alarms when normal data are not dense. Simple thresholds are hard to find for a system as complex as a biped, so the authors leave threshold methods out of the comparison.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 2
+            },
+            {
+              "section": "I-D",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Robot Description and Data Generation",
+      "heading": "How were the falling and safe trajectories made?",
+      "kind": "method",
+      "lead": "A simulated four-link robot is pushed at the torso with short strong or long weak forces, 400 trajectories for each type. The force ranges are chosen so that half of the trajectories end in a fall.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "Robot and simulator"
+        },
+        {
+          "type": "text",
+          "md": "The robot in Fig. 1 is a planar model based on the Atalante exoskeleton, with actuated ankle, knee and hip. A PD controller keeps the foot flat and the CoM inside the support polygon. The simulation runs in MATLAB with ODE45, and ground contact is a compliant spring-damper.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "1",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Disturbances"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Abrupt fault",
+              "definition": "400 trajectories. Force of 0-320 N for 0.075 s, applied at a random time between 2.5 s and 3.5 s."
+            },
+            {
+              "name": "Incipient fault",
+              "definition": "400 trajectories. Force of 0-46 N for 1.0 s, applied at a random time between 2.0 s and 3.5 s. Only data after the force starts are kept."
+            },
+            {
+              "name": "Initial disturbance",
+              "definition": "Random impulse force of 0-159 N for 0.075 s at time zero, so that the robot sways slightly. Only data after 2 s are kept."
+            },
+            {
+              "name": "Class balance",
+              "definition": "Half of the trajectories end in a fall. Half of the safe ones include a heel or toe lift."
+            },
+            {
+              "name": "Sampling",
+              "definition": "0.03 s per data point. Force magnitudes are drawn from a uniform distribution."
+            }
+          ],
+          "source": {
+            "section": "II-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Features and splits"
+        },
+        {
+          "type": "text",
+          "md": "The detectors do not see the raw state. They use features chosen by their distance correlation with lead time and by common use in earlier work:\n\n- the difference between Lcop and Lcom\n- horizontal CoM position and velocity\n- toe position relative to the CoM, and heel position relative to the toe\n- the sum of Lcop and Lcom, signed by whether the CoM is in front of or behind the middle of the foot",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The data are split into 60% training, 20% validation and 20% test, stratified by class, with five folds. Features are scaled with a min-max scaler. For safe trajectories only the first 6 s are kept, so that training focuses on transients.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Fall Detection Methods",
+      "heading": "Two detectors, one labeling rule: how early can they warn?",
+      "kind": "method",
+      "lead": "The nearest-neighbor detector is almost as early as the SVM when each fault type is trained separately. When both types are trained together, both lose lead time and the SVM is 0.15 s earlier.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Baseline: SVM on sliding windows"
+        },
+        {
+          "type": "text",
+          "md": "The input is a sliding window that stacks the features of the last Nwindow time steps. A soft-margin SVM with a radial basis function kernel outputs 1 for safe and -1 for faulty. The implementation is the one in scikit-learn.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Nearest-neighbor detector"
+        },
+        {
+          "type": "text",
+          "md": "The window is split into two clusters. Cluster B is the current time step and cluster A holds all earlier steps in the window. ==new:The effort of merging the new point into the recent past serves as the fall signal==. If the effort exceeds a threshold, a potential fall is declared.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "E_{AB}=SSE_{AB}-SSE_{A},\\qquad SSE_{A}=(A-\\mu_A)^{\\top}R_A^{-1}(A-\\mu_A),\\qquad SSE_{AB}=(A\\cup B-\\mu_{A\\cup B})^{\\top}R_{A\\cup B}^{-1}(A\\cup B-\\mu_{A\\cup B})",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "E_{AB}",
+              "meaning": "effort needed to join clusters A and B"
+            },
+            {
+              "symbol": "A",
+              "meaning": "features of all previous time steps in the window"
+            },
+            {
+              "symbol": "B",
+              "meaning": "features of the current time step"
+            },
+            {
+              "symbol": "SSE",
+              "meaning": "sum of squared errors of a cluster, weighted by the inverse of R"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "mean vector of the cluster named in the subscript"
+            },
+            {
+              "symbol": "R",
+              "meaning": "correlation coefficient matrix, computed with distance correlation"
+            }
+          ],
+          "purpose": "Measures how much the newest data point departs from the recent past. The general form also subtracts the error of B, which vanishes because B is a single point."
+        },
+        {
+          "type": "text",
+          "md": "The threshold is computed offline as the largest effort seen in the safe training data. The method assumes that cluster A contains only safe points.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Labeling by training lead time"
+        },
+        {
+          "type": "text",
+          "md": "Labeling a whole falling trajectory as faulty would give the longest warning, but two almost equal pushes can end differently, so it would also cause false alarms. Instead, ==new:only windows that contain data after a chosen time before the fall are labeled -1==. All windows of a safe trajectory are labeled 1.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A grid search tries training lead times from 0 to 2 s; 2 s labels every point of a falling trajectory as faulty. The search keeps the largest value that meets the error bounds on the training and validation data. For abrupt faults, the lead time is defined only after the push.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            },
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Comparison of the two detectors"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Nearest-neighbor",
+              "definition": "The proposed detector based on Ward minimum variance."
+            },
+            {
+              "name": "SVM",
+              "definition": "Baseline classifier from scikit-learn, trained with the same labeling rule."
+            },
+            {
+              "name": "Training sets",
+              "definition": "Abrupt trajectories only, incipient trajectories only, or both together."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Average lead time on the test data over five folds, with false positive and false negative rates. The desired rates are set to 0."
+            },
+            {
+              "name": "Hyper-parameters",
+              "definition": "Nwindow = 10 and Nmonitor = 1. The training lead times selected by the grid search are not reported."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The time of the actual fall in simulation."
+            }
+          ],
+          "source": {
+            "section": "III-D",
+            "page": 4
+          }
+        },
+        {
+          "type": "results",
+          "title": "Average lead time (s) over five folds, false positive and negative rates 0",
+          "columns": [
+            "Detector",
+            "Abrupt only",
+            "Incipient only",
+            "Both together"
+          ],
+          "rows": [
+            [
+              "Nearest-neighbor",
+              "0.46",
+              "0.91",
+              "0.50"
+            ],
+            [
+              "SVM",
+              "0.48",
+              "0.97",
+              "0.65"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I, II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "With separate training, ==result:the nearest-neighbor detector stays within 1 to 2 data points of the SVM==. Incipient faults give about twice the lead time of abrupt ones for both detectors.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I, II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Training on both faults together costs lead time compared with the mean of the two separate cases: 0.08 s for the SVM and 0.19 s for the nearest-neighbor detector. ==caveat:The nearest-neighbor detector then warns 0.15 s later than the SVM==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors still call both viable, because ==result:the average lead times exceed the 0.2 s that they cite as needed by reflexive algorithms==. They recommend the nearest-neighbor detector when faulty data are scarce, since it learns the safe behavior.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows single trajectories. The SVM value drops steeply below zero before a fall. The nearest-neighbor value rises above a threshold that is very small compared with its later peaks.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Identifying the fault type"
+        },
+        {
+          "type": "text",
+          "md": "To recover the lost lead time, the problem could be split into four classes: abrupt or incipient, each safe or falling. Standard one-vs-one and one-vs-rest schemes would need six and four detectors and leave ambiguous regions. ==new:Deciding the fault type first and the fall second needs only three detectors==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 4
+            },
+            {
+              "section": "III-E",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The fault type identifier is an SVM on windows of joint velocities. Only windows of abrupt trajectories that contain the force are labeled abrupt (-1). Windows before the force, and windows spread evenly over the incipient trajectories, are labeled incipient (1).",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Multi-class Classification Detection Method",
+      "heading": "Does splitting by fault type win back lead time?",
+      "kind": "experiment",
+      "lead": "Yes, but only by 0.05 to 0.06 s with the same features. Different features for each fault detector give a larger gain, though the paper reports this only briefly.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "How the three detectors work together"
+        },
+        {
+          "type": "text",
+          "md": "The fault type identifier is trained first. The abrupt and incipient fall detectors are then trained on their own trajectories, plus the windows of trajectories that the identifier got wrong.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "At run time all three run in parallel. ==new:The incipient detector is used by default, and the output switches to the abrupt detector once an abrupt fault is identified==. A slow identifier therefore delays only the detection of abrupt faults. The identifier is then not used again until a reset, so ==caveat:only one fault per trajectory is supported==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Results"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Multi-class",
+              "definition": "SVM fault type identifier plus two fall detectors, either both nearest-neighbor or both SVM."
+            },
+            {
+              "name": "Binary",
+              "definition": "One detector trained on both fault types together, as in Section III-D."
+            },
+            {
+              "name": "Features",
+              "definition": "The same features for all fall detectors, unless stated otherwise."
+            },
+            {
+              "name": "Metric",
+              "definition": "Average lead time per fold, with the same parameters and metrics as in Section III-D. Error rates are not printed separately for this experiment."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "Average lead time (s): multi-class against binary",
+          "columns": [
+            "Fold",
+            "Nearest-neighbor, multi-class",
+            "Nearest-neighbor, binary",
+            "SVM, multi-class",
+            "SVM, binary"
+          ],
+          "rows": [
+            [
+              "1",
+              "0.56",
+              "0.49",
+              "0.7",
+              "0.65"
+            ],
+            [
+              "2",
+              "0.52",
+              "0.49",
+              "0.73",
+              "0.66"
+            ],
+            [
+              "3",
+              "0.57",
+              "0.51",
+              "0.70",
+              "0.66"
+            ],
+            [
+              "4",
+              "0.56",
+              "0.51",
+              "0.70",
+              "0.65"
+            ],
+            [
+              "5",
+              "0.57",
+              "0.51",
+              "0.67",
+              "0.63"
+            ],
+            [
+              "Average",
+              "0.56",
+              "0.5",
+              "0.7",
+              "0.65"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "IV, V",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The multi-class scheme is earlier than the single detector in every fold==, by 0.06 s on average for nearest-neighbor and 0.05 s for SVM. It remains 0.13 s and 0.03 s short of the mean lead time from separate training.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            },
+            {
+              "table": "IV",
+              "page": 6
+            },
+            {
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors themselves call the results similar to binary classification. ==caveat:The fault type identifier recognizes abrupt faults with a delay of 0.07 s==, which is as large as the gain.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The main benefit may be that each detector can have its own features. Sequential forward selection picks these sets:\n\n- Incipient: knee angle, hip angle, hip velocity, and the signed sum of Lcop and Lcom.\n- Abrupt: CoM position and velocity, CoM position relative to the heel, foot x position, foot z velocity, and hip velocity.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "With these features, ==result:average lead time rises by 0.1 s over a binary classifier with the original features==. ==caveat:The paper gives no table for this and does not name the detector type used==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "Both detectors warn in time, and fault-specific features are the next step",
+      "kind": "conclusion",
+      "lead": "The SVM warns earlier when both fault types are mixed, and the nearest-neighbor detector is an option when faulty data are scarce. The value of the multi-class scheme is promising but not settled.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The nearest-neighbor detector still reaches 0.5 s on average with both faults together. The authors therefore suggest it for detecting both types at once when there is too little faulty data for a classifier.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two points are left open: better feature selection for each detector, and a shorter delay in the fault type identifier.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "How early to label data as faulty can be treated as a hyper-parameter and tuned directly against error bounds.",
+    "Slow faults leave about twice the lead time of sudden ones here, so report the two separately.",
+    "Mixing fault types in one detector costs lead time, and more for the nearest-neighbor method than for the SVM.",
+    "Using the slow-fault detector by default means that a late fault type decision delays only the abrupt case.",
+    "Features chosen per fault type gave a larger gain (0.1 s) than the split alone (0.05 to 0.06 s)."
+  ],
+  "limitations": [
+    {
+      "text": "More work on feature selection and on the delay of the fault type identifier is needed before the benefit of the multi-class scheme can be judged.",
+      "by": "author"
+    },
+    {
+      "text": "Intermittent faults are not addressed, and the multi-class scheme assumes one fault per trajectory.",
+      "by": "author"
+    },
+    {
+      "text": "All results come from a planar four-link simulation of standing. Sensor noise, walking and real hardware are not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Only average lead time is reported. The shortest lead time matters for recovery, and an average above 0.2 s does not show that every fall is caught in time.",
+      "by": "reading"
+    },
+    {
+      "text": "Zero error rates rest on small test sets drawn from the same force ranges as the training data. Behavior under other disturbances is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "The advice to use the nearest-neighbor detector when faulty data are scarce is not tested; no experiment reduces the amount of faulty data.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-A gives the identifier delay as 0.07 s or 3 data points, but 3 points at the stated 0.03 s sampling time are 0.09 s.",
+    "Table I prints an average of 0.91 for incipient faults, while the five printed fold values average 0.904; rounding of the fold values may explain it.",
+    "Section III says that both methods are supervised, but Section III-B sets the nearest-neighbor threshold from safe data only. How the training lead time affects this detector is not explained."
+  ]
+}

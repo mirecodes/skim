@@ -1,0 +1,808 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "네발 로봇은 ==new:매 스윙이 시작될 때마다 초기화되는 momentum 기반 observer==로 스윙 다리에 걸린 줄과 덩굴을 감지한 뒤 다리를 접어 장애물을 넘는다. Spirit 40 로봇에서 ==result:기본 보행은 0/3회 성공한 반면 이 방법은 번지 코드 4개를 3/3회 모두 통과하며==, 다양한 장애물 시험 16회 중 14회를 통과한다.",
+  "heroFigure": "F4",
+  "overview": {
+    "problem": "덩굴, 줄, 나뭇가지는 보행 로봇의 다리에 걸리고 표준 제어기는 여기에 막혀 멈춘다. 시각 센서로는 장애물의 강성을 알 수 없고 스윙 다리에 걸리는 작은 힘은 직전의 훨씬 큰 stance 힘에 가려진다.",
+    "proposal": "저자들은 모터 엔코더와 전류만으로 외부 관절 토크를 추정한다. ==new:추정값은 각 다리가 stance를 벗어날 때마다 0으로 다시 맞춰지므로== 2 Nm라는 단순한 임계값만으로 걸린 다리를 판별하고 retract, advance, descend 동작을 시작할 수 있다.",
+    "validation": "모든 시험은 Ghost Robotics Spirit 40에서 수행했다. ==result:세 가지 open-loop 보행이 번지 코드 12개 중 0~6개를 통과한 데 비해 이 방법은 12/12개를 통과한다==. 매번 접는 방식도 12/12개를 통과하지만 전력을 더 쓴다. ==caveat:조건마다 시행은 세 번 또는 네 번뿐이며 야외 시험은 넘어지며 끝났다==."
+  },
+  "contributions": [
+    "==new:stance에서 swing으로 전환되는 시점에 다시 초기화되는== momentum 기반 observer로, 스윙 다리에 걸리는 작은 힘이 stance 때 남은 토크에 가려지지 않게 한다.",
+    "==new:장애물의 형상이나 강성을 모르는 상태에서도 다리를 접촉에서 빼내는== 반응형 스윙 다리 제어기.",
+    "번지 코드, 로프, 강성 빔, 혼합 장애물, 축구 네트, 야외 덩굴을 대상으로 같은 추정기와 제어 튜닝을 써서 수행한 하드웨어 시험."
+  ],
+  "terms": [
+    {
+      "term": "Entanglement",
+      "definition": "덩굴, 줄, 네트, 막대처럼 다리에 걸려 앞으로 나아가는 스윙을 막는 장애물이다. 발끝만이 아니라 다리의 어느 지점에든 닿을 수 있다."
+    },
+    {
+      "term": "Momentum-based observer (MBO)",
+      "definition": "측정한 다리 momentum과 예측한 momentum을 비교해 외부 관절 토크를 구하는 추정기이다. 관절 가속도가 필요 없다."
+    },
+    {
+      "term": "Swing and stance",
+      "definition": "stance에서는 발이 지면에 닿아 하중을 받는다. swing에서는 발이 공중을 지나 다음 디딤 지점으로 이동한다."
+    },
+    {
+      "term": "Stuck / free",
+      "definition": "다리의 상태이다. swing 중 hip 또는 knee의 외부 토크가 +2 Nm를 넘으면 stuck이고 그 값 아래로 내려가면 free이다."
+    },
+    {
+      "term": "Fmax",
+      "definition": "로봇이 멈추기 전에 스윙 다리가 밀고 나아갈 수 있는 장애물 힘의 최대 합계이다. 최대 마찰계수 곱하기 체중이며 실제로는 이보다 낮다."
+    },
+    {
+      "term": "Fo",
+      "definition": "장애물이 다리의 전진 운동에 맞서 가할 수 있는 수평 방향 힘의 최댓값이다."
+    },
+    {
+      "term": "t_down",
+      "definition": "다리가 지면에 닿으려면 swing이 끝나기 얼마 전에 뻗어야 하는데 그 시간이다. 이 시점의 stuck/free 상태는 다음 swing으로 이어진다. 값은 보고되지 않았다."
+    },
+    {
+      "term": "Quad-SDK",
+      "definition": "다리 달린 로봇을 위한 오픈소스 소프트웨어 스택이다. 이 방법은 이를 확장하며 기본 보행이 주요 baseline이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.483,
+        "y1": 0.215
+      },
+      "what": "경로 계획 및 제어 스택과 여기에 추가된 두 모듈을 보여주는 블록 다이어그램이다.",
+      "howToRead": "파란 상자는 새 모듈이고 검은 상자는 기존 모듈이다. observer에서 다리 제어기로 가는 관절 토크 추정값의 흐름을 따라간다.",
+      "finding": "이 방법이 추가하는 것은 observer와 다리 제어기뿐이다. 경로 추종기와 predictive 제어기는 그대로 둔다.",
+      "originalCaption": "Fig. 2. High-level block diagram of the proposed approach integrated into a planning and controls stack with new contributed modules highlighted in blue.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.57,
+        "y0": 0.066,
+        "x1": 0.87,
+        "y1": 0.208
+      },
+      "what": "앞에 놓인 장애물에 밀려 뒤로 꺾이는 다리의 측면도이다.",
+      "howToRead": "로봇은 오른쪽으로 걷는다. 곧은 초록 화살표는 장애물 힘이고 굽은 초록 화살표는 그 힘이 관절에 일으키는 토크이다.",
+      "finding": "다리 앞의 장애물은 두 관절을 항상 같은 정해진 방향으로 돌리므로 반대 부호의 토크는 무시해도 된다.",
+      "originalCaption": "Fig. 3. General leg geometry for obstacle-induced torque estimation",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.066,
+        "x1": 0.91,
+        "y1": 0.283
+      },
+      "what": "뒤 오른쪽 다리가 번지 코드에서 완전히 빠져나오는 과정 한 번을 토크 추정값 위에 영상 프레임으로 나타낸 그림이다.",
+      "howToRead": "각 프레임은 아래 그래프의 한 시각과 연결된다. 초록 선은 hip과 knee 추정값이고 빨간 점선은 2 Nm 임계값이며 회색 띠는 stance이다. 분홍 궤적은 직전 프레임 이후의 발 움직임이고 파란 궤적은 그 이전의 모든 움직임이다.",
+      "finding": "hip 토크가 한 swing의 끝 무렵에 임계값을 넘으므로 다리는 다음 swing이 시작될 때 접히고 코드 너머에 착지한다. 그다음 걸음은 다시 정상이다.",
+      "originalCaption": "Fig. 4. Spirit 40 detects and disentangles from a bungee cord. The back right leg detects entanglement when the hip torque exceeds the threshold near the end of a swing phase (t0 = 0s). During the next swing phase it disentangles via three motions: retract (t1–t2), extend advance (t2–t3), and extend descend (t3–t4). Following disentanglement, the leg reverts to default behavior on the following step. Pink trace indicates the motion of the foot since the previous frame, while blue shows all previous motion of the foot.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.066,
+        "x1": 0.489,
+        "y1": 0.208
+      },
+      "what": "실내 장애물 랙과 야외 덩굴 지대이다.",
+      "howToRead": "왼쪽에서 A부터 D까지의 글자는 고정점을 나타내고 파란 화살표는 높이와 간격을 나타낸다. 오른쪽의 삽입 사진은 덩굴의 깊이를 보여준다.",
+      "finding": "실내 장애물의 높이는 12.7 cm에서 22.9 cm이며 무게중심의 공칭 높이는 27 cm이다. 덩굴의 깊이는 약 8 cm이다.",
+      "originalCaption": "Fig. 5. (Left) Indoor MOCAP testing setup with four anchor points for obstacles. The image shows the mixed stiffness configuration: a rigid plate at anchor A, two bungee cords at anchors B and C, and a rope at anchor D. (Right) Outdoor testing setup in natural entanglement.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.527,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.399
+      },
+      "what": "reset이 없을 때, 강한 장애물에 대해 reset이 있을 때, 약한 장애물에 대해 reset이 있을 때의 앞 오른쪽 다리 토크 추정값이다.",
+      "howToRead": "굵은 선은 hip이고 가는 선은 knee이다. 선은 swing(흰 띠) 동안 초록색이고 stance(회색 띠) 동안 회색이다. 각 swing의 시작 부분을 free일 때와 막혔을 때로 나누어 비교한다.",
+      "finding": "==result:reset이 없으면 free swing도 막힌 swing만큼 높은 토크로 시작하지만 reset이 있으면 낮게 유지된다==.",
+      "originalCaption": "Fig. 6. (Top) Without resetting, the Momentum-Based Observer (MBO) retains high torque estimates from stance at the beginning of swing even when no contacts are present (early), potentially masking actual contacts on the swing leg (later). (Middle) Resetting the MBO estimates to zero at the start of stance is a more accurate initialization, allowing easy thresholding to distinguish free (early) and obstructed (later) swing motion. (Bottom) Weak obstacles like a thin wire that is easily broken register as small forces.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.527,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.385
+      },
+      "what": "강성 빔, 로프, 부드러운 번지 코드에 대한 두 앞다리의 토크 추정값이다.",
+      "howToRead": "모든 패널에서 첫 접촉은 0 s이다. 파란 선은 앞 왼쪽 다리, 초록 선은 앞 오른쪽 다리이고 빨간 점선은 임계값이다. 선이 임계값을 처음 넘는 시점을 비교한다.",
+      "finding": "강성 빔은 곧바로 임계값을 넘는다. 로프와 부드러운 번지 코드는 팽팽해진 뒤에야 임계값을 넘는다.",
+      "originalCaption": "Fig. 8. Momentum-based Observer (MBO) estimates for the front two legs as the robot walks into obstacles with various stiffnesses. Initial contact occurs at 0s, but the force is not significant enough to warrant reaction until slightly later for the soft bungee cord and stiff rope.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F9",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.07,
+        "x1": 0.488,
+        "y1": 0.228
+      },
+      "what": "야외 덤불과 매달린 축구 네트 속의 로봇이다.",
+      "howToRead": "위 줄은 야외이고 아래 줄은 네트이다. 각 줄은 한 번의 보행에서 이어지는 장면을 보여준다.",
+      "finding": "두 환경은 가장 어려운 조건이며 여러 다리에 걸쳐 많은 접촉이 일어난다.",
+      "originalCaption": "Fig. 9. Quadruped robot walks through 8 cm of thick underbrush (Top) and a soccer net suspended 7.6 cm above the ground (Bottom)",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "다리 달린 로봇은 왜 덩굴과 줄에 걸려 멈추는가?",
+      "kind": "intro",
+      "lead": "초목과의 접촉은 피할 수 없으므로 로봇은 비켜주는 것은 밀고 지나가고 걸렸을 때는 이를 알아차려야 한다. 이 논문은 로봇 자체의 관절 센서와 단순한 다리 반응으로 이를 해결한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "바퀴는 초목에 끼거나 초목을 짓누르고 비행 로봇은 빽빽한 식물 사이에 들어가지 못한다. 다리는 디딤 지점을 고르고 장애물을 돌아갈 수 있지만 얽힘을 무시하는 표준 제어기는 곧 걸려 멈춘다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "문제를 감지하기 어려운 이유는 두 가지이다.\n\n- 접촉 전에는 강성을 알 수 없다. 잎이 대부분의 시각 센서를 가리며 그 뒤에 있는 것이 잔가지일 수도 바위일 수도 있다.\n- 보행을 방해하는 스윙 다리의 힘은 체중보다 훨씬 작고 큰 stance 힘 사이에서 발생한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구에는 빈틈이 있다.\n\n- 충돌 감지는 로봇 팔에서 흔하며 팔은 다리처럼 큰 하중이 반복되지 않는다.\n- 다리에서 proprioception은 대부분 발 접촉을 감지하는 데 쓰인다. 다리의 다른 위치에서 접촉을 찾는 방법은 강체 물체를 가정한다.\n- Lidar와 radar는 잎 뒤를 볼 수 있지만 강성은 알려주지 못한다.\n- 감지 스킨은 하드웨어를 추가해야 하고 손상될 수 있다.\n- 연석 같은 강체 장애물에 대한 stepping reflex는 이미 보고되었다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 단순한 stepping 반응을 ==new:다리의 어느 곳에든 닿을 수 있는 얇고 compliant한 장애물==로 확장하며 감지 자체에는 센서를 추가하지 않는다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methods",
+      "heading": "스윙 다리의 토크를 추정한 뒤 retract, advance, descend를 수행한다",
+      "kind": "method",
+      "lead": "observer는 엔코더와 모터 전류 데이터를 외부 관절 토크로 바꾸며 매 swing이 시작될 때 초기화된다. hip 또는 knee 토크가 진행을 막는 방향으로 2 Nm를 넘으면 다리가 장애물을 타고 올라가 빠져나온다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 방법은 Quad-SDK에 두 모듈을 추가하며 Fig. 2에 파란색으로 나타냈다. observer는 관절 토크 추정값을 다리 제어기에 전달한다. 제어기는 swing 동작을 바꾸고 상위 planner는 건드리지 않는다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Momentum-based observer"
+        },
+        {
+          "type": "text",
+          "md": "입력은 관절 각도, 관절 속도, 모터 토크이다. 각 다리는 ab/ad, hip, knee의 세 관절로 이루어진 독립된 직렬 체인으로 모델링한다. 몸통은 관성 좌표계로 취급하며 이는 일정한 속도, 수평 자세, 가벼운 다리를 가정한 것이다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{\\beta}(q,\\dot q)=G(q)-C^{T}(q,\\dot q)\\dot q,\\qquad \\dot{\\hat p}=\\tau_m-\\hat{\\beta}(q,\\dot q)+r,\\qquad r=K_O\\,(p-\\hat p)",
+          "number": "3-5",
+          "symbols": [
+            {
+              "symbol": "q,\\ \\dot q",
+              "meaning": "한 다리의 관절 각도와 관절 속도"
+            },
+            {
+              "symbol": "G(q)",
+              "meaning": "중력항"
+            },
+            {
+              "symbol": "C(q,\\dot q)",
+              "meaning": "Christoffel 기호 행렬(Coriolis항과 원심력항)"
+            },
+            {
+              "symbol": "\\hat{\\beta}",
+              "meaning": "중력과 속도 의존항을 합친 항"
+            },
+            {
+              "symbol": "\\tau_m",
+              "meaning": "모터가 관절에 가하는 토크"
+            },
+            {
+              "symbol": "p",
+              "meaning": "측정값으로 구한 다리 momentum이며 관성 행렬 M(q)와 관절 속도의 곱"
+            },
+            {
+              "symbol": "\\hat p",
+              "meaning": "observer가 추정한 momentum"
+            },
+            {
+              "symbol": "K_O",
+              "meaning": "대각 observer 이득이며 모든 관절에서 25 Hz"
+            },
+            {
+              "symbol": "r",
+              "meaning": "외부 관절 토크의 1차 추정값"
+            }
+          ],
+          "purpose": "관절 각도를 두 번 미분하지 않고도 각 관절의 외부 토크를 구한다. 이득이 높을수록 반응은 빠르지만 잡음도 더 많이 통과한다."
+        },
+        {
+          "type": "text",
+          "md": "관성 매개변수는 기존 방법으로 데이터에서 식별하되 마찰까지 맞추도록 확장했다. 건마찰은 knee에서 0.44 Nm로 가장 크고 점성 감쇠는 모든 관절에서 작다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{f,i}=-c\\,\\mathrm{sign}(\\dot q_i)-d\\,\\dot q_i",
+          "symbols": [
+            {
+              "symbol": "\\tau_{f,i}",
+              "meaning": "관절 i의 마찰 토크"
+            },
+            {
+              "symbol": "c",
+              "meaning": "건마찰 매개변수"
+            },
+            {
+              "symbol": "d",
+              "meaning": "점성 감쇠 매개변수"
+            },
+            {
+              "symbol": "\\dot q_i",
+              "meaning": "관절 i의 속도"
+            }
+          ],
+          "purpose": "관절 마찰을 보상한다. 보상하지 않으면 마찰이 감지할 수 있는 접촉 토크의 최소 크기를 제한한다."
+        },
+        {
+          "type": "text",
+          "md": "추정값은 접촉 위치나 접촉 개수를 알려주지 않는다. 저자들은 이것이 필요하지 않다고 주장한다. 장애물은 다리를 당길 수 없으므로 앞에 있는 장애물만 다리를 막을 수 있고 그런 장애물은 항상 hip과 knee를 한 방향으로 돌린다(Fig. 3). 반대 방향의 토크는 무시한다.",
+          "sources": [
+            {
+              "section": "II-A.1",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "핵심 변경은 reset이다. trot에서 한 다리의 stance 힘은 체중의 절반 정도이며 observer가 이 값에서 감쇠하는 데 시간이 필요하다. ==new:그래서 다리가 stance를 벗어날 때 momentum 추정값을 0으로 다시 맞추며== swing 시작 후 30 ms 동안 이를 적용해 늦은 lift-off와 통신 지연을 감안한다.",
+          "sources": [
+            {
+              "section": "II-A.2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Entanglement reaction"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 장애물의 강도에 따라 반응에 등급을 매긴다.\n\n1. 장애물 힘이 다리가 밀고 나아갈 수 있는 수준보다 작다: 보행을 유지하고 더 세게 민다.\n2. 힘은 더 크지만 형상이 단순하다: swing 다리를 접어 넘어간다.\n3. 형상이 어느 정도 복잡하다: 보행을 바꾼다.\n4. 형상이 매우 복잡하다: 경로를 다시 계획한다.\n\n==caveat:이 논문이 다루는 것은 2단계뿐이다==.",
+          "sources": [
+            {
+              "section": "II-B.1",
+              "page": 3
+            },
+            {
+              "section": "II-B.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Retraction**은 swing 중 hip 또는 knee의 추정 토크가 +2 Nm를 넘으면 시작된다. hip은 15 rad/s로 접도록 명령하고 knee는 2 Nm의 약한 전방 토크를 가한다. ==new:다리는 접촉을 유지한 채 위로 미끄러져 올라가다가 장애물이 아래쪽으로 빠져나가면 벗어나므로== 장애물 모델이 필요 없다. retraction은 최소 0.1 s 지속된다.",
+          "sources": [
+            {
+              "section": "II-B.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Extension**은 토크가 2 Nm 아래로 떨어지거나 swing이 끝나기까지 t_down보다 적은 시간이 남았을 때 시작된다. 발은 먼저 높인 상태로 전진해 디딤 지점 위에 도달한 뒤 내려간다. Fig. 4는 번지 코드에서의 전체 동작을 보여준다.",
+          "sources": [
+            {
+              "section": "II-B.2",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Gait"
+        },
+        {
+          "type": "text",
+          "md": "보행 주기는 절충의 결과이다. 주기가 길수록 보행이 덜 규칙적이어서 전진 속도의 표준편차는 0.36 s에서 0.037 m/s, 0.54 s에서 0.084 m/s, 0.75 s에서 0.198 m/s이다. 주기가 짧으면 접을 시간이 모자라며 knee의 속도 한계인 약 20 rad/s 때문에 하한은 0.31 s이다. 저자들은 Quad-SDK 기본값 0.36 s 대신 0.54 s를 쓴다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "접촉은 swing 후반에야 감지되어 retraction을 끝낼 수 없는 경우가 많다. 그래서 t_down 시점의 stuck 또는 free 상태를 유지하고 여전히 stuck인 다리는 다음 swing을 retraction으로 시작한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 4
+            },
+            {
+              "section": "II-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Experimental setup"
+        },
+        {
+          "type": "text",
+          "md": "실내에서는 motion capture가 몸통 자세를 제공하고 장애물은 고정점 A부터 D까지 있는 랙에 걸려 있다(Fig. 5). 따로 언급하지 않으면 명령 속도는 0.5 m/s이다. 야외에서는 RealSense T265 카메라가 motion capture를 대신하며 속도는 0.4 m/s이다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "번지 코드의 자연 길이는 각각 1.2 m이다. 강성은 처짐이 8 cm 미만일 때 약 250 N/m이고 그 이상에서는 약 70 N/m이다. 축구 네트는 한 변이 14 cm인 정사각형 눈을 가지며 평균 7.6 cm 높이에 걸려 있다.",
+          "sources": [
+            {
+              "section": "II-D.1",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results",
+      "heading": "이 반응은 로봇을 풀어주는가, 그 비용은 얼마인가?",
+      "kind": "experiment",
+      "lead": "로봇은 하나의 튜닝으로 랙의 모든 장애물 세트를 모든 시행에서 통과했지만 더 단순한 세 보행은 항상 걸렸다. 네트 시행의 절반에서는 실패했고 야외에서는 결국 넘어졌다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Default",
+              "definition": "발 높이 0.07 m인 수정하지 않은 Quad-SDK 보행이다. 다른 시험과 맞추기 위해 보행 주기를 0.54 s로 설정했다."
+            },
+            {
+              "name": "High step",
+              "definition": "같은 보행에서 swing 간격을 0.2 m로 높인 것이다."
+            },
+            {
+              "name": "Knee forward",
+              "definition": "knee가 앞을 향하며 뒤로 걷는 것과 같아서 아랫다리가 아래 뒤쪽으로 기운다."
+            },
+            {
+              "name": "Always retract",
+              "definition": "감지 없이 매 걸음마다 retraction 동작을 사용한다."
+            },
+            {
+              "name": "Our method",
+              "definition": "observer가 다리가 걸렸다고 보고할 때만 retraction을 한다."
+            },
+            {
+              "name": "Baseline scenario",
+              "definition": "높이 12.7 cm에서 22.9 cm 사이의 번지 코드 4개를 전략마다 3회씩 시험하며 장애물은 모두 12개이다."
+            },
+            {
+              "name": "Stiffness scenarios",
+              "definition": "부드러운 코드(번지 3개를 직렬 연결), 로프, 강성 알루미늄 빔, 혼합(강성 판 1개, 번지 2개, 로프 1개), 축구 네트이다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "성공한 시행 수, 통과한 장애물 수, 자유롭게 걸을 때(Pf, vf)와 장애물과 접촉할 때(Po, vo)의 평균 전력과 속도이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "observer에 대한 기준 토크나 힘 측정값은 보고되지 않았다. observer는 시간 그래프로 판단한다."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Observer"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 reset이 있을 때와 없을 때의 observer를 비교한다. ==result:reset을 하면 단순한 임계값만으로 free swing과 막힌 swing을 구분할 수 있지만 reset이 없으면 stance 때 남은 토크가 이를 가린다==. 끊어지는 얇은 철사는 작은 신호만 낸다. ==caveat:이 논문은 감지율이나 오경보율을 제시하지 않는다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "반응하지 않는 보행과의 비교"
+        },
+        {
+          "type": "results",
+          "title": "탄성 장애물 4개를 통과하는 보행",
+          "columns": [
+            "전략",
+            "성공 시행",
+            "통과한 장애물",
+            "Pf (W)",
+            "Po (W)",
+            "vf (m/s)",
+            "vo (m/s)"
+          ],
+          "rows": [
+            [
+              "Default",
+              "0/3",
+              "0/12",
+              "87",
+              "133",
+              "0.49",
+              "0"
+            ],
+            [
+              "High step",
+              "0/3",
+              "2/12",
+              "126",
+              "191",
+              "0.46",
+              "0"
+            ],
+            [
+              "Knee forward",
+              "0/3",
+              "6/12",
+              "94",
+              "106",
+              "0.43",
+              "0"
+            ],
+            [
+              "Always retract",
+              "3/3",
+              "12/12",
+              "170",
+              "173",
+              "0.41",
+              "0.42"
+            ],
+            [
+              "Our method",
+              "3/3",
+              "12/12",
+              "87",
+              "157",
+              "0.35",
+              "0.17"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "실패한 세 보행은 각기 다른 방식으로 걸린다.\n\n- **Default:** 모든 시행에서 첫 번째 코드가 앞쪽 knee에 걸린다.\n- **High step:** 성공 여부는 타이밍에 달려 있다. 발이 올라가는 동안 코드에 닿으면 여전히 knee에 끼인다.\n- **Knee forward:** knee 아래의 코드는 아래로 밀리지만 더 높은 코드는 몸통이나 hip에 걸린다. 매번 세 번째 장애물에서 멈춘다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "항상 접는 방식도 모든 장애물을 넘으므로 감지의 이점은 성공률이 아니라 비용에 있다. ==result:자유 보행에서 이 방법은 기본 보행과 같은 87 W를 쓰며 항상 접는 방식의 170 W에 비해 약 절반이다==. ==caveat:장애물 사이에서는 0.42 m/s에 비해 0.17 m/s로 훨씬 느리고== 전력 차이도 173 W 대 157 W로 줄어든다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C to III-D",
+          "text": "강성, 혼합 장애물, 네트"
+        },
+        {
+          "type": "results",
+          "title": "장애물 종류별 이 방법의 성공",
+          "columns": [
+            "장애물",
+            "성공 시행"
+          ],
+          "rows": [
+            [
+              "Soft",
+              "3/3"
+            ],
+            [
+              "Rope",
+              "3/3"
+            ],
+            [
+              "Rigid",
+              "3/3"
+            ],
+            [
+              "Mixed",
+              "3/3"
+            ],
+            [
+              "Net",
+              "2/4"
+            ],
+            [
+              "Total",
+              "14/16"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "장애물이 바뀌어도 추정기와 제어기를 다시 튜닝하지 않았다. Fig. 8은 이것이 통하는 이유를 보여준다. 반응은 첫 접촉이 아니라 힘에 따라 일어난다. 강성 빔은 반응을 즉시 일으킨다. 로프는 팽팽해진 뒤에야, 부드러운 번지는 늘어난 뒤에야 반응을 일으키며 접촉 후 약 1.1 s가 걸린다(Fig. 8).",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "혼합 랙은 강성이 다른 장애물을 서로 다른 다리에 동시에 놓으며 세 번의 시행이 모두 성공한다. 네트는 더 어렵다. ==caveat:몸통 높이를 35 cm로 올리고 속도를 0.4 m/s로 낮췄는데도 네 번의 시행 중 두 번에서 로봇이 얽혔다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "야외"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9는 깊이 약 8 cm의 덩굴에서 한 예비 시험을 보여준다. ==result:이 방법은 6.5 s 동안 1.65 m를 전진했으나 표준 제어기는 0.33 m 만에 넘어졌다==. ==caveat:로봇은 마지막에 결국 넘어졌으며== 저자들은 그 원인을 카메라 기반 몸통 상태 추정으로 본다. 야외 시행 횟수는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusions",
+      "heading": "단순한 얽힘에는 단순한 다리 reflex로 충분하다",
+      "kind": "conclusion",
+      "lead": "기존 관절 센서와 작은 반응 모듈만으로 상용 네발 로봇이 새 하드웨어 없이 다리를 빼낼 수 있다. 더 어려운 경우에는 여전히 보행 변경이나 재계획이 필요하다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 성공한 시행이 자신들의 단순화 가정을 뒷받침한다고 본다. 한계도 밝힌다. 구현은 전방 보행만 다루고 retraction은 평면 운동이며 ==caveat:접는 중인 다리 자체가 걸리면 반응이 실패한다==. 기어오르거나 뛰어넘어야 하는 장애물은 상위 수준의 계획이 필요하다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "계획된 확장은 다음과 같다.\n\n- 최대 속도 같은 지표를 포함해 실제 덤불과 관목 숲에서 시험한다\n- 접촉 위치와 힘을 추정하거나 데이터 기반 추정을 도입한다\n- 옆걸음을 포함한 3차원 retraction을 구현하고 biped로 확장한다\n- 단순한 reflex에서 전체 재계획으로 단계적으로 전환한다",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "lift-off 시점에 momentum observer를 reset하는 것은 작은 변경이지만 swing 단계의 약한 접촉을 고정 임계값으로도 볼 수 있게 한다.",
+    "hip과 knee 토크의 부호만으로 진행을 막는 장애물과 무해한 장애물을 구분할 수 있다. 이 반응에는 접촉 위치가 필요하지 않다.",
+    "발을 올리면서 약한 전방 압력을 유지하면 높이와 강성을 모르는 장애물에서도 다리가 미끄러져 빠져나온다.",
+    "stuck 상태를 다음 swing으로 넘기면 감지가 늦어 반응할 시간이 없는 경우를 처리할 수 있다.",
+    "매 걸음 접는 방식도 똑같이 성공하며 장애물 사이에서는 더 빠르다. 감지의 이점은 주로 장애물이 드문 경우에 나타난다."
+  ],
+  "limitations": [
+    {
+      "text": "이 방법은 전방 보행만 다루며 retraction은 평면 운동이다. 접는 중에 다리가 걸리면 실패한다.",
+      "by": "author"
+    },
+    {
+      "text": "야외 보행은 카메라 기반 상태 추정 탓으로 지목된 넘어짐으로 끝났다. 추가 야외 시험에는 더 나은 온보드 추정이 필요하다.",
+      "by": "author"
+    },
+    {
+      "text": "표본이 매우 작다. 조건마다 세 번, 네트는 네 번, 야외는 횟수가 밝혀지지 않았다. 통계는 제시되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Table I은 거리당 에너지가 아니라 전력을 제시한다. 접촉 중 0.17 m/s에서 157 W는 약 924 J/m이고 항상 접는 방식은 약 412 J/m이므로 밀집한 장애물 사이에서는 이 방법이 미터당 비용이 더 든다.",
+      "by": "reading"
+    },
+    {
+      "text": "observer는 예시 그래프로 평가된다. 기준 힘, 감지율, 오경보율, 지연 통계가 없으며 reset이 없을 때의 장애물 통과 성공률도 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "모든 baseline은 open-loop 보행이다. stepping reflex 같은 다른 반응형 또는 접촉 감지 방법과는 비교하지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 6의 캡션은 observer가 stance 시작 시점에 reset된다고 하지만 II-A.2절과 III-A절은 swing 시작 시점이라고 한다.",
+    "Fig. 7의 캡션은 baseline 4보다 에너지를 덜 쓴다고 주장하지만 Table I은 전력을 보고한다. 표에 적힌 속도로 계산하면 접촉 중 거리당 에너지는 제안한 방법이 더 높다.",
+    "Equation 1은 관절 마찰 토크를 포함하고 본문은 마찰을 보상한다고 하지만 Equation 4의 observer에는 마찰항이 없다.",
+    "Equation 2는 i = 0부터 n까지 합하므로 n + 1개의 항이 되지만 본문은 n개의 wrench를 말한다.",
+    "Table I은 같은 전력과 명령 속도에서 자유 보행 속도를 이 방법은 0.35 m/s, 기본 보행은 0.49 m/s로 제시한다. 논문은 이 차이를 설명하지 않는다."
+  ]
+}

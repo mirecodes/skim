@@ -1,0 +1,1080 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "보행 정책이 환경을 압축한 코드에 조건화되며 ==new:두 번째 네트워크가 0.5 s 분량의 상태와 행동으로 이 코드를 온라인으로 추정한다==. 시뮬레이션에서 ==result:성공률은 73.5%로 적응이 없을 때의 52.1%보다 높고 참 코드를 아는 expert의 76.2%에 근접한다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "시뮬레이션에서 학습한 정책은 실제 로봇에서 시뮬레이터가 모델링하지 못한 지형, 페이로드, 접촉 물리를 만난다. 기존 적응 방법은 새로운 상황마다 몇 분 분량의 실제 보행 데이터가 필요하며 아직 걷지 못하는 로봇은 데이터를 모으다가 넘어져 망가질 수 있다.",
+    "proposal": "Rapid Motor Adaptation(RMA)은 환경의 privileged 데이터를 extrinsics라는 8차원 벡터로 압축해 base policy를 학습한다. ==new:역시 시뮬레이션에서만 학습한 adaptation module이 최근 상태와 행동으로 이 벡터를 추론하므로== 실제 환경에서의 fine-tuning이 필요 없다.",
+    "validation": "시뮬레이션에서는 학습 기반 변형 다섯 가지와 비교하고 Unitree A1 실내 실험에서는 제조사 컨트롤러 및 ablation과 비교한다. 야외에서는 모래, 진흙, 식생, 계단, 잔해 위를 걷는다. ==result:울퉁불퉁한 폼 위에서 성공률은 80%로 A1 컨트롤러의 20%보다 높다==. ==caveat:실내 결과는 방법당 5회 시행에 근거하며 야외 실험에는 baseline이 없다==."
+  },
+  "contributions": [
+    "==new:고유수용 감각 이력만으로 extrinsics를 온라인으로 추정하며 실제 환경 rollout이 필요 없는== adaptation module.",
+    "이 module을 on-policy 데이터로 지도 학습해 module 자신의 오차가 만든 불완전한 궤적도 보게 한다.",
+    "10 Hz adaptation module이 100 Hz 정책에 입력을 공급하며 공통 클럭이 필요 없는 비동기 배포 구조.",
+    "참조 모션이나 foot trajectory generator 없이 fractal 지형에서 에너지에서 착안한 보상으로 학습한 base policy."
+  ],
+  "terms": [
+    {
+      "term": "Extrinsics (z)",
+      "definition": "환경을 학습으로 압축한 8차원 코드이다. 올바른 행동을 바꾸는 요소만 담으므로 물리 파라미터와 일치할 필요가 없다."
+    },
+    {
+      "term": "Environment vector (e)",
+      "definition": "시뮬레이션에서만 알 수 있는 17개의 privileged 값이다. 페이로드 질량과 위치(3), 모터 강도(12), 마찰(1), 국소 지형 높이(1)로 이루어진다."
+    },
+    {
+      "term": "Base policy (π)",
+      "definition": "상태, 이전 행동, extrinsics를 입력받아 100 Hz로 12개의 목표 관절 위치를 출력하는 네트워크이다."
+    },
+    {
+      "term": "Adaptation module (φ)",
+      "definition": "최근 50개의 상태와 행동으로 extrinsics를 약 10 Hz로 추정하는 네트워크이다."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "학습 중 시뮬레이터에서는 얻을 수 있지만 실제 로봇에서는 얻을 수 없는 데이터이다."
+    },
+    {
+      "term": "On-policy data",
+      "definition": "정책이 참 extrinsics가 아닌 module의 추정값에 따라 행동하는 동안 수집한 학습 데이터이다."
+    },
+    {
+      "term": "TTF",
+      "definition": "넘어지기까지의 시간을 최대 에피소드 길이로 나눈 값으로 0과 1 사이이다. 높을수록 좋다."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "하나의 정책을 다양한 시뮬레이션 파라미터에서 학습시켜 어떤 파라미터가 적용되는지 식별하지 않고도 모두 견디게 하는 방법이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.168,
+        "x1": 0.92,
+        "y1": 0.493
+      },
+      "what": "A1 로봇이 RMA로 야외 환경을 걷는 사진이다.",
+      "howToRead": "사진 한 장이 환경 하나이다. 바위, 멀칭, 식물, 자갈, 흙더미, 모래 등 지면을 비교한다.",
+      "finding": "모든 장면에서 하나의 정책을 쓴다. ==caveat:계단, 꺼지는 지면, 식생은 학습에 전혀 포함되지 않았다==.",
+      "originalCaption": "Fig. 1: We demonstrate the performance of RMA on several challenging environments. The robot is successfully able to walk on sand, mud, hiking trails, tall grass and dirt pile without a single failure in all our trials.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.12,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.453
+      },
+      "what": "RMA의 두 학습 단계와 배포 과정이다.",
+      "howToRead": "빨간 윤곽선은 각 단계에서 학습하는 module을 나타낸다. 1단계는 encoder와 정책을 학습하고 2단계는 adaptation module만 학습하며 초록 화살표는 회귀 목표이다. B 부분은 로봇에서 실행되는 구성을 보여 준다.",
+      "finding": "배포 시에는 encoder와 privileged 입력이 사라진다. ==new:adaptation module이 encoder 자리를 대신하며 과거의 상태와 행동만 있으면 된다==.",
+      "originalCaption": "Fig. 2: RMA consists of two subsystems - the base policy π and the adaptation module φ. Top: RMA is trained in two phases.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.072,
+        "x1": 0.89,
+        "y1": 0.477
+      },
+      "what": "RMA, adaptation이 없는 RMA, A1 컨트롤러의 실내 하드웨어 실험이다.",
+      "howToRead": "표는 성공률을 퍼센트로 보여 주고 해당하는 경우 정규화한 넘어지기까지의 시간과 이동 거리도 보여 준다. 아래 그래프는 같은 세 지표를 페이로드에 따라 나타낸 것이며 빨강은 RMA, 초록은 adaptation이 없는 RMA, 검정은 A1 컨트롤러이다.",
+      "finding": "==result:RMA는 모든 설정에서 두 대안과 같거나 더 좋다==. A1 컨트롤러와의 차이가 가장 큰 경우는 폼, 계단, 12 kg 페이로드이다.",
+      "originalCaption": "Fig. 3: We evaluate RMA in several out-of-distribution setups in the real world. We compare RMA to A1's controller and RMA without the adaptation module.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.168,
+        "y0": 0.066,
+        "x1": 0.836,
+        "y1": 0.471
+      },
+      "what": "발에 비닐을 씌우고 기름 묻은 비닐 시트 위를 걷는 한 번의 실행이다.",
+      "howToRead": "시간은 왼쪽에서 오른쪽으로 흐른다. 각 행은 발 접촉, 무릎 토크, 추정한 extrinsics의 두 성분을 보여 준다. 초록 영역은 기본 보행과 회복된 보행이고 빨간 영역은 적응 구간이다.",
+      "finding": "약 2 s에 미끄러진 뒤 extrinsics가 변하고 이전 값으로 돌아오지 않지만 보행 주기는 대체로 회복된다.",
+      "originalCaption": "Fig. 4: We analyze RMA as the robot walks over an oily plastic sheet with additional plastic covering on its feet.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "로봇은 넘어지기 전에 어떻게 적응할 수 있는가?",
+      "kind": "intro",
+      "lead": "적응은 1초도 안 되는 시간 안에 일어나야 하므로 실제 로봇에서 시험 rollout을 할 여유가 없다. 그래서 이 논문은 적응 자체를 시뮬레이션에서 학습하고 온라인으로 실행한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "시뮬레이션에서 실제 로봇으로의 전이는 세 가지 이유로 실패한다. 로봇이 모델과 다르고 실제 지형이 시뮬레이션 지형과 다르며 시뮬레이터가 접촉과 무른 지면을 제대로 다루지 못한다. 정책을 고치려고 3-5분의 보행 데이터를 모으는 일조차 불가능할 수 있다. 나쁜 정책은 넘어져 로봇을 손상시키기 때문이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "핵심 관찰은 명령한 관절 움직임과 실제 움직임의 차이가 환경에 따라 달라진다는 점이다. ==new:따라서 최근의 상태와 행동이 마찰이나 페이로드를 직접 아는 것을 대신할 수 있다==. 저자들은 이를 관측으로부터 숨겨진 상태를 추정하는 Kalman filter에 비유한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 방식이 통하는 이유를 비공식적으로 세 가지 든다.\n\n- 네트워크는 식별 문제의 해를 근사하도록 학습할 수 있다.\n- 추정값은 참 파라미터가 아니라 올바른 행동으로 이어지기만 하면 된다.\n- 학습 상황이 로봇이 만나는 상황을 포괄할 만큼 다양하다.\n\n저자들은 ==result:적응에 1 s도 걸리지 않으며 Peng et al.은 4-8분 분량의 데이터가 필요하다==고 밝힌다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 이렇게 얻은 컨트롤러가 쓰이는 지형의 종류를 보여 준다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 컨트롤러와 적응 방법에는 무엇이 더 필요했는가?",
+      "kind": "related",
+      "lead": "기존 방법은 정확한 모델, 실제 로봇의 데이터, 또는 어디서나 보수적인 정책 중 하나가 필요하다. RMA는 이 세 가지를 모두 피하는 것을 목표로 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Model-based control**은 잘 작동하지만 정확한 동역학과 보행의 수동 튜닝이 필요하다.\n- **실제 로봇에서의 학습**은 탐험이 위험하고 샘플이 많이 필요해 단순한 설정에 한정되어 왔다.\n- **Domain randomization**은 최적 행동을 포기하는 대신 강건성을 얻는다.\n- 학습한 모터 모델 같은 **더 정확한 시뮬레이션**은 새로운 로봇 설정마다 데이터가 필요하다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 3
+            },
+            {
+              "section": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "다른 연구도 정책을 물리 파라미터나 latent code에 조건화한다. 정확한 파라미터를 예측하는 일은 어렵고 흔히 불필요하다. 테스트 시점에 latent code를 최적화하거나 meta learning을 쓰는 방법도 여전히 실제 rollout이 여러 번 필요하다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 실제 환경에서의 강건성 측면에서 가장 가까운 연구로 Lee et al. (2020)을 든다. 이 방법은 미리 정의한 trajectory generator와 모터 모델에 의존하는데 RMA는 이를 쓰지 않는다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Rapid Motor Adaptation",
+      "heading": "privileged 데이터로 걷기를 학습한 뒤 그 데이터를 추론하도록 학습한다",
+      "kind": "method",
+      "lead": "1단계는 환경의 압축된 기술을 아는 정책을 학습한다. 2단계는 두 번째 네트워크가 최근 움직임에서 그 기술을 복원하도록 학습하며 로봇에서는 이 네트워크와 정책만 실행된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2는 두 학습 단계와 배포를 보여 준다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "1단계: base policy와 환경 encoder"
+        },
+        {
+          "type": "text",
+          "md": "입력은 30개 값의 로봇 상태, 이전의 12개 값의 행동, 8개 값의 extrinsics 벡터이다. encoder는 17개의 privileged 환경 값으로 extrinsics를 계산한다. 출력은 12개 관절의 목표 위치이며 PD 컨트롤러가 이를 토크로 바꾼다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "1-2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "z_t=\\mu(e_t),\\qquad a_t=\\pi(x_t,a_{t-1},z_t)",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "e_t",
+              "meaning": "privileged 환경 벡터, 17개 값"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "환경 인자 encoder"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "extrinsics 벡터, 8개 값"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "로봇 상태, 30개 값"
+            },
+            {
+              "symbol": "a_{t-1}",
+              "meaning": "이전 행동, 12개 값"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "base policy"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "목표 관절 위치, 12개 값"
+            }
+          ],
+          "purpose": "자신의 환경을 아는 정책을 정의한다. encoder와 정책은 함께 학습한다."
+        },
+        {
+          "type": "equation",
+          "tex": "J(\\pi)=\\mathbb{E}_{\\tau\\sim p(\\tau|\\pi)}\\left[\\sum_{t=0}^{T-1}\\gamma^t r_t\\right]",
+          "symbols": [
+            {
+              "symbol": "J(\\pi)",
+              "meaning": "정책의 기대 return"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "상태, 행동, 보상으로 이루어진 궤적(관절 토크가 아님)"
+            },
+            {
+              "symbol": "p(\\tau|\\pi)",
+              "meaning": "정책에서 해당 궤적이 나올 가능도"
+            },
+            {
+              "symbol": "T",
+              "meaning": "에피소드 길이(스텝 수)"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "할인 계수, supplement에서는 0.998"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "시간 t의 보상"
+            }
+          ],
+          "purpose": "1단계에서 encoder와 정책을 학습시키는 강화학습 목적함수이다."
+        },
+        {
+          "type": "text",
+          "md": "보상은 항 열 개의 가중합이다. 괄호 안은 가중치이다.\n\n- 전진 속도, 0.35 m/s로 제한 (20)\n- 횡방향 속도와 yaw rate에 대한 페널티 (21)\n- 일(0.002), 지면 충격(0.02), 토크 변화(0.001)에 대한 페널티\n- 행동 크기(0.07)와 관절 속도(0.002)에 대한 페널티\n- roll과 pitch(1.5), 수직 속도(2.0), 발 미끄러짐(0.8)에 대한 페널티",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "일과 충격 항은 생체에너지학에서 가져왔으며 저자들은 이 항이 현실적인 보행에 결정적임을 확인했다. 발 클리어런스와 push 강건성을 위한 추가 보상 대신 울퉁불퉁한 지형을 쓴다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "처음부터 페널티를 전부 적용하면 로봇은 가만히 서 있는 법을 학습한다. 그래서 페널티를 아주 작게 시작해 정해진 스케줄에 따라 키운다. 질량, 마찰, 모터 강도의 변동폭도 함께 키우며 지형 난이도는 고정한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "2단계: adaptation module"
+        },
+        {
+          "type": "text",
+          "md": "입력은 최근 50개의 상태와 행동이며 이는 0.5 s에 해당한다. 1D CNN이 이를 extrinsics 추정값으로 변환한다. ==new:목표는 system identification이 예측하는 물리 파라미터가 아니라 학습한 코드이다==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat z_t=\\phi(x_{t-k:t-1},a_{t-k:t-1}),\\qquad \\mathrm{MSE}(\\hat z_t,z_t)=\\lVert\\hat z_t-z_t\\rVert^2",
+          "symbols": [
+            {
+              "symbol": "\\hat z_t",
+              "meaning": "추정한 extrinsics"
+            },
+            {
+              "symbol": "\\phi",
+              "meaning": "adaptation module"
+            },
+            {
+              "symbol": "x_{t-k:t-1}",
+              "meaning": "최근 상태"
+            },
+            {
+              "symbol": "a_{t-k:t-1}",
+              "meaning": "최근 행동"
+            },
+            {
+              "symbol": "k",
+              "meaning": "이력 길이, 50 스텝"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "encoder가 내놓는 참 extrinsics로 시뮬레이션에서 얻을 수 있다"
+            }
+          ],
+          "purpose": "온라인 추정값과 이를 학습시키는 지도 손실을 정의한다."
+        },
+        {
+          "type": "text",
+          "md": "데이터가 참 extrinsics를 쓰는 정책에서 나왔다면 module은 잘 걷는 모습만 보게 된다. 대신 정책이 무작위 가중치에서 시작한 module 자신의 추정값에 따라 행동하고 각 이력에는 참값을 짝지운다. 이를 수렴할 때까지 반복하면 module이 실제 사용 중에 만날 편차를 접하게 된다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "배포: 두 가지 주기, 공통 클럭 없음"
+        },
+        {
+          "type": "text",
+          "md": "정책은 100 Hz로 실행되며 약 0.1 s마다 갱신되는 최신 추정값을 항상 사용한다. extrinsics는 로봇 상태보다 천천히 변하므로 두 네트워크는 동기화가 필요 없다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 전체 이력을 읽는 단일 정책도 시도했다. 이 정책은 보행이 부자연스럽고 시뮬레이션 성능이 낮았으며 온보드에서 10 Hz로만 실행할 수 있었다. 논문은 이 비교의 수치를 제시하지 않는다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Setup",
+      "heading": "어떤 로봇, 시뮬레이터, 학습 예산을 썼는가?",
+      "kind": "experiment",
+      "lead": "학습은 데스크톱 GPU 한 대에서 RaiSim으로 진행되며 두 단계를 합쳐 약 27시간이 걸린다. 테스트는 학습보다 넓은 파라미터 범위를 쓰지만 대부분 여유가 작다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "로봇과 시뮬레이션"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "로봇",
+              "definition": "Unitree A1, 약 12 kg, 자유도 18개 중 12개가 구동된다. 하드웨어의 PD 게인은 Kp = 55, Kd = 0.8이다."
+            },
+            {
+              "name": "상태",
+              "definition": "30개 값이다. 관절 위치(12), 관절 속도(12), roll과 pitch(2), 이진 발 접촉(4)으로 이루어진다."
+            },
+            {
+              "name": "시뮬레이터",
+              "definition": "fractal 지형을 쓰는 RaiSim이다. octaves 2, lacunarity 2.0, gain 0.25, z-scale 0.27."
+            },
+            {
+              "name": "에피소드",
+              "definition": "최대 1000 스텝이다. 몸체 높이가 0.28 m 미만이거나 roll이 0.4 rad를 넘거나 pitch가 0.2 rad를 넘으면 일찍 끝난다."
+            },
+            {
+              "name": "지형 높이 입력",
+              "definition": "각 발 아래의 높이를 소수점 첫째 자리로 반올림한 뒤 네 발 중 최댓값을 취한다."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "학습과 테스트의 파라미터 범위",
+          "columns": [
+            "파라미터",
+            "학습 범위",
+            "테스트 범위"
+          ],
+          "rows": [
+            [
+              "마찰",
+              "[0.05, 4.5]",
+              "[0.04, 6.0]"
+            ],
+            [
+              "Kp",
+              "[50, 60]",
+              "[45, 65]"
+            ],
+            [
+              "Kd",
+              "[0.4, 0.8]",
+              "[0.3, 0.9]"
+            ],
+            [
+              "페이로드 (kg)",
+              "[0, 6]",
+              "[0, 7]"
+            ],
+            [
+              "무게중심 (cm)",
+              "[-0.15, 0.15]",
+              "[-0.18, 0.18]"
+            ],
+            [
+              "모터 강도",
+              "[0.90, 1.10]",
+              "[0.88, 1.22]"
+            ],
+            [
+              "스텝당 재샘플링 확률",
+              "0.004",
+              "0.01"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "네트워크와 학습"
+        },
+        {
+          "type": "text",
+          "md": "- **Base policy:** 은닉 크기 128의 3층 MLP.\n- **Encoder:** 은닉 크기 256과 128의 3층 MLP.\n- **Adaptation module:** 2층 MLP가 각 스텝을 32개 값으로 임베딩하고 채널 32, 커널 8, 5, 5, 스트라이드 4, 1, 1의 1D convolution 세 개를 거쳐 선형 층으로 이어진다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "1단계는 PPO로 80,000 샘플씩 15,000 iteration을 돌리며 이는 약 24시간에 걸친 12억 스텝이다. 2단계는 같은 배치 크기로 Adam을 써서 1000 iteration을 돌리며 이는 3시간에 걸친 8천만 스텝이다. 두 단계 모두 학습률은 5e-4이다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Results and Analysis",
+      "heading": "온라인 적응은 시뮬레이션과 실제 로봇에서 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "RMA는 참 extrinsics를 아는 expert에 근접하며 adaptation module을 제거하면 뚜렷하게 떨어진다. 하드웨어에서는 모든 실내 실험에서 제조사 컨트롤러와 최소한 같은 성능을 내지만 시행 횟수가 적다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RMA",
+              "definition": "base policy에 adaptation module을 더한 것이다."
+            },
+            {
+              "name": "RMA w/o Adapt",
+              "definition": "adaptation module이 없는 base policy이다."
+            },
+            {
+              "name": "Expert",
+              "definition": "참 extrinsics를 쓰는 base policy이다. 시뮬레이션에서만 가능한 상한이다."
+            },
+            {
+              "name": "Robust",
+              "definition": "domain randomization으로 학습했으며 extrinsics가 없는 정책이다."
+            },
+            {
+              "name": "SysID",
+              "definition": "extrinsics 대신 물리적 환경 벡터를 예측한다."
+            },
+            {
+              "name": "AWR",
+              "definition": "테스트 환경의 rollout에서 advantage weighted regression으로 extrinsics를 오프라인 최적화한다."
+            },
+            {
+              "name": "A1",
+              "definition": "제조사의 힘 기반 MPC 컨트롤러이다. 하드웨어에서만 쓴다."
+            },
+            {
+              "name": "실내 설정",
+              "definition": "페이로드(300 cm 보행), 계단 오르기, 계단 내려가기, 울퉁불퉁한 폼(180 cm), 메모리폼 매트리스(60 cm), 6도 경사, 기름 묻은 구간이다. 방법당 5회 시행하며 크게 실패한 경우에는 2회만 한다."
+            },
+            {
+              "name": "시뮬레이션 테스트",
+              "definition": "에피소드 중에 재샘플링하는 Table I의 테스트 범위이다. 정책 3개를 각각 1000 에피소드씩 돌린 평균이다."
+            },
+            {
+              "name": "지표",
+              "definition": "Success, TTF, reward(전진 더하기 횡방향), distance는 높을수록 좋다. Torque, smoothness(토크 변화의 제곱), ground impact(발 힘 변화의 제곱)는 낮을수록 좋다. Samples는 적응에 필요한 제어 스텝 수이다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "실내 실험"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 각 설정과 점수, 페이로드 실험을 보여 준다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "실제 로봇의 실내 성공률 (%)",
+          "columns": [
+            "설정",
+            "RMA",
+            "RMA w/o Adapt",
+            "A1 controller"
+          ],
+          "rows": [
+            [
+              "울퉁불퉁한 폼",
+              "80",
+              "0",
+              "20"
+            ],
+            [
+              "오르막 경사",
+              "100",
+              "20",
+              "100"
+            ],
+            [
+              "매트리스",
+              "100",
+              "0",
+              "100"
+            ],
+            [
+              "15 cm 계단 내려가기",
+              "100",
+              "0",
+              "60"
+            ],
+            [
+              "6 cm 계단 오르기",
+              "100",
+              "40",
+              "80"
+            ],
+            [
+              "8 cm 계단 오르기",
+              "60",
+              "0",
+              "20"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RMA는 폼과 세 가지 계단 모두에서 A1 컨트롤러를 앞서며== 경사와 매트리스에서는 동률이다. adaptation이 없으면 성공률은 최대 40%이다. ==caveat:시행이 5회이므로 한 번의 시행이 비율을 20 points 바꾼다==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "페이로드 실험에서 ==result:RMA는 12 kg에서도 시행의 ~80% (Fig. 3)에서 성공하지만 A1 컨트롤러는 ~0% (Fig. 3)로 떨어진다==. A1 컨트롤러는 하중이 커질수록 처지다가 넘어진다. adaptation이 없는 RMA는 좀처럼 넘어지지 않지만 거의 움직이지 않는다. 학습에서 가장 큰 페이로드는 6 kg이었다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "V-A",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "adaptation이 없는 정책도 보정 없이 나무 바닥에서는 걸을 수 있었다. 더 어려운 지면까지 확장하는 것은 adaptation이다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "야외 실험"
+        },
+        {
+          "type": "results",
+          "title": "RMA의 야외 성공률 (%)",
+          "columns": [
+            "지형",
+            "성공률"
+          ],
+          "rows": [
+            [
+              "모래, 진흙, 흙",
+              "100 (모든 시행에서 실패 없음)"
+            ],
+            [
+              "키 큰 식생 또는 덤불",
+              "100"
+            ],
+            [
+              "진흙 더미 내리막",
+              "100"
+            ],
+            [
+              "시멘트 더미와 자갈 더미 가로지르기",
+              "80"
+            ],
+            [
+              "등산로 계단 내려가기",
+              "70"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "V-B",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "시멘트 더미와 자갈 더미는 옆으로 가파르게 기운 지면 위에 있었다. ==caveat:야외에서는 baseline을 실행하지 않았으며 시행 횟수도 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "시뮬레이션 결과"
+        },
+        {
+          "type": "results",
+          "title": "에피소드 중에 파라미터가 변하는 시뮬레이션",
+          "columns": [
+            "Method",
+            "Success (%)",
+            "TTF",
+            "Reward",
+            "Distance (m)",
+            "Samples",
+            "Torque",
+            "Smoothness",
+            "Ground impact"
+          ],
+          "rows": [
+            [
+              "Robust",
+              "62.4",
+              "0.80",
+              "4.62",
+              "1.13",
+              "0",
+              "527.59",
+              "122.50",
+              "4.20"
+            ],
+            [
+              "SysID",
+              "56.5",
+              "0.74",
+              "4.82",
+              "1.17",
+              "0",
+              "565.85",
+              "149.75",
+              "4.03"
+            ],
+            [
+              "AWR",
+              "41.7",
+              "0.65",
+              "4.17",
+              "0.95",
+              "40k",
+              "599.71",
+              "162.60",
+              "4.02"
+            ],
+            [
+              "RMA w/o Adapt",
+              "52.1",
+              "0.75",
+              "4.72",
+              "1.15",
+              "0",
+              "524.18",
+              "106.25",
+              "4.55"
+            ],
+            [
+              "RMA",
+              "73.5",
+              "0.85",
+              "5.22",
+              "1.34",
+              "0",
+              "500.00",
+              "92.85",
+              "4.27"
+            ],
+            [
+              "Expert",
+              "76.2",
+              "0.86",
+              "5.23",
+              "1.35",
+              "0",
+              "485.07",
+              "85.56",
+              "3.90"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 8,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RMA는 성공률 73.5%에 도달하며 expert를 제외한 최고 baseline인 Robust는 62.4%이다==. 또한 expert가 아닌 방법 중 토크가 가장 낮고 움직임이 가장 매끄럽다. ==caveat:ground impact 4.27은 Robust, SysID, AWR보다 높다==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "II",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 격차를 다음과 같이 설명한다. AWR은 계속 변하는 환경에 적응하기에는 너무 느리다. Robust는 환경을 무시하므로 보수적이다. SysID는 정확한 파라미터를 추정하기 어렵고 그럴 필요도 없어서 불리하다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "적응 분석"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 발에 비닐을 씌우고 기름 묻은 구간을 지나는 한 번의 실행을 따라간다. 로봇은 2 s 무렵 미끄러지기 시작하고 그래프에 그린 extrinsics가 이에 반응해 변한다. 이후 보행 주기는 대체로 회복되고 토크는 약간 더 높은 값에서 안정된다. 지면이 여전히 미끄럽기 때문에 extrinsics는 새로운 수준을 유지한다.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "RMA는 실행의 90%에서 기름 묻은 구간을 건넜다. ==caveat:이 실험에는 baseline 결과가 보고되지 않았으며 그래프는 한 번의 실행만 보여 준다==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "blind 적응은 멀리 가지만 끝까지 가지는 못한다",
+      "kind": "conclusion",
+      "lead": "고유수용 감각만으로도 로봇은 시연이나 모션 템플릿 없이 다양한 지형을 다룰 수 있다. 저자들은 진정으로 신뢰할 수 있는 로봇에는 비전이 필요하다고 본다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "==caveat:큰 외란은 여전히 실패를 일으킨다==. 계단에서의 갑작스러운 낙하나 여러 다리를 막는 바위가 그 예이다. 저자들은 향후 과제로 온보드 비전 센서의 추가를 제안한다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary for RMA: Rapid Motor Adaptation for Legged Robots",
+      "heading": "학습 세부 사항, 던져진 페이로드, 더 넓은 시뮬레이션 테스트",
+      "kind": "appendix",
+      "lead": "supplement는 나머지 학습 설정과 실제 환경에서의 두 번째 적응 사례를 제시한다. 또한 페이로드, 지형 높이, 마찰이 크게 변할 때 RMA가 expert에 가장 가깝게 유지된다고 보고한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "추가 학습 및 배포 세부 사항"
+        },
+        {
+          "type": "text",
+          "md": "PPO는 행동 확률비를 0.8-1.2로 clip하고 value loss에 0.5의 가중치를 주며 4개의 mini-batch에 대해 4회 반복한다. GAE 파라미터는 0.95이고 할인율은 0.998이다. entropy bonus는 없지만 행동의 표준편차는 0.2 위로 유지한다.",
+          "sources": [
+            {
+              "section": "S1",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "k_{t+1}=k_t^{0.997},\\qquad k_0=0.03",
+          "symbols": [
+            {
+              "symbol": "k_t",
+              "meaning": "보상 항 3번부터 10번까지에 곱하는 배율"
+            },
+            {
+              "symbol": "t",
+              "meaning": "학습 iteration"
+            },
+            {
+              "symbol": "k_0",
+              "meaning": "초기 배율"
+            }
+          ],
+          "purpose": "페널티 스케줄이다. 0.03에서 1을 향해 증가하므로 로봇은 힘을 쓰는 데 페널티를 받기 전에 먼저 움직이는 법을 학습한다."
+        },
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "실제 환경에서의 추가 적응 분석"
+        },
+        {
+          "type": "text",
+          "md": "로봇이 걷는 도중 5 kg 페이로드를 등에 던진다. extrinsics의 2번과 7번 성분이 튀고 몸체가 내려갔다가 회복되며 무릎 토크는 하중을 지탱하려고 더 높은 값에서 안정된다. 보행 주기는 대체로 이전 값으로 돌아온다.",
+          "sources": [
+            {
+              "section": "S1",
+              "figure": "S3",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "추가 시뮬레이션 테스트"
+        },
+        {
+          "type": "text",
+          "md": "페이로드, 지형 높이 변동, 마찰을 각각 넓게 바꾸고 나머지 파라미터는 학습 범위 안에 둔다. 저자들은 success, TTF, reward에서 ==result:RMA가 expert가 아닌 방법 중 가장 좋고 expert에 가장 가깝다==고 보고한다. ==caveat:각 결과는 정책 3개에 대한 100회 시행의 평균이며 수치 없이 그래프로만 제시된다==.",
+          "sources": [
+            {
+              "section": "S2",
+              "figure": "S4",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "물리 파라미터가 아니라 행동을 바꾸는 요소를 추정하라. 시뮬레이션에서 학습한 코드는 성공률 73.5%를 냈고 파라미터를 직접 예측한 경우는 56.5%였다.",
+    "추정기는 자신의 불완전한 추정값이 만든 데이터로 학습시켜야 한다. 그렇지 않으면 잘 걷는 모습만 알게 된다.",
+    "추정하는 양이 천천히 변한다면 느린 추정과 빠른 제어를 동기화 없이 함께 실행할 수 있다.",
+    "추정한 extrinsics는 미끄러짐과 페이로드에 반응하므로 암묵적인 외란 신호로 쓸 수 있다. 다만 논문은 이를 검출기로 시험하지 않았다."
+  ],
+  "limitations": [
+    {
+      "text": "로봇은 blind이다. 계단에서의 갑작스러운 낙하와 여러 다리를 막는 바위는 때때로 실패를 일으킨다.",
+      "by": "author"
+    },
+    {
+      "text": "로봇 손상을 피하기 위해 하드웨어 비교는 A1 컨트롤러와 ablation으로 한정된다.",
+      "by": "author"
+    },
+    {
+      "text": "실내 성공률은 5회 시행에서 나오며 크게 실패한 경우는 2회이고 신뢰구간이 없다. 야외 시행 횟수는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Robust, SysID, AWR baseline은 하드웨어에서 실행된 적이 없으므로 다른 학습 기반 방법에 대한 실제 환경에서의 우위는 검증되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Lee et al. (2020)을 가장 비교할 만한 연구로 들지만 이와 비교하는 실험은 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "전진 보상이 0.35 m/s로 제한되므로 결과는 더 빠른 속도에서의 적응에 대해 알려 주는 바가 적다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 3 캡션은 15 cm 계단 내려가기의 성공률을 80%, 울퉁불퉁한 폼을 100%로 적는다. 같은 그림의 표는 100%와 80%를 보여 준다.",
+    "Section IV-A는 제어 주파수를 100 Hz(0.01 s)로 적지만 시뮬레이션 시간 간격은 0.025 s로 적어 제어 스텝 하나보다 길다.",
+    "Table II 캡션은 RMA가 모든 baseline을 앞선다고 말하지만 ground impact(4.27)는 Robust(4.20), SysID(4.03), AWR(4.02)보다 나쁘다.",
+    "Fig. 3 캡션은 수치가 5회 시행의 평균이라고 말하지만 Section V-A는 크게 실패한 방법에는 두 번만 시행했다고 말한다.",
+    "Section III-A는 단순하게 학습하면 로봇이 제자리에 머문다고 하지만 supplement는 넘어지는 법을 학습한다고 한다.",
+    "Fig. S4 캡션은 학습 범위가 Table II에 있다고 하지만 실제로는 Table I에 있다.",
+    "supplement는 과제 성공이 다음 절에서 정의된다고 하지만 시뮬레이션 테스트에 대한 그런 정의는 주어지지 않는다."
+  ]
+}

@@ -1,0 +1,851 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A quadruped controller ==new:detects joint power loss or joint locking in a leg and switches to a gait policy trained for that fault==. In simulation, ==result:median survival with two unpowered joints is ~0.96 (Fig. 6), against ~0.07 for a policy trained only on a healthy robot==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "When a leg joint loses power or locks, a normal walking controller does not know it and keeps its old gait, which can make the robot fall. Earlier learned controllers dealt with one locked joint at a fixed speed, and power loss was rarely studied.",
+    "proposal": "One shared network feeds three separate low-level policies, for healthy, locked (Limit) and unpowered (Weak) legs. ==new:A fault discriminator picks the policy from recent joint states, and faulty training episodes start from states copied from healthy robots==.",
+    "validation": "Survival is measured in 1600 simulated environments against two policies without the hierarchy, and the controller is run on a real SOLO8. ==result:It has the highest median survival under both fault types==. ==caveat:The hardware test is shown only as image sequences, without numbers=="
+  },
+  "contributions": [
+    "A layered controller that ==new:senses the leg status itself and covers electrical power loss as well as locking==, with two joints of one leg failing together.",
+    "Online multi-task training in parallel environments, where ==new:each leg status has its own policy head and critic but all share the same reward functions==.",
+    "Reflection initialization: ==new:faulty episodes start from the state of a matching healthy environment==, so that the policy learns to take over in mid-gait.",
+    "Transfer without fine-tuning to a real SOLO8 robot in all three leg statuses."
+  ],
+  "terms": [
+    {
+      "term": "Health, Limit, Weak",
+      "definition": "The three leg statuses. Health has no fault, Limit has locked joints, and Weak has joints without power. In the faults, the hip and knee joints of one leg fail together."
+    },
+    {
+      "term": "SOLO8",
+      "definition": "A quadruped with 8 actuated joints, a hip and a knee per leg. It has no hip abduction joints, so it cannot walk sideways."
+    },
+    {
+      "term": "Front network",
+      "definition": "The shared first part of the policy. It turns the observation into a latent vector z used by all low-level policies."
+    },
+    {
+      "term": "Low-level policy",
+      "definition": "The task-specific part that turns z into joint targets. There is one per leg status, with no shared parameters."
+    },
+    {
+      "term": "Fault discriminator",
+      "definition": "An MLP that reads GRU-encoded joint states and outputs the probabilities of Health, Limit and Weak."
+    },
+    {
+      "term": "Reflection initialization",
+      "definition": "At the first step of a faulty episode, the robot state is copied from the corresponding healthy environment."
+    },
+    {
+      "term": "Survival rate",
+      "definition": "Share of episodes in which the robot does not fall before the final step. The healthy episode is 8 seconds long."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.253
+      },
+      "what": "Image sequences of the real SOLO8 walking in the three leg statuses.",
+      "howToRead": "Each row is one run over time, left to right. Top is Health, middle is Limit, bottom is Weak. Compare how the left front leg is used.",
+      "finding": "The robot keeps moving in all three statuses, with a visibly different gait in each. ==caveat:No speed, trial count or success rate is given==.",
+      "originalCaption": "Fig. 1. Sim2Real tasks were conducted on SOLO8 robots under different leg statuses: (Top) Health, (Mid) Limit, and (Low) Weak. 'Limit' and 'Weak' denote scenarios where locking(we simulate with larger PD) and electrical faults occur in two joints within left-front leg, respectively. Our control scheme demonstrates diverse gait skills, adapting to leg joint faults while accurately tracking human commands.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.49,
+        "y1": 0.22
+      },
+      "what": "The controller at run time, from command and robot state to joint torque.",
+      "howToRead": "Read left to right. Yellow is the input, blue the shared front network, green the task networks. The lower branch, GRU and orange discriminator, sets the switch.",
+      "finding": "The action path and the fault detection path are separate, and the discriminator only chooses which task network acts.",
+      "originalCaption": "Fig. 2. Scheme of the different controller components",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.418,
+        "x1": 0.9,
+        "y1": 0.608
+      },
+      "what": "The first training stage with its three environment groups.",
+      "howToRead": "Blue is Health, orange is Limit, pink is Weak. Each low-level policy acts only in its own environment. The curved arrows on the right show healthy states copied into the faulty groups.",
+      "finding": "The healthy group is twice as large as each faulty group and also supplies their starting states.",
+      "originalCaption": "Fig. 3. Architectural during the first training stage. ('Limit' denotes mechanical locking, 'Weak' denotes electrical power loss). Symmetric 'Health' states were reflected into 'Limit' and 'Weak' environments. This technique fosters the gaits transfer performance.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.062,
+        "x1": 0.49,
+        "y1": 0.179
+      },
+      "what": "Joint actions and states of the three gaits.",
+      "howToRead": "Light blue is Health, pink is Weak, orange is Limit. (a) plots hip against knee actions of the faulty leg, (b) hip against knee positions, and (c) is a t-SNE map of all 8 joints.",
+      "finding": "In (a) and (b) the three statuses occupy different regions, and the locked leg stays near one point in (b). In (c) the groups form separate patches that are interleaved.",
+      "originalCaption": "Fig. 5. Joints data from 120-steps trajectories of 6 quadruped agents. (a) and (b) show the actions and states of Hip Joint and Knee Joint within fault-leg. (c) t-SNE visualization of the robot(all 8 joints) state space.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.455,
+        "x1": 0.9,
+        "y1": 0.553
+      },
+      "what": "Survival rates of the three methods in each leg status.",
+      "howToRead": "One panel per status, one box per method. The vertical scales differ: Weak runs from 0 to 1, while Health and Limit start near 0.88. Values are fractions although the axis says percent.",
+      "finding": "==result:In Weak only the proposed method survives, while Normal and Mix stay below 0.2==. In Limit the gap is a few hundredths.",
+      "originalCaption": "Fig. 6. Survival rates of the robots in Health, Weak, Limit status environments. The normal and mix policies are compared with our approach.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.064,
+        "x1": 0.48,
+        "y1": 0.149
+      },
+      "what": "Ablation of reflection initialization at two speeds.",
+      "howToRead": "Each panel is one fault and speed. The left box is training without reflection, the right box is the full method. The vertical scales differ between panels.",
+      "finding": "==result:The largest gain over training without reflection is for power loss at high speed==. For locking at high speed the boxes overlap.",
+      "originalCaption": "Fig. 7. Survival rates of the robots in two fault status (Weak, Limit). The method trained without reflection technique is included in the comparison. Additionally, a high-speed Vx ∼ (0.8 ± 0.1) transition test is incorporated into this ablation experiment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.064,
+        "x1": 0.9,
+        "y1": 0.2
+      },
+      "what": "Measured forward and yaw velocity under a 0.8 m/s command.",
+      "howToRead": "Left is forward velocity, right is yaw rate, both over 2 seconds. Red is the command, blue Health, green Weak, orange Limit.",
+      "finding": "Health follows the command closely. ==caveat:Both faulty gaits stay mostly below the commanded speed, and Weak oscillates strongly==.",
+      "originalCaption": "Fig. 9. Linear and angular velocity measured under a 0.8m/s forward command.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "What should a quadruped do when a leg joint fails outdoors?",
+      "kind": "intro",
+      "lead": "Robots that work outdoors need to survive leg faults as well as rough ground. The paper aims for a controller that notices the fault itself and changes its gait.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Learned controllers now cross difficult terrain, but they usually assume that every joint works. If a joint loses power or locks, a controller that is unaware of it can quickly produce unsuitable commands. The robot may then fall and be damaged.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors take animals as the model, since many keep walking after a leg injury by changing their gait. They ask for the same on a robot: ==new:sense the fault actively, for electrical and mechanical causes, and still follow commands==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What did earlier fault-tolerant controllers leave open?",
+      "kind": "related",
+      "lead": "Earlier work treated mostly joint locking, often for a single joint and a fixed speed. This paper adds power loss, two failing joints in one leg, and command tracking after the fault.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Fault-tolerant control"
+        },
+        {
+          "type": "text",
+          "md": "- **Joint locking, model-based:** gaits are designed with G(F) set theory or whole-body control. They fit specific robots and need much manual analysis.\n- **Joint locking, learned:** an early policy failed to transfer to hardware. Liu et al. [23] reached a real A1 robot with a teacher-student network, but only for one locked joint and a fixed speed.\n- **Power loss:** few studies exist. A recent one designs three-legged dynamic gaits from a model.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 1
+            },
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The paper targets ==new:simultaneous failure of the hip and knee joints of one leg, for both fault types==, including the moment of transition.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Why separate policies"
+        },
+        {
+          "type": "text",
+          "md": "On SOLO8 the authors saw that even forward and backward walking led to distinct gaits. They conclude that one model struggles with behaviors that lie far apart, and fault gaits lie further still. Instead of a larger model or motion capture data, they use a small network whose last layers are separate for each task.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "One shared network, three gait policies and a fault switch",
+      "kind": "method",
+      "lead": "The controller combines a shared front network with one low-level policy per leg status, and a discriminator selects among them. Training first builds the three gaits in parallel, then exposes the robot to faults at random times.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Controller"
+        },
+        {
+          "type": "text",
+          "md": "The input has 30 values: attitude quaternion, positions and velocities of the 8 joints, the previous action, and the forward and yaw velocity commands. As Fig. 2 shows, the front network maps the input to a latent vector, and the selected low-level policy maps that to an action.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi(a\\mid s,i):=\\pi_{\\mu}(z\\mid s)\\,\\pi_i(a_i\\mid z)",
+          "symbols": [
+            {
+              "symbol": "s",
+              "meaning": "observation"
+            },
+            {
+              "symbol": "i",
+              "meaning": "task index: health, limit or weak"
+            },
+            {
+              "symbol": "\\pi_{\\mu}",
+              "meaning": "front network with shared parameters"
+            },
+            {
+              "symbol": "z",
+              "meaning": "latent output of the front network"
+            },
+            {
+              "symbol": "\\pi_i",
+              "meaning": "low-level policy of task i, with its own parameters"
+            },
+            {
+              "symbol": "a, a_i",
+              "meaning": "action, produced by the policy of task i"
+            }
+          ],
+          "purpose": "Defines the joint policy. The critic is split in the same way into a shared part and a part for each task."
+        },
+        {
+          "type": "text",
+          "md": "The discriminator is an MLP on GRU-encoded joint states. ==new:It outputs the probabilities of the three leg statuses, which lets the robot change policy without being told about the fault==. The discriminator and all policies run at 50 Hz. Its loss and its accuracy are not reported.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The action is an offset from the initial joint angles, and a PD law turns it into torque. The PD loop runs at 200 Hz in simulation and at 10000 Hz on the real robot.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau=K_P\\,(q_0+a-q)-K_d\\,\\dot q",
+          "symbols": [
+            {
+              "symbol": "\\tau",
+              "meaning": "joint torque"
+            },
+            {
+              "symbol": "q_0",
+              "meaning": "initial joint positions"
+            },
+            {
+              "symbol": "a",
+              "meaning": "action, the target offset"
+            },
+            {
+              "symbol": "q, \\dot q",
+              "meaning": "measured joint positions and velocities"
+            },
+            {
+              "symbol": "K_P, K_d",
+              "meaning": "PD gains (values not reported)"
+            }
+          ],
+          "purpose": "Converts the policy output into motor torque."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "First stage: three gaits in parallel"
+        },
+        {
+          "type": "text",
+          "md": "PPO trains 2048 healthy, 1024 power-loss and 1024 locking environments together in IsaacGym, as in Fig. 3. All use the same reward functions. ==new:Data from one task update only the low-level policy and critic of that task==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "==new:The first step of every faulty episode copies its state from a matching healthy environment==. The fault gait thus has to start from any healthy posture. Liu et al. [23] instead trigger the fault late in an episode, which the authors say makes training cautious and can give odd actions.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Second stage: random faults.** Each episode starts healthy and changes to power loss or locking at a random time. Further changes can follow, including recovery to healthy. The fault discriminator is trained in this stage.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Rewards and randomization"
+        },
+        {
+          "type": "text",
+          "md": "The rewards follow earlier massively parallel training work, with two terms stressed for SOLO8: foot clearance and foot slip. The remaining terms and all weights are not reported.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "1-2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{clearance}=c_{clearance}\\sum_{j=1}^{4}\\left|p_{z,j}-p_z^{m}\\right|\\sqrt{|p_x|},\\qquad r_{slip}=c_{slip}\\sum_{j=1}^{4}I_j\\,\\lVert p_{xy}\\rVert^2",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "j",
+              "meaning": "foot number"
+            },
+            {
+              "symbol": "p_{z,j}",
+              "meaning": "height of the foot center"
+            },
+            {
+              "symbol": "p_z^{m}",
+              "meaning": "expected foot height"
+            },
+            {
+              "symbol": "p_x",
+              "meaning": "forward foot speed"
+            },
+            {
+              "symbol": "I_j",
+              "meaning": "filtered indicator that foot j touches the ground"
+            },
+            {
+              "symbol": "p_{xy}",
+              "meaning": "foot speed in the ground plane"
+            },
+            {
+              "symbol": "c_{clearance}, c_{slip}",
+              "meaning": "penalty weights"
+            }
+          ],
+          "purpose": "Penalizes feet that move forward at the wrong height and feet that slide while in contact."
+        },
+        {
+          "type": "equation",
+          "tex": "R_{sum}(i)=\\max\\left(\\frac{i}{N}R_{pen}+R_{rew},\\,0\\right)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "i",
+              "meaning": "current training iteration (not the task index here)"
+            },
+            {
+              "symbol": "N",
+              "meaning": "total number of iterations"
+            },
+            {
+              "symbol": "R_{pen}",
+              "meaning": "sum of penalty terms"
+            },
+            {
+              "symbol": "R_{rew}",
+              "meaning": "sum of positive reward terms"
+            }
+          ],
+          "purpose": "Raises the penalties gradually so that early exploration is not suppressed, and keeps the total from going negative."
+        },
+        {
+          "type": "results",
+          "title": "Randomization ranges in training",
+          "columns": [
+            "Quantity",
+            "Lower bound",
+            "Upper bound"
+          ],
+          "rows": [
+            [
+              "Friction",
+              "0.6",
+              "1.5"
+            ],
+            [
+              "Mass",
+              "-0.2",
+              "1"
+            ],
+            [
+              "Linear velocity command",
+              "-0.",
+              "1"
+            ],
+            [
+              "Angular velocity command",
+              "-0.5",
+              "0.5"
+            ],
+            [
+              "Initial state",
+              "-0.1",
+              "0.1"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "The table prints no units. Friction and mass cover simulation errors, and the random initial state covers the manual calibration of SOLO8.",
+          "sources": [
+            {
+              "section": "III-C",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "Does the robot stay up and keep following commands after a fault?",
+      "kind": "experiment",
+      "lead": "The controller survives power loss in two joints, where policies without the hierarchy almost always fall. The advantage under locking is small, and speed tracking after a fault is only rough.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "The full hierarchical controller with reflection initialization."
+            },
+            {
+              "name": "Normal",
+              "definition": "Baseline policy without the hierarchy, trained only in healthy environments."
+            },
+            {
+              "name": "Mix",
+              "definition": "Policy without the hierarchy, trained in healthy, locking and power-loss environments. The paper cites Liu et al. [23] for it."
+            },
+            {
+              "name": "W/O Ref",
+              "definition": "The proposed method trained without reflection initialization."
+            },
+            {
+              "name": "Survival test",
+              "definition": "16 groups of 100 simulated environments per experiment, 1600 in total. Faults start at a random time."
+            },
+            {
+              "name": "Speeds",
+              "definition": "Middle speed is a forward command of 0.4 ± 0.1, high speed is 0.8 ± 0.1. Tracking is shown at 0.45 m/s and 0.8 m/s."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Survival rate (no fall until the final step), measured velocity against the command, and ground contact time of the locked leg."
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Are the three gaits really different?"
+        },
+        {
+          "type": "text",
+          "md": "Six agents per status were recorded for 120 steps. The robot walks normally when healthy, jumps on three legs after power loss, and sways its body when two joints are locked. Fig. 5 shows that the faulty leg uses different joint ranges in each status. The separation is judged by eye; no distance is computed.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Survival"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 compares the methods at middle speed. ==result:Under power loss the median is ~0.96 (Fig. 6), while Normal and Mix are both near ~0.07 (Fig. 6)==. ==caveat:Under locking, Normal already reaches ~0.94 (Fig. 6)==, so little room is left for improvement.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "Median survival rate at middle speed, as fractions",
+          "columns": [
+            "Leg status",
+            "Normal",
+            "Mix",
+            "Ours"
+          ],
+          "rows": [
+            [
+              "Health",
+              "~1.00 (Fig. 6)",
+              "~0.92 (Fig. 6)",
+              "~1.00 (Fig. 6)"
+            ],
+            [
+              "Weak",
+              "~0.07 (Fig. 6)",
+              "~0.06 (Fig. 6)",
+              "~0.96 (Fig. 6)"
+            ],
+            [
+              "Limit",
+              "~0.94 (Fig. 6)",
+              "~0.94 (Fig. 6)",
+              "~0.97 (Fig. 6)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "6",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Mix learns almost nothing for power loss and loses survival in the healthy case. The authors explain this by one network settling on a scraping gait for both healthy and locked legs.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 tests reflection initialization. ==result:For power loss at high speed it lifts the median from ~0.57 to ~0.87 (Fig. 7)==. At middle speed the gain is smaller, from ~0.89 to ~0.96 (Fig. 7) for power loss. ==caveat:For locking at high speed the two boxes overlap==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Velocity tracking"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 shows 2 seconds at a command of 0.8 m/s. The healthy robot stays close to the command. ==caveat:With power loss the forward speed swings between ~0.2 and ~0.8 m/s (Fig. 9) once the robot is moving==. At 0.45 m/s the faulty gaits come closer to the command but still oscillate. The yaw rate fluctuates around zero. No tracking error is reported, nor whether the data come from simulation or hardware.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "9",
+              "page": 6
+            },
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Transfer to the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Normal and Mix survive locking in simulation by dragging the locked leg quickly over the ground, which the authors consider unusable on hardware. They therefore compare how long the locked leg touches the ground. ==result:The proposed method has the shortest contact time at both speeds, 4.8745 against 5.7607 for Normal at high speed==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Ground contact time of the locked leg (unit not reported)",
+          "columns": [
+            "Speed",
+            "Normal",
+            "Mix",
+            "W/O Ref",
+            "Ours"
+          ],
+          "rows": [
+            [
+              "High",
+              "5.7607",
+              "6.9860",
+              "5.5355",
+              "4.8745"
+            ],
+            [
+              "Middle",
+              "5.8428",
+              "7.4174",
+              "5.1119",
+              "4.8073"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "The policy was then run on a real SOLO8 without further training. Fig. 1 shows it moving in all three statuses. Locking was imitated with larger PD gains. ==caveat:No hardware speed, number of trials or success rate is reported==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "1",
+              "page": 6
+            },
+            {
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "Separate gaits per fault work, on flat ground so far",
+      "kind": "conclusion",
+      "lead": "The authors conclude that shared rewards with separate policies give distinct gaits for each leg status, and that reflection helps the transitions. Varied terrain and more skills are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Planned next steps are to combine proprioception with vision for varied terrain, and to train a wider range of skills in parallel.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "When fault gaits lie far from normal walking, a separate policy head per leg status works better than one network trained on everything.",
+    "Starting faulty episodes from healthy states is a cheap way to train the transition. It matters most for power loss at high speed.",
+    "Power loss is the harder fault for an unaware controller. A locked leg can still be dragged along in simulation.",
+    "Survival rate alone hides poor gaits. The contact time of the locked leg shows dragging that would be a problem on hardware."
+  ],
+  "limitations": [
+    {
+      "text": "Varied terrain and visual sensing are not covered; the authors name both as future work.",
+      "by": "author"
+    },
+    {
+      "text": "The hardware evidence is a set of image sequences without trial counts, success rates or tracking errors.",
+      "by": "reading"
+    },
+    {
+      "text": "The fault discriminator is central to the claim of active sensing, but its accuracy, detection delay and false alarms are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Both comparison policies lack the hierarchy, and Mix cites Liu et al. [23] without stating that their teacher-student design was reproduced. No stronger fault-tolerant method is compared.",
+      "by": "reading"
+    },
+    {
+      "text": "Survival ignores speed. The faulty gaits stay mostly below a 0.8 m/s command, yet such episodes count as full successes.",
+      "by": "reading"
+    },
+    {
+      "text": "Only the left front leg is shown failing on hardware, and results are not split by leg. SOLO8 also has no sideways motion, so transfer to 12-joint robots is untested.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The survival axes in Figs. 6 and 7 are labeled in percent, but the values are fractions between 0 and 1.",
+    "Table II gives contact times without a unit or an explanation of how they were collected.",
+    "Table I prints the lower bound of the linear velocity command as \"-0.\", so a digit may be missing.",
+    "The abstract speaks of rough velocity tracking, while the caption of Fig. 1 and the conclusion call the tracking accurate.",
+    "The paper claims planar mobility, but Section III-C states that SOLO8 cannot walk sideways.",
+    "The symbol i is the task index in Section III-B and the training iteration in Eq. 3; N is likewise used for both totals."
+  ]
+}

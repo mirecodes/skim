@@ -1,0 +1,755 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "이 논문은 10스텝 특징 윈도우로 서 있는 평면 2족 로봇의 넘어짐을 검출하며 ==new:데이터를 얼마나 일찍부터 결함으로 라벨링할지를 정하여 오차 한계가 허용하는 만큼 리드 타임을 길게 만든다==. 시뮬레이션에서 목표 false positive율과 false negative율을 0으로 두었을 때 결함 유형별로 문제를 나눈 방식은 ==result:SVM 검출기로 평균 0.7 s의 리드 타임을 얻어 단일 SVM의 0.65 s를 넘어선다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "2족 로봇은 복구 동작을 시작할 수 있도록 넘어지기 전에 경고를 받아야 한다. 기존 검출기는 갑작스러운 밀침을 대상으로 하며 천천히 진행되는 결함을 무시한다. 이런 결함의 데이터는 처음에 거의 정상처럼 보인다. 결함을 더 일찍 선언하면 오경보도 늘어나는 경향이 있다.",
+    "proposal": "저자들은 ==new:조정 가능한 training lead time으로 학습 윈도우를 라벨링하고 오차 한계를 만족하는 값 중 가장 큰 것을 고른다==. 이를 nearest-neighbor 검출기와 SVM에 적용한 뒤 결함 유형을 먼저 식별하는 3단계 구조를 더한다.",
+    "validation": "두 검출기를 4링크 로봇의 서 있는 상태 시뮬레이션 궤적 800개로 5-fold 시험한다. ==result:3단계 구조는 단일 검출기보다 리드 타임을 nearest-neighbor에서 0.06 s, SVM에서 0.05 s 늘린다==. ==caveat:하드웨어 시험은 없으며 과제도 서 있기 하나뿐이다==."
+  },
+  "contributions": [
+    "==new:false positive율과 false negative율의 한계 안에서 리드 타임을 최대화하는== 학습 절차.",
+    "넘어지기까지 남은 시간에 따라 윈도우를 라벨링하는 규칙.",
+    "Ward의 minimum variance를 쓰며 ==new:incipient 결함과 abrupt 결함을 모두 다루는== nearest-neighbor 검출기.",
+    "궤적에 incipient 결함과 abrupt 결함 중 무엇이 있는지 식별하여 전용 넘어짐 검출기를 고르는 SVM.",
+    "nearest-neighbor 검출기와 기존 SVM 분류기의 비교."
+  ],
+  "terms": [
+    {
+      "term": "넘어짐(Fall)",
+      "definition": "서 있기 과제에서 발 이외의 링크가 지면에 닿거나 발이 지면에서 떨어지는 경우."
+    },
+    {
+      "term": "리드 타임(Lead time)",
+      "definition": "넘어짐을 선언한 시점과 실제로 넘어진 시점 사이의 시간. 길수록 복구에 유리하다."
+    },
+    {
+      "term": "Training lead time",
+      "definition": "실제로 넘어지기 이전의 어느 시점부터 윈도우를 결함으로 라벨링할지 정하는 시간. grid search로 찾는 하이퍼파라미터이다."
+    },
+    {
+      "term": "Abrupt fault",
+      "definition": "밀치기처럼 빠르고 계단형인 외란. 여기서는 몸통에 0.075 s 동안 가하는 0-320 N의 힘이다."
+    },
+    {
+      "term": "Incipient fault",
+      "definition": "천천히 드리프트하는 외란. 여기서는 몸통에 1.0 s 동안 가하는 0-46 N의 힘이다."
+    },
+    {
+      "term": "Crowding phenomenon",
+      "definition": "정상 데이터와 초기 incipient 결함 데이터가 매우 비슷하여 구분하기 어려운 현상."
+    },
+    {
+      "term": "Ward minimum variance",
+      "definition": "클러스터링 척도로 두 클러스터를 합칠 때 제곱 오차 합이 늘어나는 양."
+    },
+    {
+      "term": "Nwindow, Nmonitor",
+      "definition": "슬라이딩 윈도우의 데이터 점 수(10)와 넘어짐을 선언하기 전에 검출기 출력을 감시하는 윈도우 수(1)."
+    },
+    {
+      "term": "CoM, CoP",
+      "definition": "무게중심(center of mass)과 압력중심(center of pressure). Lcom은 CoM 기준의 각운동량이고 Lcop은 접촉점 기준의 각운동량이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "setup",
+      "page": 2,
+      "crop": {
+        "x0": 0.605,
+        "y0": 0.622,
+        "x1": 0.825,
+        "y1": 0.876
+      },
+      "what": "모든 시뮬레이션에 쓰인 평면 4링크 로봇 모델.",
+      "howToRead": "측면도이다. 굵은 검은 선이 링크이며 아래의 발에서 위의 몸통까지 이어진다. 각도는 발, 발목, 무릎, 엉덩이를 나타내고 파란 화살표는 x축과 z축이다.",
+      "finding": "로봇은 능동 관절이 3개이고 발이 발끝이나 뒤꿈치를 축으로 회전할 수 있으므로 발 각도와 위치도 상태에 포함된다.",
+      "originalCaption": "Fig. 1: Four-link robot model used in our study.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.07,
+        "x1": 0.925,
+        "y1": 0.521
+      },
+      "what": "여러 incipient 결함 궤적과 abrupt 결함 궤적에 대한 두 검출기의 시간별 decision function.",
+      "howToRead": "왼쪽 열은 nearest-neighbor 검출기이고 오른쪽 열은 SVM이다. 위쪽 행은 incipient 결함이고 아래쪽 행은 abrupt 결함이다. 각 점은 윈도우의 마지막 점이며 리드 타임에 따라 색이 다르고 노란색은 넘어지지 않음을 뜻한다. 왼쪽에서는 임계선 위가 결함이고 오른쪽에서는 임계선 아래가 결함이다.",
+      "finding": "제시된 궤적에서 안전한 궤적은 임계값의 안전한 쪽에 머물고 넘어지는 궤적은 넘어지기 전에 임계값을 넘는다. nearest-neighbor 값은 작게 시작하므로 임계값을 넘는 지점이 삽입 그림에서만 보인다.",
+      "originalCaption": "Fig. 2: Plots displaying the classification results of the nearest-neighbor and SVM classification algorithms for several trajectories. The red solid line is the threshold for the decision function. The dots are the last data point in a window. Positive and negative values for the SVM decision function result in safe and faulty classifications, respectively. On the other hand, values below and above the decision function threshold are classified as safe and faulty for the nearest-neighbor classification algorithm.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "넘어짐을 일찍 예측하기가 왜 어려운가?",
+      "kind": "intro",
+      "lead": "이른 경고는 낮은 오경보율과 충돌하며 느린 결함은 오랫동안 정상처럼 보인다. 이 논문은 느린 결함과 갑작스러운 결함 모두에서 주어진 오차 한계를 만족하는 가장 긴 리드 타임을 목표로 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "연구실 밖에서는 넘어짐을 완전히 피할 수 없으므로 로봇은 복구 동작이나 더 안전한 착지를 실행할 만큼 일찍 넘어짐을 예측해야 한다. 이 논문은 검출 부분만 다룬다. 연구 대상은 서 있기이며 발 이외의 링크가 지면에 닿거나 발이 지면에서 떨어지면 넘어진 것으로 본다.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "결함은 진행 방식에 따라 나눈다.\n\n- Abrupt: 밀침이나 충격처럼 계단형인 결함.\n- Incipient: 공칭 상태나 가정한 환경에서 천천히 벗어나는 드리프트.\n- Intermittent: 연속적이지 않은 결함. 이 논문에서는 다루지 않는다.",
+          "sources": [
+            {
+              "section": "I-B",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존의 2족 검출기는 대부분 abrupt 결함만 잡으려 한다. ==new:이 연구는 incipient 결함도 포함한다==. 컨트롤러가 이를 가리고 데이터가 정상 데이터와 겹치기 때문에 더 어렵다.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 1
+            },
+            {
+              "section": "I-D",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존의 데이터 기반 방법에는 저마다 약점이 있다. 분류기는 학습 분포 밖의 입력에서 실패할 수 있다. nearest-neighbor 방법은 정상 데이터가 촘촘하지 않으면 오경보를 낸다. 2족 로봇처럼 복잡한 시스템에서는 단순한 임계값을 찾기 어려우므로 저자들은 임계값 방법을 비교에서 제외한다.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 2
+            },
+            {
+              "section": "I-D",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Robot Description and Data Generation",
+      "heading": "넘어지는 궤적과 안전한 궤적은 어떻게 만들었나?",
+      "kind": "method",
+      "lead": "시뮬레이션한 4링크 로봇의 몸통을 짧고 강한 힘이나 길고 약한 힘으로 밀며 유형마다 궤적 400개를 만든다. 힘의 범위는 궤적의 절반이 넘어지도록 정한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "로봇과 시뮬레이터"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1의 로봇은 Atalante 외골격을 바탕으로 한 평면 모델이며 발목, 무릎, 엉덩이가 능동 관절이다. PD 컨트롤러가 발을 평평하게 유지하고 CoM을 지지 다각형 안에 둔다. 시뮬레이션은 MATLAB의 ODE45로 실행하며 지면 접촉은 compliant 스프링-댐퍼로 모델링한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "1",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "외란"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Abrupt fault",
+              "definition": "궤적 400개. 2.5 s에서 3.5 s 사이의 임의 시각에 0.075 s 동안 0-320 N의 힘을 가한다."
+            },
+            {
+              "name": "Incipient fault",
+              "definition": "궤적 400개. 2.0 s에서 3.5 s 사이의 임의 시각에 1.0 s 동안 0-46 N의 힘을 가한다. 힘이 시작된 이후의 데이터만 사용한다."
+            },
+            {
+              "name": "초기 외란",
+              "definition": "시각 0에 0.075 s 동안 0-159 N의 임의 충격력을 가하여 로봇을 약간 흔든다. 2 s 이후의 데이터만 사용한다."
+            },
+            {
+              "name": "클래스 균형",
+              "definition": "궤적의 절반이 넘어진다. 안전한 궤적의 절반에는 뒤꿈치나 발끝 들림이 포함된다."
+            },
+            {
+              "name": "샘플링",
+              "definition": "데이터 점당 0.03 s. 힘의 크기는 균일 분포에서 뽑는다."
+            }
+          ],
+          "source": {
+            "section": "II-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "특징과 데이터 분할"
+        },
+        {
+          "type": "text",
+          "md": "검출기는 원시 상태를 보지 않는다. 리드 타임과의 distance correlation 및 기존 연구에서의 사용 빈도를 기준으로 고른 특징을 사용한다.\n\n- Lcop과 Lcom의 차\n- 수평 CoM 위치와 속도\n- CoM 기준 발끝 위치와 발끝 기준 뒤꿈치 위치\n- Lcop과 Lcom의 합. CoM이 발 중앙의 앞에 있는지 뒤에 있는지에 따라 부호를 붙인다",
+          "sources": [
+            {
+              "section": "II-D",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "데이터는 클래스별 층화 추출로 학습 60%, 검증 20%, 시험 20%로 나누며 5-fold를 사용한다. 특징은 min-max scaler로 스케일링한다. 안전한 궤적은 처음 6 s만 남겨서 학습이 과도 구간에 집중하게 한다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Fall Detection Methods",
+      "heading": "검출기 두 개와 라벨링 규칙 하나로 얼마나 일찍 경고할 수 있나?",
+      "kind": "method",
+      "lead": "결함 유형마다 따로 학습하면 nearest-neighbor 검출기는 SVM과 거의 비슷하게 일찍 경고한다. 두 유형을 함께 학습하면 둘 다 리드 타임이 줄고 SVM이 0.15 s 더 일찍 경고한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "기준선: 슬라이딩 윈도우 위의 SVM"
+        },
+        {
+          "type": "text",
+          "md": "입력은 최근 Nwindow개 시간 스텝의 특징을 쌓은 슬라이딩 윈도우이다. radial basis function 커널을 쓰는 soft-margin SVM이 안전이면 1을 결함이면 -1을 출력한다. 구현은 scikit-learn의 것을 사용한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Nearest-neighbor 검출기"
+        },
+        {
+          "type": "text",
+          "md": "윈도우를 두 클러스터로 나눈다. 클러스터 B는 현재 시간 스텝이고 클러스터 A는 윈도우의 이전 스텝 전체이다. ==new:새 점을 최근 과거에 합치는 데 드는 노력을 넘어짐 신호로 쓴다==. 이 노력이 임계값을 넘으면 잠재적 넘어짐을 선언한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "E_{AB}=SSE_{AB}-SSE_{A},\\qquad SSE_{A}=(A-\\mu_A)^{\\top}R_A^{-1}(A-\\mu_A),\\qquad SSE_{AB}=(A\\cup B-\\mu_{A\\cup B})^{\\top}R_{A\\cup B}^{-1}(A\\cup B-\\mu_{A\\cup B})",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "E_{AB}",
+              "meaning": "클러스터 A와 B를 합치는 데 드는 노력"
+            },
+            {
+              "symbol": "A",
+              "meaning": "윈도우 안의 이전 시간 스텝 전체의 특징"
+            },
+            {
+              "symbol": "B",
+              "meaning": "현재 시간 스텝의 특징"
+            },
+            {
+              "symbol": "SSE",
+              "meaning": "R의 역행렬로 가중한 클러스터의 제곱 오차 합"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "아래첨자에 표시된 클러스터의 평균 벡터"
+            },
+            {
+              "symbol": "R",
+              "meaning": "distance correlation으로 계산한 상관계수 행렬"
+            }
+          ],
+          "purpose": "가장 최근 데이터 점이 최근 과거에서 얼마나 벗어나는지를 측정한다. 일반형에는 B의 오차를 빼는 항도 있으나 B가 한 점이므로 사라진다."
+        },
+        {
+          "type": "text",
+          "md": "임계값은 안전한 학습 데이터에서 관측된 가장 큰 노력으로 오프라인에서 계산한다. 이 방법은 클러스터 A에 안전한 점만 들어 있다고 가정한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Training lead time에 따른 라벨링"
+        },
+        {
+          "type": "text",
+          "md": "넘어지는 궤적 전체를 결함으로 라벨링하면 경고가 가장 길어지겠지만 거의 같은 두 밀침이 다른 결과로 끝날 수 있으므로 오경보도 생긴다. 대신 ==new:넘어지기 전 선택한 시점 이후의 데이터를 포함하는 윈도우만 -1로 라벨링한다==. 안전한 궤적의 윈도우는 모두 1로 라벨링한다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "grid search는 training lead time을 0부터 2 s까지 시도하며 2 s는 넘어지는 궤적의 모든 점을 결함으로 라벨링한다. 탐색은 학습 데이터와 검증 데이터에서 오차 한계를 만족하는 가장 큰 값을 남긴다. abrupt 결함의 리드 타임은 밀침 이후에만 정의된다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            },
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "두 검출기의 비교"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Nearest-neighbor",
+              "definition": "Ward minimum variance에 기반한 제안 검출기."
+            },
+            {
+              "name": "SVM",
+              "definition": "scikit-learn의 기준선 분류기이며 같은 라벨링 규칙으로 학습한다."
+            },
+            {
+              "name": "학습 세트",
+              "definition": "abrupt 궤적만, incipient 궤적만, 또는 둘을 함께."
+            },
+            {
+              "name": "지표",
+              "definition": "5개 fold에 걸친 시험 데이터의 평균 리드 타임과 false positive율 및 false negative율. 목표 비율은 0으로 둔다."
+            },
+            {
+              "name": "하이퍼파라미터",
+              "definition": "Nwindow = 10, Nmonitor = 1. grid search로 선택한 training lead time은 보고되지 않는다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "시뮬레이션에서 실제로 넘어진 시각."
+            }
+          ],
+          "source": {
+            "section": "III-D",
+            "page": 4
+          }
+        },
+        {
+          "type": "results",
+          "title": "5개 fold의 평균 리드 타임(s), false positive율과 false negative율 0",
+          "columns": [
+            "검출기",
+            "Abrupt만",
+            "Incipient만",
+            "함께"
+          ],
+          "rows": [
+            [
+              "Nearest-neighbor",
+              "0.46",
+              "0.91",
+              "0.50"
+            ],
+            [
+              "SVM",
+              "0.48",
+              "0.97",
+              "0.65"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I, II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "따로 학습하면 ==result:nearest-neighbor 검출기는 SVM과 데이터 점 1개에서 2개 이내의 차이를 유지한다==. 두 검출기 모두 incipient 결함의 리드 타임이 abrupt 결함의 약 두 배이다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I, II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "두 결함을 함께 학습하면 따로 학습한 두 경우의 평균보다 리드 타임이 줄어든다. SVM은 0.08 s, nearest-neighbor 검출기는 0.19 s 줄어든다. ==caveat:이때 nearest-neighbor 검출기는 SVM보다 0.15 s 늦게 경고한다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "그럼에도 저자들은 두 검출기가 모두 쓸 만하다고 본다. ==result:평균 리드 타임이 저자들이 반사 알고리즘에 필요하다고 인용한 0.2 s를 넘기 때문이다==. 저자들은 결함 데이터가 부족할 때 안전한 동작을 학습하는 nearest-neighbor 검출기를 권한다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 개별 궤적을 보여 준다. SVM 값은 넘어지기 전에 0 아래로 가파르게 떨어진다. nearest-neighbor 값은 이후의 최고값에 비해 매우 작은 임계값 위로 올라간다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "결함 유형 식별"
+        },
+        {
+          "type": "text",
+          "md": "잃어버린 리드 타임을 되찾으려면 문제를 abrupt 또는 incipient이면서 안전 또는 넘어짐인 네 클래스로 나눌 수 있다. 표준적인 one-vs-one 방식과 one-vs-rest 방식은 각각 검출기 6개와 4개가 필요하며 모호한 영역이 남는다. ==new:결함 유형을 먼저 정하고 넘어짐을 나중에 정하면 검출기 3개만 필요하다==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 4
+            },
+            {
+              "section": "III-E",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "결함 유형 식별기는 관절 속도 윈도우 위의 SVM이다. 힘을 포함하는 abrupt 궤적의 윈도우만 abrupt(-1)로 라벨링한다. 힘이 가해지기 전의 윈도우와 incipient 궤적에 고르게 퍼진 윈도우는 incipient(1)로 라벨링한다.",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Multi-class Classification Detection Method",
+      "heading": "결함 유형별 분할이 리드 타임을 되찾아 주는가?",
+      "kind": "experiment",
+      "lead": "그렇다. 다만 같은 특징을 쓰면 0.05 s에서 0.06 s 늘어나는 데 그친다. 결함 검출기마다 다른 특징을 쓰면 이득이 더 크지만 논문은 이를 간단히만 보고한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "세 검출기가 함께 작동하는 방식"
+        },
+        {
+          "type": "text",
+          "md": "결함 유형 식별기를 먼저 학습한다. 이어서 abrupt 넘어짐 검출기와 incipient 넘어짐 검출기를 각자의 궤적에 식별기가 잘못 분류한 궤적의 윈도우를 더하여 학습한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "실행 중에는 세 검출기가 병렬로 돌아간다. ==new:기본으로 incipient 검출기를 쓰다가 abrupt 결함이 식별되면 출력을 abrupt 검출기로 전환한다==. 따라서 식별기가 느려도 abrupt 결함의 검출만 늦어진다. 식별기는 이후 리셋 전까지 다시 쓰이지 않으므로 ==caveat:궤적당 결함 하나만 지원된다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "결과"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Multi-class",
+              "definition": "SVM 결함 유형 식별기와 넘어짐 검출기 둘. 둘 다 nearest-neighbor이거나 둘 다 SVM이다."
+            },
+            {
+              "name": "Binary",
+              "definition": "III-D절처럼 두 결함 유형을 함께 학습한 검출기 하나."
+            },
+            {
+              "name": "특징",
+              "definition": "별도 언급이 없으면 모든 넘어짐 검출기에 같은 특징을 쓴다."
+            },
+            {
+              "name": "지표",
+              "definition": "fold별 평균 리드 타임이며 매개변수와 지표는 III-D절과 같다. 이 실험의 오차율은 따로 인쇄되어 있지 않다."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "평균 리드 타임(s): multi-class 대 binary",
+          "columns": [
+            "Fold",
+            "Nearest-neighbor, multi-class",
+            "Nearest-neighbor, binary",
+            "SVM, multi-class",
+            "SVM, binary"
+          ],
+          "rows": [
+            [
+              "1",
+              "0.56",
+              "0.49",
+              "0.7",
+              "0.65"
+            ],
+            [
+              "2",
+              "0.52",
+              "0.49",
+              "0.73",
+              "0.66"
+            ],
+            [
+              "3",
+              "0.57",
+              "0.51",
+              "0.70",
+              "0.66"
+            ],
+            [
+              "4",
+              "0.56",
+              "0.51",
+              "0.70",
+              "0.65"
+            ],
+            [
+              "5",
+              "0.57",
+              "0.51",
+              "0.67",
+              "0.63"
+            ],
+            [
+              "평균",
+              "0.56",
+              "0.5",
+              "0.7",
+              "0.65"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "IV, V",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:multi-class 방식은 모든 fold에서 단일 검출기보다 일찍 경고한다==. 평균 차이는 nearest-neighbor가 0.06 s이고 SVM이 0.05 s이다. 따로 학습했을 때의 평균 리드 타임에는 각각 0.13 s와 0.03 s 못 미친다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            },
+            {
+              "table": "IV",
+              "page": 6
+            },
+            {
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들 스스로도 이 결과가 binary 분류와 비슷하다고 말한다. ==caveat:결함 유형 식별기는 abrupt 결함을 0.07 s 늦게 인식하며==, 이는 이득만큼 크다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 큰 이점은 검출기마다 고유한 특징을 쓸 수 있다는 점일 수 있다. sequential forward selection이 다음 집합을 고른다.\n\n- Incipient: 무릎 각도, 엉덩이 각도, 엉덩이 속도, Lcop과 Lcom의 부호 있는 합.\n- Abrupt: CoM 위치와 속도, 뒤꿈치 기준 CoM 위치, 발의 x 위치, 발의 z 속도, 엉덩이 속도.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "이 특징을 쓰면 ==result:평균 리드 타임이 원래 특징을 쓰는 binary 분류기보다 0.1 s 늘어난다==. ==caveat:논문은 이에 대한 표를 싣지 않으며 어떤 유형의 검출기를 썼는지도 밝히지 않는다==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "두 검출기 모두 제때 경고하며 결함별 특징이 다음 단계이다",
+      "kind": "conclusion",
+      "lead": "두 결함 유형이 섞이면 SVM이 더 일찍 경고하고 결함 데이터가 부족하면 nearest-neighbor 검출기가 대안이 된다. multi-class 방식의 가치는 유망하지만 아직 확정되지 않았다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "nearest-neighbor 검출기는 두 결함을 함께 다루어도 평균 0.5 s에 도달한다. 따라서 저자들은 분류기를 학습할 결함 데이터가 부족할 때 두 유형을 한꺼번에 검출하는 용도로 이 검출기를 제안한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "두 가지는 열린 문제로 남는다. 검출기마다 더 나은 특징을 선택하는 것과 결함 유형 식별기의 지연을 줄이는 것이다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "데이터를 얼마나 일찍부터 결함으로 라벨링할지를 하이퍼파라미터로 보고 오차 한계에 맞춰 직접 조정할 수 있다.",
+    "여기서는 느린 결함의 리드 타임이 갑작스러운 결함의 약 두 배이므로 둘을 따로 보고해야 한다.",
+    "결함 유형을 한 검출기에 섞으면 리드 타임을 잃으며 SVM보다 nearest-neighbor 방법에서 더 많이 잃는다.",
+    "느린 결함 검출기를 기본으로 쓰면 결함 유형 판단이 늦어도 abrupt 경우만 지연된다.",
+    "결함 유형별로 고른 특징의 이득(0.1 s)이 분할만의 이득(0.05 s에서 0.06 s)보다 컸다."
+  ],
+  "limitations": [
+    {
+      "text": "multi-class 방식의 이점을 판단하려면 특징 선택과 결함 유형 식별기의 지연에 관한 추가 연구가 필요하다.",
+      "by": "author"
+    },
+    {
+      "text": "Intermittent 결함은 다루지 않으며 multi-class 방식은 궤적당 결함 하나를 가정한다.",
+      "by": "author"
+    },
+    {
+      "text": "모든 결과는 서 있기를 평면 4링크로 시뮬레이션한 것에서 나왔다. 센서 노이즈, 보행, 실제 하드웨어는 시험하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "평균 리드 타임만 보고한다. 복구에는 가장 짧은 리드 타임이 중요하며 평균이 0.2 s를 넘는다고 해서 모든 넘어짐을 제때 잡는다는 뜻은 아니다.",
+      "by": "reading"
+    },
+    {
+      "text": "오차율 0은 학습 데이터와 같은 힘 범위에서 뽑은 작은 시험 세트에 근거한다. 다른 외란에서의 동작은 알 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "결함 데이터가 부족할 때 nearest-neighbor 검출기를 쓰라는 조언은 검증되지 않았다. 결함 데이터의 양을 줄이는 실험이 없기 때문이다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "IV-A절은 식별기의 지연을 0.07 s 또는 데이터 점 3개라고 하지만 명시된 샘플링 시간 0.03 s로 3개 점은 0.09 s이다.",
+    "Table I은 incipient 결함의 평균을 0.91로 인쇄하지만 인쇄된 fold 값 다섯 개의 평균은 0.904이다. fold 값의 반올림이 원인일 수 있다.",
+    "III절은 두 방법이 모두 지도 학습이라고 하지만 III-B절은 nearest-neighbor 임계값을 안전한 데이터만으로 정한다. training lead time이 이 검출기에 어떻게 작용하는지는 설명되지 않는다."
+  ]
+}

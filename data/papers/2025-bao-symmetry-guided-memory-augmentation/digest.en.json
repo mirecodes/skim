@@ -1,0 +1,938 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "SGMA mirrors the collected trajectories of a legged robot and ==new:replays the mirrored observations through the policy's recurrent memory==, so joint failures in other legs and payloads at other body positions are learned without simulating them. On these never-simulated tasks it reaches ==result:normalized returns of 0.86 to 0.99, against ~0.28 (Fig. 6) or less without augmentation==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "Locomotion policies are usually made robust by randomizing joint failures, payloads and terrain in simulation. Many of these variations are mirror images of each other, so part of the interaction is redundant. Mirroring the data for a policy without memory has its own cost: the policy cannot tell which variation it faces and becomes overly cautious.",
+    "proposal": "The robot trains only on direct tasks, for example failures in the left front leg. Symmetry transformations turn those trajectories into data for the other legs. ==new:The transformed observations also pass through the RNN, so each mirrored trajectory has its own consistent hidden states==.",
+    "validation": "Six policy variants are compared in eight simulated experiments on ANYmal D and Unitree G1, with five seeds each. ==result:SGMA converges earlier than randomization with memory and reaches comparable or higher returns==. ==caveat:The ANYmal D hardware test is qualitative, with no trial counts or success rates==."
+  },
+  "contributions": [
+    "SGMA, which ==new:combines symmetry-based data augmentation with a recurrent memory that is augmented in the same way==.",
+    "Evidence that this saves redundant interaction while the policy still adapts under partial observability.",
+    "Tests on a quadruped and a humanoid in simulation, and on a real ANYmal D with joint failures."
+  ],
+  "terms": [
+    {
+      "term": "Direct task",
+      "definition": "A variation the robot actually meets in simulation during training, for example a failed joint in the left front leg."
+    },
+    {
+      "term": "Augmented task",
+      "definition": "A symmetric counterpart of a direct task. For SGMA it exists only as transformed data, never as simulated interaction."
+    },
+    {
+      "term": "SGMA",
+      "definition": "Symmetry-Guided Memory Augmentation: symmetric data augmentation applied to observations, actions and RNN hidden states."
+    },
+    {
+      "term": "SGA-MLP",
+      "definition": "The same symmetry augmentation with a feedforward policy that has no memory."
+    },
+    {
+      "term": "Rand",
+      "definition": "Policies trained by simulating all variations, both direct and augmented."
+    },
+    {
+      "term": "NoAug",
+      "definition": "Policies trained on direct tasks only, without augmentation."
+    },
+    {
+      "term": "Latent embedding z",
+      "definition": "A vector computed from the RNN hidden state. It conditions the policy and stands for the hidden task context, such as which joint has failed."
+    },
+    {
+      "term": "K4 and C2 groups",
+      "definition": "K4 is the quadruped's approximate symmetry: left-right reflection, front-hind reflection and 180 degree rotation. C2 is the humanoid's left-right reflection."
+    },
+    {
+      "term": "HAA, HFE, KFE",
+      "definition": "The three joints of an ANYmal leg: hip abduction/adduction, hip flexion/extension and knee flexion/extension."
+    },
+    {
+      "term": "LF, RF, LH, RH",
+      "definition": "Left front, right front, left hind and right hind leg."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.128,
+        "y0": 0.062,
+        "x1": 0.873,
+        "y1": 0.246
+      },
+      "what": "How observations, actions and memory states are augmented across two policy updates.",
+      "howToRead": "Read upwards. Yellow is the original data, orange the transformed data, dark red the RNN hidden states and light red the latent embeddings. The two dashed circles are the last hidden state of update k-1 and the first one of update k.",
+      "finding": "The hidden states of a mirrored trajectory are ==new:recomputed by the RNN and carried over from one policy update to the next==.",
+      "originalCaption": "Fig. 3: Symmetry-Guided Memory Augmentation. A transformation g = (go, ga) ∈ G is applied to observations ot and actions at to generate augmented inputs (ogt, agt). The sequence of augmented observations is passed through the RNN, producing hidden states (hgt) that encode task context for the augmented trajectory. At each policy update k, the initial hidden state hg,k0 is initialized from the final hidden state hg,k−1T of the previous update, ensuring continuity and stable context retention.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.098,
+        "y0": 0.066,
+        "x1": 0.905,
+        "y1": 0.24
+      },
+      "what": "Learning curves of SGMA and Rand-Memory in two experiments.",
+      "howToRead": "The horizontal axis is the training iteration, the vertical axis the mean return. Dark red is SGMA, light red is Rand-Memory, and the bands span minimum to maximum. The left pair is ANYmal position tracking, the right pair G1 velocity tracking, both under joint failure.",
+      "finding": "==result:SGMA rises much earlier than Rand-Memory on direct and augmented tasks== in both experiments.",
+      "originalCaption": "Fig. 4: Normalized mean episodic returns of SGMA and Rand-Memory policies on direct and augmented tasks, with error bars indicating minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.306,
+        "x1": 0.48,
+        "y1": 0.451
+      },
+      "what": "Learning curves with and without augmentation, for policies with and without memory.",
+      "howToRead": "Grey curves are MLP policies, red curves have memory. Darker shades use augmentation. The left panel shows direct tasks, the right panel augmented tasks.",
+      "finding": "On direct tasks the MLP loses return when augmentation is added, while SGMA does not. Without augmentation both architectures fail on augmented tasks.",
+      "originalCaption": "Fig. 5: Normalized mean episodic returns of policies trained with and without augmentation in quadruped position tracking under joint failure. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.092,
+        "y0": 0.066,
+        "x1": 0.912,
+        "y1": 0.412
+      },
+      "what": "Final normalized returns of all six variants in all eight experiments.",
+      "howToRead": "The top row is ANYmal, the bottom row G1. Each panel has direct tasks on the left and augmented tasks on the right. Grey bars are MLP policies, red bars have memory. Only the SGMA bars carry printed values.",
+      "finding": "SGMA stays high on both task groups. ==caveat:On G1, SGA-MLP is about as good in three of four experiments==.",
+      "originalCaption": "Fig. 6: Normalized mean episodic returns across all direct and augmented tasks. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.48,
+        "x1": 0.907,
+        "y1": 0.619
+      },
+      "what": "PCA projection of the latent embeddings for failures in each leg.",
+      "howToRead": "One panel per failed joint type, one shade per leg. Pink is the directly trained left front leg; the other shades are the three augmented legs. Check whether the legs form separate groups and whether the layout is mirrored.",
+      "finding": "The four legs separate clearly for HAA failures. For KFE failures they overlap in pairs.",
+      "originalCaption": "Fig. 7: PCA visualization of latent task embeddings z (LF, in red) and zg (RF, LH, RH, in blue) for joint failures across HAA, HFE, and KFE joints. Distinct clustering indicates that the learned latent space effectively captures task-specific structure.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.7,
+        "x1": 0.488,
+        "y1": 0.846
+      },
+      "what": "Foot air time and contact frequency of the six variants.",
+      "howToRead": "Grey bars are direct tasks, red bars augmented tasks. Long air time with few contacts means larger steps; short air time with many contacts means cautious shuffling.",
+      "finding": "SGMA and Rand-Memory keep long air times on both task groups, while Rand-MLP and SGA-MLP take short, frequent steps.",
+      "originalCaption": "Fig. 8: Motion analysis. Normalized episodic foot air time and contact frequency for different policies in quadruped position tracking under directly seen and augmented joint failures. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.368,
+        "x1": 0.482,
+        "y1": 0.731
+      },
+      "what": "ANYmal D walking to goals with a failed left front HAA joint.",
+      "howToRead": "Yellow arrows give the direction of motion, and the dashed circle marks the failed joint. The upper two photos show SGMA, the lower one SGA-MLP.",
+      "finding": "SGMA reaches several goals, while the SGA-MLP robot loses its balance under the same failure.",
+      "originalCaption": "Fig. 10: Hardware experiments on ANYmal D. Quadruped position tracking performance under an LF HAA joint failure, a scenario explicitly included during training.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why simulate every variation when many are mirror images?",
+      "kind": "intro",
+      "lead": "Randomizing every task variation wastes interaction on cases that symmetry could supply for free. The paper proposes to generate those cases from existing data and to use memory so the policy can still tell them apart.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Reinforcement learning for legged robots typically needs millions of interactions. To be robust, a policy is exposed to randomized payloads, terrain and joint failures. Much of this is redundant, because a failure on the left and the same failure on the right are related by the robot's symmetry.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "SGMA mirrors observations and actions to create the missing experience. ==new:It extends the mirroring to the policy's hidden memory states==, so that the agent keeps the task context and does not fall back on one cautious strategy for everything.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Symmetry and memory were used before, but separately",
+      "kind": "related",
+      "lead": "Earlier work used physical structure, symmetric augmentation or context inference to learn faster or adapt better. SGMA joins the last two.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The paper places itself among three lines of work:\n\n- **Structure in locomotion:** foot-placement dynamics, central pattern generators, frequency-domain motion models and semi-structured dynamics all reduce exploration.\n- **Symmetry-aware augmentation:** mirrored experience guides exploration and promotes symmetric behavior in locomotion. In manipulation it has been combined with Hindsight Experience Replay.\n- **Context inference:** teacher-student methods distill privileged information, while recurrent policies infer hidden context from the interaction history.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors use symmetry for a specific purpose: to remove the need for redundant environment interaction.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Preliminaries",
+      "heading": "When does a mirrored trajectory count as valid experience?",
+      "kind": "background",
+      "lead": "A mirrored trajectory is valid if dynamics and reward do not change under the transformation. The optimal policy for the mirrored task is then the mirrored optimal policy.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Partially observable problem"
+        },
+        {
+          "type": "text",
+          "md": "The task is a partially observable Markov decision process. The hidden part of the state is the context, such as an unknown payload, and it stays fixed during an episode. The policy maximizes the expected discounted return from partial observations.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Symmetric tasks"
+        },
+        {
+          "type": "text",
+          "md": "Two tasks are symmetric if a transformation g maps states and actions of one onto the other and leaves dynamics and reward unchanged. For example, a quadruped with a failed left front knee mirrors one with a failed right front knee.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{T'}(g\\cdot s'\\mid g\\cdot s,\\,g\\cdot a)=p_T(s'\\mid s,a),\\qquad r_{T'}(g\\cdot s,\\,g\\cdot a)=r_T(s,a)",
+          "symbols": [
+            {
+              "symbol": "T,\\,T'",
+              "meaning": "original task and its symmetric counterpart"
+            },
+            {
+              "symbol": "g",
+              "meaning": "transformation from the symmetry group G, acting on states and actions"
+            },
+            {
+              "symbol": "p_T,\\,p_{T'}",
+              "meaning": "transition dynamics of each task"
+            },
+            {
+              "symbol": "r_T,\\,r_{T'}",
+              "meaning": "reward function of each task"
+            },
+            {
+              "symbol": "s,\\,s',\\,a",
+              "meaning": "state, next state and action"
+            }
+          ],
+          "purpose": "States the condition for reusing data: dynamics and reward must be invariant under g. It implies that the optimal policy is equivariant, so mirroring the state mirrors the optimal action."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Approach",
+      "heading": "Mirror the data, then mirror the memory",
+      "kind": "method",
+      "lead": "Each trajectory from a direct task is transformed into trajectories for the symmetric tasks, and both enter the same PPO update. The RNN runs over the transformed observations so that the policy receives a matching context for each mirrored task.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Input: trajectories from direct tasks"
+        },
+        {
+          "type": "text",
+          "md": "The agent interacts only with direct tasks. Each trajectory is then transformed element by element to represent an augmented task. Rewards are copied, because they are invariant.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 2
+            },
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau^{g}=\\{(g_o\\cdot o_t,\\;g_a\\cdot a_t,\\;g_o\\cdot o_{t+1},\\;r_t)\\}_{t=0}^{N}",
+          "symbols": [
+            {
+              "symbol": "\\tau^{g}",
+              "meaning": "transformed trajectory for the augmented task"
+            },
+            {
+              "symbol": "g_o",
+              "meaning": "transformation of observations"
+            },
+            {
+              "symbol": "g_a",
+              "meaning": "transformation of actions"
+            },
+            {
+              "symbol": "o_t,\\,a_t,\\,r_t",
+              "meaning": "observation, action and reward at step t"
+            },
+            {
+              "symbol": "N",
+              "meaning": "last time index of the trajectory"
+            }
+          ],
+          "purpose": "Creates the experience of a symmetric task from a recorded trajectory, without running the simulator."
+        },
+        {
+          "type": "text",
+          "md": "The quadruped uses the K4 group, with two reflections and a 180 degree rotation. The humanoid uses left-right reflection only (C2).",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Processing: one PPO batch for all tasks"
+        },
+        {
+          "type": "text",
+          "md": "Every mini-batch holds the original trajectories and all their transformed copies, which balances learning across direct and augmented tasks. The transition likelihoods and advantage estimates of the original trajectories are reused for the copies.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "D_b=\\{\\tau_i\\}_{i=1}^{N_b}\\;\\cup\\;\\bigcup_{g\\in G}\\{\\tau_i^{g}\\}_{i=1}^{N_b}",
+          "symbols": [
+            {
+              "symbol": "D_b",
+              "meaning": "mini-batch for one gradient step"
+            },
+            {
+              "symbol": "\\tau_i",
+              "meaning": "original trajectory i"
+            },
+            {
+              "symbol": "\\tau_i^{g}",
+              "meaning": "the same trajectory transformed by g"
+            },
+            {
+              "symbol": "N_b",
+              "meaning": "number of original trajectories in the batch"
+            },
+            {
+              "symbol": "G",
+              "meaning": "symmetry group of the robot"
+            }
+          ],
+          "purpose": "Defines the training batch, in which every variation is equally represented."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Memory: hidden states for mirrored trajectories"
+        },
+        {
+          "type": "text",
+          "md": "Augmentation widens the range of tasks, but the failed joint or the payload stays hidden. A policy that cannot infer it tends to become conservative. An RNN therefore acts as an implicit task encoder: it updates a hidden state from the observations and outputs a latent embedding z that conditions the policy.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the main step. ==new:The transformed observation sequence is passed through the RNN to obtain hidden states that belong to the mirrored task==. The last hidden state of one policy update starts the next one.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "h^{g,k}_{0}=h^{g,k-1}_{T}",
+          "symbols": [
+            {
+              "symbol": "h^{g,k}_{0}",
+              "meaning": "initial hidden state for the trajectory transformed by g, at policy update k"
+            },
+            {
+              "symbol": "h^{g,k-1}_{T}",
+              "meaning": "final hidden state of the previous update"
+            },
+            {
+              "symbol": "T",
+              "meaning": "last time step of the sequence"
+            }
+          ],
+          "purpose": "Keeps the memory of mirrored trajectories continuous across policy updates."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Output: a policy conditioned on context"
+        },
+        {
+          "type": "text",
+          "md": "The result is one policy for direct and augmented tasks. It reads the current observation and the embedding z, and is never told which joint has failed or where the payload sits.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "Does mirrored memory replace simulated variation?",
+      "kind": "experiment",
+      "lead": "SGMA reaches the returns of randomization with memory while simulating only the direct tasks, and it learns faster. Memory matters clearly on the quadruped, but much less on the humanoid.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Setup"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "SGMA",
+              "definition": "Proposed. Simulates direct tasks only, with symmetry augmentation and memory."
+            },
+            {
+              "name": "SGA-MLP",
+              "definition": "Same augmentation, feedforward policy without memory, as in earlier symmetry work."
+            },
+            {
+              "name": "Rand-Memory, Rand-MLP",
+              "definition": "Direct and augmented variations are all simulated during training."
+            },
+            {
+              "name": "NoAug-Memory, NoAug-MLP",
+              "definition": "Trained on direct tasks only, without augmentation."
+            },
+            {
+              "name": "Experiments",
+              "definition": "Eight in Isaac Lab: two robots (ANYmal D, Unitree G1), two tasks (position tracking, velocity tracking) and two variations (joint failure, payload)."
+            },
+            {
+              "name": "ANYmal D variations",
+              "definition": "Direct: failure of a left front leg joint (HAA, HFE or KFE), or 30–40 kg on the left front base section. Augmented: failures in the other legs, or the same payload range on the other base sections."
+            },
+            {
+              "name": "G1 variations",
+              "definition": "Direct: failure of a left hip joint (pitch, roll or yaw), or 40–50 kg on the left shoulder. Augmented: failures in the right hip, or the same payload range on the right shoulder."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Normalized mean episodic return; foot air time and contact frequency for behavior. Error bars are minimum and maximum. The normalization is not reported."
+            },
+            {
+              "name": "Seeds",
+              "definition": "Five random seeds per method."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Not applicable: policies are scored by simulator returns. The hardware test has no numerical metric."
+            }
+          ],
+          "source": {
+            "section": "V-A",
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Training speed"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares SGMA with Rand-Memory. In ANYmal position tracking, ==result:SGMA reaches a return of 10 after ~500 iterations (Fig. 4), Rand-Memory after ~3000 (Fig. 4)==. The G1 velocity task shows the same pattern. ==caveat:The paper prints no convergence numbers and does not report wall-clock time==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "What memory adds"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 separates the effects of augmentation and memory for ANYmal position tracking under joint failure. Augmentation makes the MLP work on augmented tasks but lowers its return on direct ones, from ~14 to ~11 (Fig. 5). ==result:SGMA avoids this trade-off and stays level with NoAug-Memory on direct tasks==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "All eight experiments"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 gives the final returns. The paper prints values for SGMA only; entries with a tilde in the table are estimates from that figure.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "Normalized mean return (Fig. 6), mainly on augmented tasks",
+          "columns": [
+            "Experiment",
+            "SGMA direct",
+            "SGMA aug.",
+            "Rand-Memory aug.",
+            "SGA-MLP aug.",
+            "NoAug-Memory aug."
+          ],
+          "rows": [
+            [
+              "ANYmal position, joint",
+              "0.97",
+              "0.90",
+              "~0.91",
+              "~0.89",
+              "~0.14"
+            ],
+            [
+              "ANYmal position, payload",
+              "0.94",
+              "0.86",
+              "~0.88",
+              "~0.70",
+              "~0.28"
+            ],
+            [
+              "ANYmal velocity, payload",
+              "0.99",
+              "0.96",
+              "~0.92",
+              "~0.89",
+              "~0.10"
+            ],
+            [
+              "ANYmal velocity, joint",
+              "0.99",
+              "0.99",
+              "~0.95",
+              "~0.88",
+              "~0.05"
+            ],
+            [
+              "G1 position, joint",
+              "0.97",
+              "0.95",
+              "~0.93",
+              "~0.96",
+              "~0.02"
+            ],
+            [
+              "G1 position, payload",
+              "0.98",
+              "0.94",
+              "~0.91",
+              "~0.94",
+              "~0.01"
+            ],
+            [
+              "G1 velocity, payload",
+              "0.98",
+              "0.95",
+              "~0.96",
+              "~0.97",
+              "~0.00"
+            ],
+            [
+              "G1 velocity, joint",
+              "0.99",
+              "0.99",
+              "~0.95",
+              "~0.89",
+              "~0.00"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "6",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:SGMA matches Rand-Memory on augmented tasks although it never simulated them==. Policies without augmentation almost always fail there. The gain over SGA-MLP is largest for the ANYmal payload task. ==caveat:On G1 the policy without memory does equally well in three of four experiments==, which fits the authors' remark that task diversity is greater on the quadruped.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "What the memory encodes"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 projects the embeddings z for ANYmal joint failures onto two principal components. Failures in different legs form a mirrored layout that resembles the robot's own symmetry. ==caveat:The separation is clear for HAA failures but weak for KFE failures, where legs overlap in pairs==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "How the robot walks"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 explains the lower returns of the MLP policies. On direct tasks, ==result:SGMA has a normalized air time of ~0.92 (Fig. 8), against ~0.43 (Fig. 8) for SGA-MLP==. Rand-MLP and SGA-MLP also touch the ground more often, on direct and augmented tasks alike. The authors read this as a cautious gait that is not adapted to the failed joint.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Simulated rollouts with a failed left front KFE joint agree with this. Rand-MLP and SGA-MLP walk forward in small steps and often stumble or drift. The two NoAug policies turn sideways to the goal and drag the impaired leg. SGMA and Rand-Memory also reorient the body to compensate for the joint.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Hardware"
+        },
+        {
+          "type": "text",
+          "md": "The ANYmal D policy for position tracking under joint failure is transferred without further training. Terrain randomization with a noise range of [0.0, 0.05] was added in training; the unit is not reported. ==result:The robot tracked several goals with a failed RH HAA joint, a case that existed only as mirrored data==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 10 shows the directly trained LF HAA failure. SGMA reaches its goals, while SGA-MLP trained on the same terrain often loses balance. ==caveat:The number of trials, the success rate and the tracking error are not reported==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Limitations",
+      "heading": "It only works where the symmetry is known and holds",
+      "kind": "conclusion",
+      "lead": "The method needs prior knowledge of the task structure. It is limited to domains where the symmetry assumption is valid and well understood.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors accept this dependence as the price of a useful inductive bias. ==caveat:Variations that are not symmetric copies of a direct task are not covered==. They plan more flexible augmentation for less structured environments.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 6
+            },
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion",
+      "heading": "Mirrored experience with memory can stand in for randomization",
+      "kind": "conclusion",
+      "lead": "SGMA matches randomization on seen and augmented tasks with fewer simulated variations. The authors see memory as essential, because it lets the policy infer the task instead of averaging over all tasks.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The conclusion rests on the simulation study and on the transfer to one real quadruped, which handled one seen and one augmented joint failure in the reported examples.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 7
+            },
+            {
+              "section": "V-D",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "Which settings reproduce the training?",
+      "kind": "appendix",
+      "lead": "All experiments use PPO with 4096 parallel environments and a single-layer LSTM. Robots and tasks differ only in rollout length, entropy coefficient and network size.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "Settings that differ between experiments",
+          "columns": [
+            "Setting",
+            "ANYmal position",
+            "G1 position",
+            "ANYmal velocity",
+            "G1 velocity"
+          ],
+          "rows": [
+            [
+              "Steps per environment",
+              "48",
+              "48",
+              "24",
+              "24"
+            ],
+            [
+              "Entropy coefficient",
+              "0.005",
+              "0.003",
+              "0.005",
+              "0.008"
+            ],
+            [
+              "Policy and critic MLP layers",
+              "128, 128, 128",
+              "256, 128, 128",
+              "128, 128, 128",
+              "256, 128, 128"
+            ],
+            [
+              "LSTM hidden size",
+              "256",
+              "256",
+              "256",
+              "512"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "Shared settings: 5 epochs per update, 4 minibatches per epoch, discount rate 0.99, GAE parameter 0.95, value loss coefficient 1.0, clipping 0.20, maximum gradient norm 1.0, initial learning rate 0.001, target KL 0.01, Adam and ELU activations. Rewards and observations are not listed in the paper, which refers to the project page for further details.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 8
+            },
+            {
+              "section": "Appendix",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "If a variation is a mirror image of another, simulate one and generate the other by transforming the data.",
+    "Augmenting a policy without memory can hurt the tasks it already handles, because it cannot tell which variation it faces.",
+    "With a recurrent policy, recompute the hidden states on the mirrored observations and carry them across updates.",
+    "Memory pays off when many hidden variations must be told apart. With only left-right symmetry on G1, a plain MLP was often enough.",
+    "Air time and contact frequency reveal an over-cautious gait that the return alone does not explain."
+  ],
+  "limitations": [
+    {
+      "text": "The method relies on prior knowledge of the task structure and applies only where the symmetry is valid and well understood.",
+      "by": "author"
+    },
+    {
+      "text": "The hardware evidence is qualitative: one robot, two failure cases in the reported examples, and no trial counts, success rates or tracking errors.",
+      "by": "reading"
+    },
+    {
+      "text": "The efficiency claim is shown by learning curves for two of eight experiments. No sample counts to a threshold are printed, and the extra compute for larger batches and RNN passes is not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "On G1, SGA-MLP is about as good as SGMA in three of four experiments, so the need for memory is supported mainly by the quadruped results.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no ablation of the memory augmentation itself, such as resetting the mirrored hidden states, and no comparison with teacher-student adaptation.",
+      "by": "reading"
+    },
+    {
+      "text": "Normalized return hides failure modes. Falls, goal success and tracking error are not given even in simulation.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V-B says SGMA is comparable to \"NoAug-Rand\" on direct tasks, but no such variant exists. NoAug-Memory is probably meant.",
+    "The Fig. 7 caption says the augmented legs are shown in blue, but the figure uses mostly grey shades. It also claims distinct clustering, while the KFE panel shows legs overlapping in pairs.",
+    "Section V-D uses \"ID joint failure\" without defining it; from the context it means a failure seen during training.",
+    "The last time index of a trajectory is N in Section IV-A and T in Section IV-B."
+  ]
+}

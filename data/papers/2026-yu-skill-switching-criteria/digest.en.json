@@ -1,0 +1,856 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A gating network blends five pre-trained skill policies, while ==new:an outer CMA-ES loop tunes the goal distances at which the gait should change==. On a real Unitree A1, ==result:one policy trots, bounds, gallops and recovers from a fall, where manual switching fails at bound-to-gallop==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Quadrupeds can learn single gaits, but combining dynamic gaits such as galloping with smooth transitions and fall recovery in one policy is hard. Existing methods often need reference motions, a gait command, or hand-chosen switching rules.",
+    "proposal": "Five skills are trained separately with contact-pattern rewards. A gating network then learns to combine them for goal tracking, and ==new:the switching distances inside its reward are optimized during training instead of being set by hand==.",
+    "validation": "The policy is trained in simulation and run on a Unitree A1 with joystick goals. ==result:It moves through three gaits and recovers from a fall, while manual switching falls when going from bounding to galloping==. ==caveat:Hardware evidence is example runs without success rates==."
+  },
+  "contributions": [
+    "One policy that ==new:combines trotting, bounding, galloping and fall recovery without reference trajectories==.",
+    "An outer optimization loop that ==new:finds the gait-switch criteria while the policy is being learned==.",
+    "Continuous gait transitions on a real quadruped, with recovery during the run.",
+    "A second formulation that uses commanded velocity as the criterion and cost of transport as the outer cost, which shows the loop is not tied to goal distance."
+  ],
+  "terms": [
+    {
+      "term": "Expert / single skill",
+      "definition": "A pre-trained policy for one skill: fall recovery, trotting, pacing, bounding or galloping. Its weights stay frozen during multi-skill training."
+    },
+    {
+      "term": "Gating network",
+      "definition": "The high-level network. It outputs one weight per expert, and the weights sum to one."
+    },
+    {
+      "term": "Multiplicative composition",
+      "definition": "Combining Gaussian policies by multiplying them, each raised to its weight. The result is again Gaussian (Peng et al., 2019)."
+    },
+    {
+      "term": "Gait-switch criteria",
+      "definition": "Two thresholds, x1 for trot to bound and x2 for bound to gallop. They select which contact pattern is rewarded; they do not force a switch."
+    },
+    {
+      "term": "CMA-ES",
+      "definition": "Covariance matrix adaptation evolution strategy, a derivative-free optimizer that samples a population of candidates each generation."
+    },
+    {
+      "term": "SAC",
+      "definition": "Soft Actor-Critic, the reinforcement learning algorithm used for the policies."
+    },
+    {
+      "term": "Mixture of experts (MoE)",
+      "definition": "An additive alternative in which the expert outputs are summed with learned weights."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "Power used, divided by weight times speed. It is the outer cost in the velocity-based version."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 4,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.905,
+        "y1": 0.28
+      },
+      "what": "The training loops (a) and the structure of the multi-skill policy (b).",
+      "howToRead": "In (a), the inner box is reinforcement learning and the outer arrow is CMA-ES sending x1 and x2 to the reward. In (b), the top row is the five experts, the blue box is the gating network and the green box is the combined policy.",
+      "finding": "CMA-ES acts only on the reward. At run time, the gating network alone decides how the experts are mixed.",
+      "originalCaption": "FIGURE 2 Proposed multi-skill learning and optimization framework. (a) Optimizing gait-switch criteria in the outer-loop of deep reinforcement learning. (b) Neural network architecture of a multi-skill policy. Bold arrows indicate the input or output outside the policy, while normal arrows indicate the internal input or output.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.476,
+        "y1": 0.291
+      },
+      "what": "The desired foot contacts that define each gait in the reward.",
+      "howToRead": "One row per gait, from low to high speed. Each robot icon is one phase of the cycle; a green dot is a foot in contact and a white dot is a foot in the air.",
+      "finding": "Trotting uses diagonal pairs, bounding uses front and rear pairs, and galloping has at most one foot on the ground.",
+      "originalCaption": "FIGURE 3 Foot-contact patterns across different speed ranges.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.346,
+        "x1": 0.805,
+        "y1": 0.643
+      },
+      "what": "The CMA-ES run that produces the two switching distances.",
+      "howToRead": "The horizontal axis is the CMA-ES iteration. Panel (a) is the best cost, (b) the trot-to-bound distance and (c) the bound-to-gallop distance.",
+      "finding": "The cost falls until the last iteration shown, while ==caveat:both distances still move from one iteration to the next==.",
+      "originalCaption": "FIGURE 5 Results of CMA-ES optimization for gait-switch criteria in learning multi-skill locomotion. (a) Best cost during CMA-ES optimization. (b) Optimized relative distance for switching from trotting to bounding. (c) Optimized relative distance for switching from bounding to galloping.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.514,
+        "x1": 0.797,
+        "y1": 0.863
+      },
+      "what": "Estimated speed and expert weights during a 20 s run on the real robot.",
+      "howToRead": "The coloured bar on top names the active skill. Panel (a) is estimated horizontal speed; panel (b) has one line per expert. Compare which line is highest in each segment.",
+      "finding": "The matching expert usually has the largest weight, and a fall near 12 s is followed by recovery and a return to galloping.",
+      "originalCaption": "FIGURE 7 Versatile locomotion with continuous gait transitions on the real robot. (a) Estimated horizontal speed of the robot during multi-skill locomotion. (b) Expert weights showing that each motion utilizes all five experts, with one related expert being dominant.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F11",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.108,
+        "x1": 0.797,
+        "y1": 0.44
+      },
+      "what": "The manual-switching baseline on the real robot.",
+      "howToRead": "The coloured bar names the skill chosen by the operator. The red area marks the failed switch to galloping. Panel (a) is estimated speed and (b) is roll and pitch.",
+      "finding": "After the switch to galloping, roll rises to ~100 deg (Fig. 11b) and the robot falls. The recovery skill then returns it to standing only.",
+      "originalCaption": "FIGURE 11 Performance of the baseline approach by manually switching from fall recovery to trotting to bounding in the real world. Robot failed to switch to galloping from bounding (red shaded areas) but was then able to perform a successful recovery from failure to standing still. (a) Estimated horizontal speed. (b) Roll and pitch angles.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.905,
+        "y1": 0.238
+      },
+      "what": "Training curves for the outer loop and its two main parameters.",
+      "howToRead": "Lines are mean reward over three trials and shaded bands are the standard deviation. Panel (a) is with and without CMA-ES, (b) the number of RL iterations per CMA-ES iteration, and (c) the population size.",
+      "finding": "Update interval and population size matter clearly. ==caveat:With and without CMA-ES, the curves end at about the same reward==.",
+      "originalCaption": "FIGURE 13 Ablation of gait-switch criterion optimization. (a) Training curves with and without the gait-switch criterion optimization. (b) Training curves of optimization update intervals with respect to RL agent updates. (c) Training curves with different population sizes in CMA-ES for gait-switch criterion optimization.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F14",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.342,
+        "x1": 0.474,
+        "y1": 0.524
+      },
+      "what": "Training curves for three ways of combining the experts.",
+      "howToRead": "Green is the proposed multiplicative composition, orange is MoE and blue is one-hot selection. Compare the early rise and the final level separately.",
+      "finding": "The proposed version rises faster and peaks higher early on, but all three are close at the end.",
+      "originalCaption": "FIGURE 14 Ablation of hierarchical RL frameworks combining multiple low-level individual skills by one-hot vector, mixture of experts, and ours.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Why is it hard to put several dynamic gaits into one policy?",
+      "kind": "intro",
+      "lead": "Earlier methods need reference motions, a gait command or a fixed biological rule to change gait, and few combine galloping with fall recovery. This paper learns the skills without references and searches for the switching points automatically.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Animals change gait as speed rises. Doing the same on a robot needs both the gaits and feasible transitions between them. Recovery from falls is usually learned as a separate skill, and earlier multi-skill work that includes it did not go beyond trotting.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors group related work as follows:\n\n- Imitation and parameterized gait policies need reference motions or hand-designed behavior parameters.\n- Generative models need expert demonstrations and take the gait type as an input.\n- Foundation models need careful prompts or much robot data.\n- Bio-inspired methods switch gaits by energy, Froude number or viability, but most do not reach galloping.\n- Parkour policies cross hard terrain but do not consider gait patterns.",
+          "sources": [
+            {
+              "section": "1.1-1.5",
+              "page": 2
+            },
+            {
+              "section": "1.4-1.5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The proposed framework needs no demonstrations, includes galloping and recovery, and ==new:treats the switching points as variables to optimize with a cost the designer can choose==.",
+          "sources": [
+            {
+              "section": "1.6",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and methods",
+      "heading": "Frozen experts, a gating network, and an outer loop for the switching points",
+      "kind": "method",
+      "lead": "Five skills are trained first and then frozen; a gating network learns to combine them for reaching a goal. CMA-ES adjusts the two distances that decide which gait the reward asks for.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1.1",
+          "text": "Input and output of the single skills"
+        },
+        {
+          "type": "text",
+          "md": "Fall recovery, trotting, pacing, bounding and galloping are each trained with SAC. The input is the gravity vector, base angular velocity, base linear velocity and joint positions, plus a two-value phase signal for periodic gaits. Each network has two hidden layers of 256 ReLU units and a tanh output with 24 values: a mean and a variance for each of the 12 joint position targets.",
+          "sources": [
+            {
+              "section": "2.1.1",
+              "page": 3
+            },
+            {
+              "section": "2.1.1.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.1.2",
+          "text": "Rewards that create distinct gaits"
+        },
+        {
+          "type": "text",
+          "md": "There are 11 reward terms. Continuous ones use the radial basis function below; contact terms are 0 or 1. Two terms separate the gaits: base velocity and reference foot contact. Trotting and bounding track a fixed velocity (values not reported), while galloping is rewarded for the square of forward speed.",
+          "sources": [
+            {
+              "section": "2.1.1.2",
+              "table": "1",
+              "page": 4
+            },
+            {
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\varphi(x,\\hat{x},\\alpha)=\\exp\\left(\\alpha(\\hat{x}-x)^2\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "measured physical quantity"
+            },
+            {
+              "symbol": "\\hat{x}",
+              "meaning": "its reference value"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "shape parameter that sets the width; negative in all listed terms"
+            }
+          ],
+          "purpose": "Turns a tracking error into a reward between 0 and 1. It is used for orientation, height, velocity, torque and other terms."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the contact patterns. ==new:Rewarding a match to these patterns yields different gaits without any reference motion==. This term has the largest weight for gaits, 0.476, and 0.000 for fall recovery, where orientation, height and symmetric foot placement lead with 0.189 each.",
+          "sources": [
+            {
+              "section": "2.1.1.3",
+              "figure": "3",
+              "page": 4
+            },
+            {
+              "table": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.2",
+          "text": "Combining the skills"
+        },
+        {
+          "type": "text",
+          "md": "The task is to reach a goal in the horizontal plane, fixed for each episode, with a distance of 0 to 15 m and any direction. As Fig. 2 shows, the gating network receives body state, joint positions and the normalized goal distance. It returns one weight per expert through a softmax. Only the gating network is trained at this stage.",
+          "sources": [
+            {
+              "section": "2.1.2",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi(a|s,g)=\\frac{1}{Z(s,g)}\\prod_{i=1}^{n}\\pi_i(a|s)^{w_i(s,g)},\\qquad w_i(s,g)\\ge 0",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\pi",
+              "meaning": "combined multi-skill policy"
+            },
+            {
+              "symbol": "\\pi_i",
+              "meaning": "i-th frozen single-skill policy"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "weight of skill i from the gating network"
+            },
+            {
+              "symbol": "Z",
+              "meaning": "normalization factor"
+            },
+            {
+              "symbol": "n",
+              "meaning": "number of skills"
+            },
+            {
+              "symbol": "a, s, g",
+              "meaning": "action, state and goal"
+            }
+          ],
+          "purpose": "Defines how the experts are merged. The product is used instead of a sum to avoid conflicting or blended actions."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mu^j=\\frac{1}{\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}}\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}\\,\\mu_i^j,\\qquad \\sigma^j=\\left(\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}\\right)^{-1}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\mu^j,\\ \\sigma^j",
+              "meaning": "mean and variance of the combined policy for joint j"
+            },
+            {
+              "symbol": "\\mu_i^j,\\ \\sigma_i^j",
+              "meaning": "mean and variance from expert i for joint j"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "weight of expert i, a function of state s and goal g"
+            }
+          ],
+          "purpose": "Gives the combined Gaussian in closed form. An expert counts more when its weight is high and its variance is low."
+        },
+        {
+          "type": "text",
+          "md": "The combined policy runs at 25 Hz. Its joint position targets are tracked by PD controllers at 1,000 Hz.",
+          "sources": [
+            {
+              "section": "2.1.2.3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.2.4",
+          "text": "Reward for the multi-skill task"
+        },
+        {
+          "type": "text",
+          "md": "The total reward is 0.6 goal tracking, 0.2 reference foot contact and 0.2 remaining single-skill terms. Goal tracking adds position (weight 8), squared speed (4) and heading (4), and multiplies the sum by the base height and orientation rewards. The robot therefore learns to stand properly before it gains much from moving.",
+          "sources": [
+            {
+              "section": "2.1.2.4",
+              "equation": "5-8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The contact term depends on the distance d to the goal: trotting below x1, bounding from x1 to x2, galloping from x2 upward. ==caveat:The order of the gaits is therefore given by the designers; only the thresholds are searched==. Pacing is not rewarded because its speed range is close to trotting, but its expert stays in the mix.",
+          "sources": [
+            {
+              "section": "2.1.2.4.2",
+              "page": 6
+            },
+            {
+              "section": "2.1.1.3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "Searching for the switching distances"
+        },
+        {
+          "type": "text",
+          "md": "==new:CMA-ES runs outside the learning loop and updates x1 and x2 as the policy improves==. Its cost is the negative goal-tracking reward summed over an episode.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\min_{x_1,x_2}\\sum_{i=1}^{N}-r_g(x_1,x_2)\\quad \\text{s.t.}\\quad 0\\le x_1\\le 15,\\;0\\le x_2\\le 15,\\;x_1<x_2",
+          "symbols": [
+            {
+              "symbol": "x_1",
+              "meaning": "goal distance for switching between trotting and bounding, in m"
+            },
+            {
+              "symbol": "x_2",
+              "meaning": "goal distance for switching between bounding and galloping, in m"
+            },
+            {
+              "symbol": "r_g",
+              "meaning": "goal-tracking reward at one time step"
+            },
+            {
+              "symbol": "N",
+              "meaning": "number of time steps in an episode"
+            }
+          ],
+          "purpose": "Defines the best switching distances as those that give the highest goal-tracking reward. The equation is unnumbered in the paper."
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "Do the transitions work on hardware, and does the outer loop help?",
+      "kind": "experiment",
+      "lead": "The learned policy goes through trotting, bounding, galloping and recovery on a real A1, while manual switching fails at the change to galloping. In the ablations the gain is mainly in early training, since several final rewards are nearly equal.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "Frozen experts, gating network with multiplicative composition, and CMA-ES for the switching criteria."
+            },
+            {
+              "name": "Manual switching",
+              "definition": "Hardware baseline. An operator switches directly between the single-skill policies."
+            },
+            {
+              "name": "Without outer loop",
+              "definition": "The same hierarchical RL with the CMA-ES loop removed."
+            },
+            {
+              "name": "One-hot and MoE",
+              "definition": "One-hot picks a single expert per step; MoE sums the weighted expert outputs. Both keep the outer loop."
+            },
+            {
+              "name": "Robot and tests",
+              "definition": "Unitree A1. Hardware runs use joystick goals; obstacles, changed body mass and input noise are tested in simulation only."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Hardware: estimated speed, roll and pitch, expert weights. Ablations: training reward, mean and standard deviation over three trials, smoothed over 20 steps."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Not reported for speed on hardware; the plotted speed comes from a learned estimator."
+            }
+          ],
+          "source": {
+            "section": "3.1-3.5",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Training and deployment setup"
+        },
+        {
+          "type": "text",
+          "md": "Each epoch uses 5,000 steps, or 20 episodes of 10 s. Batch size is 128, replay buffer 1e6, learning rate 3e-4, and the discount factor is 0.995 for recovery and 0.955 for gaits. CMA-ES starts at x1 = 2.0 m and x2 = 5.0 m, with a population of 50 and σ = 1.0 m. It runs once per 20 RL iterations.",
+          "sources": [
+            {
+              "section": "3.1.1",
+              "page": 7
+            },
+            {
+              "section": "3.1.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Base velocity cannot be measured directly on the robot. A separate network with two hidden layers of 256 units estimates it from a 66-value input of IMU and joint data with short histories. It is trained on 215,000 simulated pairs. Its accuracy is not reported.",
+          "sources": [
+            {
+              "section": "3.1.4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "The switching distances found"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the search. After 27 iterations the authors report a local minimum with ==result:x1 = 2.2 m and x2 = 4.3 m, compared with starting values of 2.0 m and 5.0 m==. ==caveat:These are targets in the reward, not the distances where the robot actually changes gait==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "5",
+              "page": 9
+            },
+            {
+              "section": "3.1.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "3.3",
+          "text": "Multi-skill run on the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 covers a 20 s run. Speed oscillates more and peaks higher from trotting to galloping, with galloping peaks up to ~1.5 m/s (Fig. 7a). ==result:The robot falls near 12 s, recovers and returns to galloping without a manual skill change==.",
+          "sources": [
+            {
+              "section": "3.3.1",
+              "figure": "7",
+              "page": 8
+            },
+            {
+              "section": "3.3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "The expert that matches the motion has the largest weight, but the others contribute too. This is strongest in trotting, where at 2.5 s the trotting expert has only ~0.44 and the recovery expert ~0.35 (Fig. 8). Roll and pitch swing more from trotting to bounding to galloping.",
+          "sources": [
+            {
+              "section": "3.3.2",
+              "figure": "8",
+              "page": 9
+            },
+            {
+              "section": "3.3.3",
+              "figure": "9",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "Robustness"
+        },
+        {
+          "type": "text",
+          "md": "In simulation the policy crosses random obstacles and runs with varied body mass and input noise. ==caveat:These tests are shown only as video and one still figure (Fig. 10), without success rates or disturbance ranges==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "10",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.1",
+          "text": "Against manual switching"
+        },
+        {
+          "type": "text",
+          "md": "In Fig. 11 the operator changes skills by hand. ==result:The robot falls at the switch from bounding to galloping, whereas the learned policy makes that transition==. Sometimes the A1's power protection also shuts it down. The recovery skill brings it back to standing, but another manual switch is needed to walk again.",
+          "sources": [
+            {
+              "section": "3.5.1",
+              "figure": "11",
+              "page": 10
+            },
+            {
+              "figure": "11",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F11"
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.2",
+          "text": "Velocity as the criterion"
+        },
+        {
+          "type": "text",
+          "md": "The framework is also trained to follow velocity commands of 0 to 3 m/s. The thresholds become speeds, and the outer loop minimizes cost of transport instead. It starts from 0.6 m/s and 1.2 m/s with σ = 0.2 m/s. For a 2.5 m/s command, speed settles at ~2.2 to ~2.5 m/s (Fig. 12). The optimized speeds are not reported.",
+          "sources": [
+            {
+              "section": "3.5.2",
+              "equation": "9",
+              "page": 10
+            },
+            {
+              "section": "3.5.2",
+              "figure": "12",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.2.1-3.5.2.3",
+          "text": "Ablations on training reward"
+        },
+        {
+          "type": "text",
+          "md": "All ablations use the velocity version. The paper prints no reward values, so the table gives estimates from Fig. 13 and Fig. 14.",
+          "sources": [
+            {
+              "section": "3.5.2",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        },
+        {
+          "type": "figure",
+          "key": "F14"
+        },
+        {
+          "type": "results",
+          "title": "Training reward in the ablations (estimates; proposed setting: CMA-ES on, 1/20, population 50)",
+          "columns": [
+            "Ablation",
+            "Variant",
+            "Final reward",
+            "What the paper says"
+          ],
+          "rows": [
+            [
+              "Outer loop",
+              "Proposed",
+              "~27 (Fig. 13a)",
+              "Higher reward than without the loop"
+            ],
+            [
+              "Outer loop",
+              "Without CMA-ES",
+              "~27 (Fig. 13a)",
+              "Lower reward"
+            ],
+            [
+              "CMA-ES per RL iterations",
+              "1/1",
+              "~19 (Fig. 13b)",
+              "Far from optimal"
+            ],
+            [
+              "CMA-ES per RL iterations",
+              "1/100",
+              "~24 (Fig. 13b)",
+              "1/20 reaches a higher reward earlier"
+            ],
+            [
+              "Population size",
+              "20",
+              "~23 (Fig. 13c)",
+              "Not enough to reach a high reward"
+            ],
+            [
+              "Population size",
+              "200",
+              "~25 (Fig. 13c)",
+              "50 is slightly higher and faster"
+            ],
+            [
+              "Combining experts",
+              "One-hot",
+              "~28 (Fig. 14)",
+              "Slowest to converge"
+            ],
+            [
+              "Combining experts",
+              "MoE",
+              "~27 (Fig. 14)",
+              "Faster than one-hot"
+            ],
+            [
+              "Combining experts",
+              "Proposed",
+              "~27 (Fig. 14)",
+              "Fastest, with the highest reward"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "3.5.2",
+            "figure": "13-14",
+            "page": 12
+          }
+        },
+        {
+          "type": "text",
+          "md": "The proposed setting has ==result:an early peak of ~30, against ~28 without CMA-ES (Fig. 13a)==. ==caveat:By step 400 the two curves meet, and one-hot and MoE also catch up==. The clearest effects are from updating CMA-ES too often and from too small a population.",
+          "sources": [
+            {
+              "section": "3.5.2.1",
+              "figure": "13",
+              "page": 12
+            },
+            {
+              "section": "3.5.2.3",
+              "figure": "14",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "Smooth switching is shown, but galloping is still fragile on hardware",
+      "kind": "conclusion",
+      "lead": "The authors conclude that hierarchical learning with optimized switching gives continuous transitions and recovery without references. Long galloping on the real robot is not fully reliable.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The reward changes in three discrete segments, yet the motion does not jump. The authors explain that the optimized distance is only a desired one, and that the smoothness and stability terms also shape when the gait really changes.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Galloping does not fail in simulation, but ==caveat:a 100% success rate cannot be ensured for long galloping on the real robot==. Suggested causes are single-foot support, soft foot pads, friction, velocity estimation outside the training data, and joystick goals that differ from the world-frame goals used in training.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 12
+            },
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Future work is to reduce the galloping gap, test more skills and tasks, and use the policy to generate data for generalist legged-robot policies.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "A binary contact-pattern reward with a high weight is enough to separate gaits without reference motions.",
+    "Put switching thresholds in the reward, not in the controller. The policy can then choose a smooth moment to change gait.",
+    "Including a recovery expert in the mix lets the robot return to motion without a separate recovery mode.",
+    "An outer CMA-ES loop needs a suitable pace: one update per 20 RL iterations worked, one per iteration did not.",
+    "The outer loop appears to speed up early learning more than it raises final reward, so good hand-set thresholds may be close in performance."
+  ],
+  "limitations": [
+    {
+      "text": "Galloping on the real robot can fail over long periods because of sim-to-real differences.",
+      "by": "author"
+    },
+    {
+      "text": "Scaling to more skills and harder tasks is untested and would need more reward engineering.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware results are example runs. The number of trials, success rates and recovery times are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The hardware baseline is direct manual switching. No other learned multi-gait method, and no hand-tuned thresholds, are compared on the robot.",
+      "by": "reading"
+    },
+    {
+      "text": "Ablations report only training reward over three trials. They do not measure transition smoothness, falls or energy use.",
+      "by": "reading"
+    },
+    {
+      "text": "The gait order and contact patterns are set by hand, so the discovery covers two scalar thresholds rather than the gaits themselves.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 3.5.2.1 says the outer loop yields a higher reward, but in Fig. 13a both curves end at about the same level; the advantage is visible only early in training.",
+    "Section 3.5.2.3 claims a higher reward than one-hot and MoE, but in Fig. 14 the one-hot curve ends slightly above the proposed one.",
+    "The population-size ablation is described as 20 and 200, then the text compares with 100; Fig. 13c shows 200.",
+    "The outer cost is the negative sum of a non-negative reward, so it should not be positive, yet Fig. 5a shows values from about 2,460 down to about 1,460. No offset is explained.",
+    "Section 1.4 cites CPG work that produces galloping (Bellegarda et al., 2025), then presents galloping as a contrast to bio-inspired multi-gait methods."
+  ]
+}

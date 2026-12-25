@@ -1,0 +1,1056 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "지형과 접촉을 보는 teacher를 2 s 길이의 고유수용 이력만 보는 student로 ==new:증류==하는 방식으로 시뮬레이션에서 시각 없는 사족 보행 제어기를 학습시킨다. 실제 ANYmal 로봇에서 이 제어기는 ==result:이끼 위에서 0.452 m/s, 진흙에서 0.338 m/s로 걷고 모델 기반 baseline은 각각 0.199 m/s와 0.197 m/s였다==.",
+  "heroFigure": "F4",
+  "overview": {
+    "problem": "자연 지형은 변형되고 미끄러지며 장애물을 가린다. 카메라나 LiDAR로는 마찰과 컴플라이언스를 믿을 만하게 측정할 수 없다. 기존 제어기는 상태 기계, 접촉 추정기, 스크립트 반사 동작으로 대응하는데 이런 구조는 점점 복잡해지고 예외 상황에서는 여전히 실패한다.",
+    "proposal": "이 제어기는 관절 엔코더와 IMU만 사용한다. ==new:Temporal convolutional network가 privileged teacher로부터 학습하며 지형 난이도는 particle filter가 중간 수준으로 유지한다==. 접촉 검출기나 미끄러짐 검출기는 내장하지 않는다.",
+    "validation": "로봇 세대별로 동일한 정책이 야외, DARPA Subterranean Challenge, 계단, 페이로드, 미끄러운 바닥을 포함한 실내 시험에서 동작한다. ==result:60분짜리 임무 네 번에서 실패가 없었고 baseline이 멈추는 계단도 올랐다==. ==caveat:Ablation은 시뮬레이션에서만 수행했고 하드웨어 계단 높이마다 시행은 10회이다==."
+  },
+  "contributions": [
+    "현재 상태의 스냅숏 대신 ==new:TCN으로 최대 2 s의 이력을 읽는== 고유수용 정책이다. 그래서 명시적인 접촉 추정이나 미끄러짐 추정이 필요 없다.",
+    "험지를 위한 2단계 privileged 학습: ==new:teacher 자체를 전문가 시연 없이 강화학습으로 학습시킨다==.",
+    "==new:중간 정도의 통과 가능성을 가진 지형 파라미터를 particle filter로 추적하는== 적응형 지형 커리큘럼이다.",
+    "딱딱한 시뮬레이션 지형에서 학습해 두 세대의 ANYmal에서 진흙, 눈, 이끼, 잔해, 초목, 흐르는 물로 zero-shot 전이한다."
+  ],
+  "terms": [
+    {
+      "term": "고유수용 감각 (Proprioception)",
+      "definition": "로봇 자신의 몸을 감지하는 것이다. 여기서는 관절 엔코더와 IMU, 그리고 이를 사용하는 상태 추정기가 내놓는 베이스 속도와 자세를 가리킨다."
+    },
+    {
+      "term": "Privileged information (x_t)",
+      "definition": "실제 로봇은 측정할 수 없고 시뮬레이터만 알려 주는 잡음 없는 데이터이다. 각 발 주변의 지형 법선과 높이, 접촉 상태와 힘, 마찰 계수, 베이스에 가해지는 외력이 여기에 속한다."
+    },
+    {
+      "term": "Teacher와 student",
+      "definition": "Teacher는 privileged information을 사용해 강화학습으로 학습한다. Student는 고유수용 정보만으로 teacher를 모방하며 로봇에 실제로 배포되는 정책이다."
+    },
+    {
+      "term": "TCN-N",
+      "definition": "0.02 s 간격의 과거 N 스텝을 보는 temporal convolutional network student이다. TCN-100은 2 s를 포함하며 배포되는 기본 모델이다."
+    },
+    {
+      "term": "통과 가능성 (Traversability)",
+      "definition": "한 지형에서 로봇이 명령 방향으로 0.2 m/s보다 빠르게 움직인 상태 전이의 비율이며 0에서 1 사이의 값이다."
+    },
+    {
+      "term": "지형 적합도 (Terrain desirability)",
+      "definition": "지형의 traversability가 0.5와 0.9 사이에 있을 확률이다. 너무 어렵지도 너무 쉽지도 않다는 뜻이다."
+    },
+    {
+      "term": "Foot trajectory generator (FTG)",
+      "definition": "다리의 위상을 수직 스윙 동작으로 바꾸는 고정 함수이다. 정책은 그 주파수를 바꾸고 위치 residual을 더한다."
+    },
+    {
+      "term": "Foot-trapping reflex",
+      "definition": "계단에 부딪힌 발을 다음 스윙에서 더 높이 드는 학습된 반응이다. 학습 중에는 지정하지 않았다."
+    },
+    {
+      "term": "Mechanical COT",
+      "definition": "무차원 에너지 효율 지표인 cost of transport이다. 양의 액추에이터 일률을 무게와 속도의 곱으로 나눈 값이며 낮을수록 좋다."
+    },
+    {
+      "term": "Baseline",
+      "definition": "목표 베이스 속도를 입력으로 받는 ANYmal의 모델 기반 제어기이며 refs. [1, 26]에 해당한다. 저자들은 이를 state of the art라고 부른다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F4",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.213,
+        "x1": 0.934,
+        "y1": 0.663
+      },
+      "what": "방법 전체를 보여 준다. 2단계 정책 학습, 지형 커리큘럼, 제어 구조로 이루어진다.",
+      "howToRead": "패널 A는 위쪽이 teacher이고 아래쪽이 student이며 빨간 화살표가 두 가지 모방 목표이다. 패널 B는 particle filter 루프로 위에서 아래로 읽는다. 패널 C는 제어기이며 왼쪽이 동작 생성이고 오른쪽이 추종이다.",
+      "finding": "Student는 teacher의 행동과 잠재 지형 코드를 모두 모방하고 teacher의 마지막 MLP 층을 물려받는다.",
+      "originalCaption": "Fig. 4. Overview of the presented approach. (A) Two-stage training process. (B) An adaptive terrain curriculum synthesizes terrains at an appropriate level of difficulty during the course of training. (C) Architecture of the locomotion controller.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.522,
+        "y0": 0.055,
+        "x1": 0.934,
+        "y1": 0.347
+      },
+      "what": "자연 환경과 DARPA Subterranean Challenge에서의 실제 배포 장면이다.",
+      "howToRead": "각 패널의 이름이 사진 위에 적혀 있다. A-C는 ANYmal-C이고 D-G는 ANYmal-B이다. 패널 D-F는 Table 1에서 측정한 세 장소이다.",
+      "finding": "눈, 느슨한 바위, 물, 이끼, 진흙, 초목은 모두 학습에 없었다. G의 계단은 단 높이가 18 cm이고 경사가 약 45°이다.",
+      "originalCaption": "Fig. 2. A number of specific deployments. (A-F) Zero-shot generalization to slippery and deforming terrain. (G) Steep descent during the DARPA Subterranean Challenge. The stair rise is 18 cm and the slope is ∼ 45°.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.066,
+        "y0": 0.107,
+        "x1": 0.925,
+        "y1": 0.765
+      },
+      "what": "실내 하드웨어 시험이다. 잔해, foot trapping, 계단, 페이로드, 방향 추종을 다룬다.",
+      "howToRead": "A-C는 사진 시퀀스이며 빨간 곡선이 발의 궤적이다. E에서는 같은 계단 높이에서 성공률을 비교한다. F와 G는 명령 방향에 대한 극좌표 그래프로 0°가 정면이다. F에서는 둥글고 중심에 있는 곡선이 좋고 G에서는 작은 곡선이 좋다.",
+      "finding": "학습된 제어기는 baseline보다 높은 계단을 오르며 ==result:페이로드를 실어도 방향 오차가 10° 이내인 반면 baseline은 옆 방향에서 ~30° (Fig. 3)이다==.",
+      "originalCaption": "Fig. 3. Evaluation in an indoor environment. (A) Locomotion over unstable debris. (B) The policy exhibits a foot-trapping reflex and overcomes a 16.8 cm step. (C) The policy learns to appropriately handle obstructions irrespective of the contact location. (D) Controlled experiments with steps and payload. (E) Success rates for different step heights. (F) Mean linear speed for different command directions on flat terrain. (G) Mean heading errors for different command directions on flat terrain.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.066,
+        "y0": 0.098,
+        "x1": 0.925,
+        "y1": 0.76
+      },
+      "what": "기억 길이, privileged 학습, 적응형 커리큘럼에 대한 시뮬레이션 ablation이다.",
+      "howToRead": "패널 A는 시험 설정이다. B-D는 기억 길이를 비교하고 E-G는 teacher 유무에 따른 학습을 비교하며 H-J는 커리큘럼 유무에 따른 teacher를 비교한다. 오차 막대는 5개 시드에 대한 95 % 신뢰구간이다.",
+      "finding": "기억 길이는 계단에서는 중요하지만 경사에서는 거의 영향이 없고 커리큘럼은 둘 다에서 도움이 된다. Privileged 학습이 없으면 TCN-20 정책은 경사와 계단에서 0점을 받는다.",
+      "originalCaption": "Fig. 5. Ablation studies. We trained each model 5 times using different random seeds. Error bars denote 95 % confidence intervals. (A) Test setups. (B-D) Importance of memory length N in the TCN-N encoder. (E-G) Importance of privileged training. (H-J) Importance of the adaptive curriculum.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.137,
+        "x1": 0.934,
+        "y1": 0.722
+      },
+      "what": "왼쪽 앞발이 16.8 cm 계단에 걸린 동안 student 정책이 무엇을 알고 어디에 주목하는지 보여 준다.",
+      "howToRead": "열 i-v는 시간상의 순간들이다. B행은 디코딩한 지형이며 빨간 타원체가 높이 추정이고 높을수록 불확실하다는 뜻이다. C행은 과거 각 시점이 발 높이 명령에 미치는 영향의 세기를 그린 것이며 FT는 충돌 시점이다. 패널 D는 3.4 s에서의 영향을 입력 채널별로 나눈 것이다.",
+      "finding": "약 2.1 s의 충돌은 계단을 오르는 동안에도 발 높이 명령에 계속 영향을 주며 주로 걸린 다리의 관절 측정값을 통해 작용한다.",
+      "originalCaption": "Fig. 6. Analysis of the emergent foot-trapping reflex. FT denotes the first contact of the LF foot with the step (foot-trapping event). (A) The LF foot hits the step and then manifests higher foot clearance. (B) Reconstructed terrain information from TCN embeddings. (C) Input saliency at different moments. (D) Saliency map unrolled across input channels at 3.4 s.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "시각 없는 로봇이 학습하지 않은 지면 위를 걸을 수 있는가?",
+      "kind": "intro",
+      "lead": "거친 자연 지형은 외부 센싱과 손으로 만든 반사 로직을 모두 무력화한다. 이 논문은 학습에 딱딱한 지형만 쓰더라도 기억을 가진 정책, privileged teacher, 적응형 커리큘럼이면 충분하다고 주장한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "자연 지형은 불규칙하고 무르며 미끄럽고 어지럽다. 카메라와 LiDAR는 마찰이나 컴플라이언스를 측정할 수 없고 눈, 물, 식물이 이들을 가린다. 따라서 로봇은 자기 몸을 감지하는 고유수용 감각에 의존해야 한다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 연구의 두 흐름에는 한계가 있다.\n\n- 기존 제어기는 접촉 추정기와 미끄러짐 추정기를 갖춘 상태 기계를 쓴다. 튜닝된 임계값은 진흙, 눈, 초목에서 불안정해지며 시나리오가 늘 때마다 복잡도도 커진다.\n- 강화학습(RL)은 제어기 설계를 단순하게 만들었지만 대부분 평평하거나 약간 거친 실험실 바닥에서만 쓰였다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 sim-to-real 전이를 위한 두 가지 기존 도구인 학습된 액추에이터 모델과 무작위화된 물리를 그대로 쓴다. 이것만으로는 험지에서 부족하다는 것을 확인하고 ==new:이력 기반 정책, privileged teacher, 적응형 지형 커리큘럼을 추가했다==.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Results",
+      "heading": "야외와 모델 기반 제어기를 상대로도 잘 동작하는가?",
+      "kind": "experiment",
+      "lead": "학습된 제어기는 이끼와 진흙에서 baseline보다 빠르고 효율적이었으며 저자들은 숲과 대회에서 실패가 없었다고 보고한다. 실내에서는 더 높은 계단을 올랐고 baseline이 계단에서 감당하지 못한 10 kg 페이로드도 견뎠다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "시뮬레이션에서만 학습한 TCN-100 student 정책이다. 같은 세대의 로봇은 어디서나 튜닝 없이 정확히 같은 제어기를 쓴다."
+            },
+            {
+              "name": "Baseline",
+              "definition": "refs. [1, 26]의 모델 기반 ANYmal 제어기이다. 계단에서는 0.2 m/s와 0.6 m/s(최대 속도)로 명령했고 추종 시험에서는 0.4 m/s로 명령했다."
+            },
+            {
+              "name": "Robots",
+              "definition": "ANYmal-B(숲과 DARPA 챌린지)와 ANYmal-C(눈, 바위, 개울, 실내 시험)이며 기구학, 관성, 액추에이터가 서로 다르다."
+            },
+            {
+              "name": "Outdoor test",
+              "definition": "이끼, 진흙, 초목에서의 평균 속도와 mechanical COT이다. Baseline의 넘어짐은 세지 않으며 조작자가 다시 세운다. 시행 횟수는 보고되지 않았다."
+            },
+            {
+              "name": "Step test",
+              "definition": "로봇을 계단 하나를 향해 10 s 동안 직진시킨다. 앞다리와 뒷다리가 모두 넘으면 성공이다. 높이마다 10회 시행했다."
+            },
+            {
+              "name": "Payload test",
+              "definition": "로봇 무게의 22.7 %인 10 kg 하중이며 학습에서는 시뮬레이션한 적이 없다."
+            },
+            {
+              "name": "Tracking test",
+              "definition": "평지에서 8개의 명령 방향으로 시험한다. 방향 오차는 명령한 베이스 속도와 실제 베이스 속도 사이의 각도이다. 정답 값을 측정한 방법은 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "text": "자연 환경"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 주요 배포 장면을 보여 준다. 지면은 변형되고 부서지며 다리를 잡아당기는데 ==new:이런 성질은 학습에 하나도 나타나지 않았다==. 숲에서 baseline은 평평하고 트인 곳은 지났지만 느슨한 나뭇가지, 빽빽한 초목, 진흙에서는 자주 실패했다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "숲에서의 보행",
+          "columns": [
+            "지형",
+            "속도, Ours (m/s)",
+            "속도, Baseline (m/s)",
+            "COT, Ours",
+            "COT, Baseline"
+          ],
+          "rows": [
+            [
+              "이끼",
+              "0.452",
+              "0.199",
+              "0.423",
+              "0.625"
+            ],
+            [
+              "진흙",
+              "0.338",
+              "0.197",
+              "0.692",
+              "0.931"
+            ],
+            [
+              "초목",
+              "0.248",
+              "–",
+              "1.23",
+              "–"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:학습된 제어기는 이끼와 진흙 모두에서 baseline보다 빠르고 COT가 낮다==. ==caveat:Baseline 수치는 넘어지지 않은 구간만 포함하므로== 이 표는 실제 격차를 작게 보여 준다. 초목에서는 baseline 값이 제시되지 않았다.",
+          "sources": [
+            {
+              "section": "2",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "DARPA Subterranean Challenge"
+        },
+        {
+          "type": "text",
+          "md": "Team CERBERUS는 Urban Circuit에서 이전의 모델 기반 제어기 대신 이 제어기를 썼다. ANYmal-B 로봇 두 대가 가파른 계단을 포함해 ==result:60분짜리 임무 네 번을 실패율 0으로 수행했다==. 조작자는 원격으로 조종할 수 있었지만 로봇을 만질 수는 없었다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "실내 실험"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 실내 시험을 모아 보여 준다. 로봇은 발밑에서 움직이는 느슨한 판자 위를 모든 방향으로 걷는다. 또한 foot-trapping reflex를 보인다. 발이 16.8 cm 계단에 걸리면 정책이 발을 더 높이 든다. ==new:이 반사 동작은 지정하지 않았는데도 나타났으며== 정강이 중간에 부딪히는 경우에도 작동한다. 발 접촉에 기반한 트리거는 이 경우에 동작하지 않는다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "다리별 최대 foot clearance",
+          "columns": [
+            "다리",
+            "평지 (cm)",
+            "계단에서 (cm)"
+          ],
+          "rows": [
+            [
+              "왼쪽 앞다리",
+              "12.9",
+              "22.5"
+            ],
+            [
+              "오른쪽 앞다리",
+              "13.6",
+              "18.5"
+            ],
+            [
+              "왼쪽 뒷다리",
+              "13.5",
+              "16.6"
+            ],
+            [
+              "오른쪽 뒷다리",
+              "9.06",
+              "15.9"
+            ]
+          ],
+          "source": {
+            "section": "2",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "앞다리의 계단 값은 foot trapping 동안의 clearance이다. 뒷다리의 계단 값은 앞다리가 이미 계단 위에 올라 있는 동안의 clearance이다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "계단 오르기 성공률",
+          "columns": [
+            "계단 높이",
+            "Ours",
+            "Ours, 10 kg",
+            "Baseline 0.2 m/s",
+            "Baseline 0.6 m/s"
+          ],
+          "rows": [
+            [
+              "6.6 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~70% (Fig. 3)"
+            ],
+            [
+              "10.1 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~30% (Fig. 3)"
+            ],
+            [
+              "13.4 cm",
+              "~100% (Fig. 3)",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ],
+            [
+              "17.1 cm",
+              "~100% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ],
+            [
+              "20.1 cm",
+              "~20% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)",
+              "~0% (Fig. 3)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3E",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "10 kg 페이로드를 싣고도 ==result:학습된 제어기는 13.4 cm까지의 계단을 여전히 넘지만 baseline은 하나도 넘지 못한다==. 계단 내려가기는 더 쉽다. 학습된 제어기는 시험한 모든 높이에서 성공하고 페이로드가 없는 baseline은 15.7 cm부터 성능이 떨어진다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3E",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "평지에서 학습된 제어기는 페이로드 유무와 관계없이 모든 방향으로 약 0.4 m/s로 움직인다. ==result:평균 방향 오차는 10° 이내로 유지되지만 baseline은 옆 방향에서 ~30°에 이른다==. Baseline은 0.6 m/s에서 페이로드를 싣고는 실패한다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3F-G",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "젖은 화이트보드에서 baseline은 균형을 잃고 넘어지지만 학습된 제어기는 적응하여 명령한 방향으로 계속 나아간다. ==caveat:Baseline과의 비교는 성공률 없이 영상으로만 제시된다==.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Discussion",
+      "heading": "단순하고 딱딱한 학습 환경으로 충분할 수 있지만 시각 없음에는 한계가 있다",
+      "kind": "conclusion",
+      "lead": "이 결과는 정책이 진흙, 눈, 식물에 대응하도록 이를 시뮬레이션할 필요가 없을 수 있음을 시사한다. 다만 이 제어기는 아직 한 가지 보행 방식만 알고 위험을 미리 예측하지 못한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "시뮬레이터는 무른 접촉, 미끄러짐, 부서지는 지면을 잘 다루지 못하며 정확한 모델은 RL에 쓰기에 너무 느리다. ==new:여기서는 식물이나 컴플라이언스가 없는 딱딱한 지형만으로 학습했는데도== 정책은 현장 조건에 대응했다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 두 가지 한계를 든다.\n\n- 로봇은 다른 보행 방식도 수행할 수 있지만 trot만 나타난다. 다양성에 보상을 주는 학습이 다른 보행을 끌어낼 수도 있다.\n- ==caveat:시각 없는 로봇은 명령을 받으면 절벽에서도 그냥 걸어 나간다==. 또한 몸으로 지면을 느껴야 하므로 보행이 보수적이다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들이 제안하는 다음 단계는 시각을 쓸 수 있을 때는 시각을 쓰고 그렇지 않을 때는 고유수용 감각으로 되돌아가는 하이브리드 제어기이다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Materials and Methods",
+      "heading": "Privileged teacher, 기억, 지형 커리큘럼은 어떻게 시각 없는 정책을 만드는가",
+      "kind": "method",
+      "lead": "Teacher는 실제 지형에 접근할 수 있는 상태에서 RL로 학습하고 student는 고유수용 이력으로 이를 따라 하도록 학습한다. Ablation 결과 기억, teacher, 커리큘럼 중 무엇을 빼도 성능이 나빠진다. 기억이 짧으면 주로 계단에서 나빠지고 나머지 둘은 경사에서도 나빠진다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "A",
+          "text": "개요"
+        },
+        {
+          "type": "text",
+          "md": "명령은 수평 방향과 회전 방향(-1, 0, 1)으로 이루어진다. 험지에서 가능한 속도를 알 수 없으므로 목표 속도는 포함하지 않는다. Fig. 4는 학습 단계, 커리큘럼, 제어기를 보여 준다. 학습이 끝나면 student는 fine-tuning 없이 배포된다.",
+          "sources": [
+            {
+              "section": "4-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "text": "동작 합성"
+        },
+        {
+          "type": "text",
+          "md": "제어기는 Policies Modulating Trajectory Generators 설계를 따른다. 각 다리의 위상은 기본 주파수 1.25 Hz에 정책이 고른 오프셋을 더한 속도로 진행한다. 고정된 foot trajectory generator가 위상을 스윙 동작으로 바꾸고 정책은 위치 residual을 더한다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi_i=\\left(\\phi_{i,0}+(f_0+f_i)\\,t\\right)\\bmod 2\\pi,\\qquad r_{f_i,T}=F(\\phi_i)+\\Delta r_{f_i,T}",
+          "symbols": [
+            {
+              "symbol": "\\phi_i",
+              "meaning": "다리 i의 위상이며 접촉은 [0, π)이고 스윙은 [π, 2π)이다"
+            },
+            {
+              "symbol": "\\phi_{i,0}",
+              "meaning": "다리 i의 초기 위상"
+            },
+            {
+              "symbol": "t",
+              "meaning": "시간"
+            },
+            {
+              "symbol": "f_0",
+              "meaning": "공통 기본 주파수 1.25 Hz"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "정책이 출력하는 다리 i의 주파수 오프셋"
+            },
+            {
+              "symbol": "F",
+              "meaning": "foot trajectory generator"
+            },
+            {
+              "symbol": "\\Delta r_{f_i,T}",
+              "meaning": "정책이 출력하는 발 위치 residual"
+            },
+            {
+              "symbol": "r_{f_i,T}",
+              "meaning": "발 i의 목표 위치"
+            }
+          ],
+          "purpose": "16차원 정책 출력(주파수 4개와 residual 12개)을 발 목표로 변환한다."
+        },
+        {
+          "type": "text",
+          "md": "발 목표는 각 힙 아래에 있는 좌표계에서 정의되며 이 좌표계는 로봇의 yaw를 따르지만 roll과 pitch는 따르지 않는다. 이렇게 하면 몸체 기울기의 영향이 줄고 초기 학습이 안정된다. 해석적 역기구학이 관절 목표를 계산하고 PD 제어기가 이를 추종한다. 시뮬레이션에서는 관절 PD 제어기를 학습한 모델이 액추에이터를 대신한다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Teacher 정책"
+        },
+        {
+          "type": "text",
+          "md": "Teacher는 로봇 측정값과 privileged information을 입력으로 받는다. Privileged information은 각 발 주변 10 cm 원 위 9개 지점의 높이, 접촉 상태와 힘, 마찰, 외력이다. MLP 인코더가 privileged 부분을 잠재 벡터로 압축하고 두 번째 MLP가 이를 측정값과 결합해 행동을 출력한다. TRPO로 학습하며 명령 방향으로 전진하면 보상을 받는다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            },
+            {
+              "table": "S4",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Student 정책"
+        },
+        {
+          "type": "text",
+          "md": "Student는 privileged 데이터를 전혀 보지 못한다. 핵심 가정은 잠재 지형 벡터를 최근 몸체 신호의 이력에서 부분적으로 복원할 수 있다는 것이다. Strided convolution 사이에 dilated causal convolution 세 개를 끼운 TCN 인코더가 이 이력을 읽는다. 학습은 DAgger를 이용한 지도학습이다. Student가 주행하고 teacher가 방문한 모든 상태에 레이블을 붙인다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            },
+            {
+              "section": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}=\\left(\\bar a_t(o_t,x_t)-a_t(o_t,H)\\right)^2+\\left(\\bar l_t(o_t,x_t)-l_t(H)\\right)^2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\bar a_t,\\ \\bar l_t",
+              "meaning": "Teacher의 행동과 잠재 벡터"
+            },
+            {
+              "symbol": "a_t,\\ l_t",
+              "meaning": "Student의 행동과 잠재 벡터"
+            },
+            {
+              "symbol": "o_t",
+              "meaning": "로봇에서 얻을 수 있는 측정값"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "Privileged information"
+            },
+            {
+              "symbol": "H",
+              "meaning": "N개의 고유수용 측정값으로 이루어진 이력"
+            }
+          ],
+          "purpose": "Student가 teacher가 하는 행동과 teacher가 지형을 인코딩하는 방식을 모두 따르도록 학습시킨다."
+        },
+        {
+          "type": "subheading",
+          "text": "적응형 지형 커리큘럼"
+        },
+        {
+          "type": "text",
+          "md": "지형은 언덕, 단, 계단이며 각각 몇 개의 파라미터로 생성된다. 로봇이 명령 방향으로 0.2 m/s보다 빠르게 움직이면 그 전이는 성공이고 더 느리거나 에피소드가 종료되면 실패이다. 이 레이블을 평균한 값이 traversability이다.",
+          "sources": [
+            {
+              "section": "4",
+              "equation": "2-3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "Tr(c_T,\\pi)=\\mathbb{E}_{\\xi\\sim\\pi}\\{\\nu(s_t,a_t,s_{t+1}\\mid c_T)\\},\\qquad Td(c_T,\\pi)=\\Pr\\left(Tr(c_T,\\pi)\\in[0.5,0.9]\\right)",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "c_T",
+              "meaning": "지형 파라미터 벡터"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "현재 정책"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "정책이 생성한 궤적"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "한 전이의 성공 레이블이며 1 또는 0"
+            },
+            {
+              "symbol": "s_t,\\ a_t",
+              "meaning": "시각 t의 상태와 행동"
+            },
+            {
+              "symbol": "Tr",
+              "meaning": "Traversability이며 0에서 1 사이"
+            },
+            {
+              "symbol": "Td",
+              "meaning": "지형 적합도"
+            }
+          ],
+          "purpose": "각 지형이 현재 정책에 너무 쉽지도 너무 어렵지도 않은지를 점수로 매긴다."
+        },
+        {
+          "type": "text",
+          "md": "==new:Particle filter가 적합도가 높은 지형 파라미터 집합을 유지한다==. 입자는 적합도로 가중치를 받고 재표집된 뒤 random walk로 이웃한 값으로 옮겨진다. 학습 궤적 자체가 점수를 제공하므로 별도의 평가 실행이 필요 없다. 이 커리큘럼은 teacher와 student 모두에 쓰인다.",
+          "sources": [
+            {
+              "section": "4",
+              "equation": "6-7",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "방법 검증"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "TCN-1, TCN-20, TCN-100",
+              "definition": "기억이 각각 0.02 s, 0.4 s, 2.0 s인 student이다."
+            },
+            {
+              "name": "Without privileged training",
+              "definition": "Teacher의 보상과 하이퍼파라미터로 TRPO를 이용해 직접 학습한 TCN-20이다."
+            },
+            {
+              "name": "Without adaptive curriculum",
+              "definition": "전체 파라미터 공간에서 균일하게 뽑은 지형으로 학습한 teacher이다."
+            },
+            {
+              "name": "Tests",
+              "definition": "시뮬레이션에서 10 s씩 실행하며 시험마다 100회 시행한다. 경사, 단일 계단, 5 s 동안 가하는 50 N의 옆 방향 밀기를 시험한다. 마찰은 0.4에서 1.0 사이에서 뽑는다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "경사에서의 속도, 계단에서의 성공률(앞다리와 뒷다리가 모두 넘어야 한다), 밀기를 받을 때 보행 방향에서 벗어난 정도이다."
+            },
+            {
+              "name": "Seeds",
+              "definition": "모델당 5회 학습하며 오차 막대는 95 % 신뢰구간이다."
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 10
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 세 가지 ablation을 모두 보여 준다. 균일한 경사에서는 기억이 거의 중요하지 않지만 계단에서는 중요하며 특히 뒷다리가 도착할 때 그렇다. ==result:옆 방향 밀기에서 TCN-100은 TCN-1보다 35.5 % 적게 벗어난다==.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "5B-D",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Ablation: 단일 계단 성공률",
+          "columns": [
+            "모델",
+            "16 cm 계단",
+            "18 cm 계단"
+          ],
+          "rows": [
+            [
+              "TCN-1",
+              "~86% (Fig. 5)",
+              "~22% (Fig. 5)"
+            ],
+            [
+              "TCN-20",
+              "~92% (Fig. 5)",
+              "~67% (Fig. 5)"
+            ],
+            [
+              "TCN-100 (deployed)",
+              "~95% (Fig. 5)",
+              "~78% (Fig. 5)"
+            ],
+            [
+              "TCN-20 without privileged training",
+              "0",
+              "0"
+            ],
+            [
+              "Teacher without curriculum",
+              "~80% (Fig. 5)",
+              "~48% (Fig. 5)"
+            ],
+            [
+              "Teacher with curriculum",
+              "~98% (Fig. 5)",
+              "~97% (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 10
+          }
+        },
+        {
+          "type": "text",
+          "md": "Privileged 학습이 없으면 ==result:같은 TCN-20 네트워크가 균형 잡는 법을 끝내 ��우지 못하고 모든 경사와 계단 시험에서 실패한다==. 커리큘럼이 없으면 무작위 지형 중 상당수가 너무 어려워 에피소드가 일찍 끝나므로 teacher가 더 낮은 보상에서 정체된다. ==caveat:계단에서 이 경우의 신뢰구간이 매우 넓어서== 이 효과의 크기는 불확실하다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "5E-J",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "창발 행동에 대한 추가 분석"
+        },
+        {
+          "type": "text",
+          "md": "Student가 무엇을 아는지 알아보려고 저자들은 student를 고정하고 중간 층에서 privileged information을 복원하는 디코더를 학습한다. Fig. 6은 foot trapping에 대한 결과를 보여 준다. 발이 계단에 부딪히면 앞쪽 높이 추정이 올라가고 더 불확실해지며 디코딩된 지형 법선은 그 충돌을 정면 충돌로 표시한다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "6B",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "Saliency map은 과거의 각 입력이 명령된 발 높이를 얼마나 바꾸는지 측정한다. 충돌은 이어지는 스윙 동안에도 영향력이 유지되며 특히 걸린 다리의 관절 측정값이 그렇다. 이는 ==result:정책이 충돌에 대한 기억을 이용해 발을 더 높이 든다==는 것을 보여 준다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "6C-D",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary Materials",
+      "heading": "어떤 학습 세부 사항과 추가 비교가 중요한가?",
+      "kind": "appendix",
+      "lead": "학습은 데스크톱 컴퓨터 한 대에서 약 16시간이 걸린다. 순환 구조 student는 TCN에 근접하지만 학습이 더 느리고 잠재 손실을 빼면 계단에서의 성공률이 낮아진다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "구현"
+        },
+        {
+          "type": "text",
+          "md": "- 시뮬레이터: RaiSim이며 로봇마다 액추에이터 네트워크를 학습했다. 마찰, 외란, 관측 잡음은 무작위화한다.\n- 학습 시간: i7-8700K CPU와 GeForce RTX 2080 GPU에서 teacher에 ≈ 12 hrs, student에 ≈ 4 hrs가 걸린다.\n- 커리큘럼: 지형 종류마다 입자 10개, 입자마다 궤적 6개, 전이 확률 0.8이며 정책을 10번 반복할 때마다 갱신한다. Replay memory(확률 0.05)가 망각을 막는다.\n- 작은 상태 기계가 명령이 0.5 s 동안 0이면 다리 위상을 멈춘다.",
+          "sources": [
+            {
+              "section": "S2",
+              "page": 15
+            },
+            {
+              "table": "S1, S3",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S4",
+          "text": "Teacher 보상"
+        },
+        {
+          "type": "text",
+          "md": "보상은 다음 항들의 가중합이다.\n\n- 명령 방향의 선속도(0.05)이며 0.6 m/s에서 포화한다\n- 회전 속도(0.05)이며 0.6에서 포화한다\n- 베이스 안정성(0.04)\n- 스윙 발 clearance(0.01)\n- 몸체 충돌 페널티(0.02)\n- 부드러운 발 목표(0.025)\n- 관절 토크 페널티(2 · 10⁻⁵)",
+          "sources": [
+            {
+              "section": "S4",
+              "equation": "12-18",
+              "page": 15
+            },
+            {
+              "section": "S4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S5",
+          "text": "지형 범위"
+        },
+        {
+          "type": "results",
+          "title": "학습 지형 파라미터",
+          "columns": [
+            "지형",
+            "마찰 (평균, 표준편차)",
+            "파라미터"
+          ],
+          "rows": [
+            [
+              "Hills",
+              "0.7, 0.2",
+              "roughness 0.0-0.05 m, frequency 0.2-1.0, amplitude 0.2-3.0 m"
+            ],
+            [
+              "Slippery Hills",
+              "0.3, 0.1",
+              "Hills와 동일"
+            ],
+            [
+              "Steps",
+              "0.7, 0.2",
+              "width 0.1-0.5 m, height 0.05-0.3 m"
+            ],
+            [
+              "Stairs",
+              "0.7, 0.2",
+              "width 0.1-0.5 m, height 0.02-0.2 m"
+            ]
+          ],
+          "source": {
+            "table": "S2",
+            "page": 20
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "S7-S9",
+          "text": "추가 분석"
+        },
+        {
+          "type": "text",
+          "md": "디코더는 젖은 화이트보드에서 발이 미끄러지기 시작할 때 더 낮은 마찰 추정값도 복원한다. 이 추정값은 로봇이 일반 지면으로 돌아온 지 약 2 s 뒤에 다시 올라간다. 또한 10 kg 페이로드에서는 아래 방향의 힘을 읽고 빽빽한 초목에서는 뒤 방향의 힘을 읽는다.",
+          "sources": [
+            {
+              "section": "S7",
+              "figure": "S2",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "GRU student의 성능은 TCN-20과 TCN-100 사이이다. 경사에서는 TCN-100과 비슷하지만 계단에서는 그렇지 않으며 ==result:gradient step 한 번에 1.52e-1 s가 걸려 TCN-100의 5.07e-2 s보다 느리다==. 잠재 손실 없이 학습한 TCN-100은 경사와 밀기에서는 비슷하지만 계단에서 성공률이 낮다.",
+          "sources": [
+            {
+              "section": "S8",
+              "page": 16
+            },
+            {
+              "section": "S9",
+              "page": 17
+            },
+            {
+              "table": "S6",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "먼저 시뮬레이터만 아는 정보로 학습한 뒤 증류한다. 같은 student 네트워크에 직접 RL을 적용한 경우는 완전히 실패했다.",
+    "2초의 고유수용 이력은 명시적인 접촉 검출기와 미끄러짐 검출기를 대체할 수 있으며 걸린 발을 들어 올리는 반사 동작 같은 행동이 여기서 창발한다.",
+    "학습 지형은 보상이 아니라 성공률로 점수를 매겨 중간 난이도로 유지한다.",
+    "딱딱하지만 다양한 지형만으로 진흙, 눈, 초목으로 전이하기에 충분했으므로 무른 지면을 항상 시뮬레이션할 필요는 없다.",
+    "고정된 정책에서 privileged 변수를 디코딩하는 것은 시각 없는 제어기가 무엇을 추론했는지 확인하는 저렴한 방법이다."
+  ],
+  "limitations": [
+    {
+      "text": "로봇이 다른 보행 방식도 수행할 수 있는데 이 제어기는 trot만 사용한다.",
+      "by": "author"
+    },
+    {
+      "text": "시각이 없어 절벽을 피하지 못하고 지면을 느껴야 하므로 보행이 보수적이다.",
+      "by": "author"
+    },
+    {
+      "text": "야외 비교는 baseline의 넘어짐을 제외한다. 시행 횟수와 실패 횟수는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "주요 baseline은 같은 로봇 계열의 모델 기반 제어기 하나뿐이다. 하드웨어에서 시험한 다른 학습 기반 제어기는 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "하드웨어 계단 시험은 높이마다 10회 시행이며 화이트보드 미끄러짐 시험에는 수치가 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "세 가지 학습 아이디어는 시뮬레이션에서만 ablation했으므로 야외 강건성에서 각각이 차지하는 몫은 측정되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Fig. 4C는 신경망 정책 쪽에 50 Hz를, 동작 추종에 400 Hz를 표기하지만 Section S2는 신경망 정책이 400 Hz로 실행된다고 적고 있다.",
+    "이력 벡터는 60차원이라고 명시되어 있지만 Table S4에서 이 벡터로 표시된 항목을 합하면 48이다. Fig. 6D에는 관절 위치 오차도 나열되어 있는데 Table S4는 이 벡터에 이를 표시하지 않는다.",
+    "이력 H는 h(t-1)부터 h(t-N-1)까지로 표기되어 N+1개 항목인데 Fig. 4는 h(t-N)에서 끝나고 본문은 N개의 측정값이라고 말한다.",
+    "Fig. S1은 roughness 0.15와 frequency 0.1, 1.2인 Hills 예시를 보여 주는데 이는 Table S2의 범위(0.0 to 0.05와 0.2 to 1.0)를 벗어난다.",
+    "Section 2는 야외 세 조건 모두에서 속도가 더 높다고 주장하지만 Table 1에는 초목에 대한 baseline 값이 없다.",
+    "두 개의 수식 참조가 잘못된 것으로 보인다. Algorithm S1은 측정 확률에 Eq. 9(saliency)를 인용하고 Fig. S3은 단순 모방 손실에 Eq. 19(GRU 손실)를 인용하는데 이 손실은 Eq. 20이다."
+  ]
+}

@@ -1,0 +1,813 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "The paper runs ==new:a PPO policy and a sampling-based MPC on the same walking task== with a simulated Unitree Go1 at 0.5 m/s in MuJoCo. ==result:RL has the lower cost of transport, 1.768 against 2.993, and resists larger pushes along x==, while MPC resists larger sideways pushes and can resume walking after a fall.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "MPC and RL are the two main ways to control legged robots, but they are usually studied separately. The authors found no direct comparison on one robot, one task and one simulator, so choosing between them is hard to justify.",
+    "proposal": "==new:Both controllers drive the same Go1 model in MuJoCo on one standardized task==: walking straight at 0.5 m/s. RL is a PPO policy trained with rlzoo3; MPC is the predictive sampling planner of MuJoCo MPC (MJPC).",
+    "validation": "The controllers are compared on push recovery, maximum push force and cost of transport. ==result:RL withstands 520 N forward against 260 N for MPC, but only 210 N against 290 N in positive y==. ==caveat:All results are from simulation, and only RL is tested on slippery and uneven ground==."
+  },
+  "contributions": [
+    "==new:A direct comparison of MPC and RL on one quadruped, one task and one simulator==, which the authors say was missing.",
+    "Go1 simulation environments in MuJoCo for both an RL and an MPC controller, with data and videos on GitHub.",
+    "Measurements of push recovery, maximum push force per direction and cost of transport for both controllers.",
+    "An account of how each controller spreads effort over the joints, used to explain the differences in robustness."
+  ],
+  "terms": [
+    {
+      "term": "MPC",
+      "definition": "Model predictive control. It repeatedly predicts the motion over a finite horizon with a model and picks the control that minimizes a cost."
+    },
+    {
+      "term": "Predictive sampling",
+      "definition": "The MPC planner used here. It samples several control sequences, simulates and scores them, and keeps the best one. It needs no gradients."
+    },
+    {
+      "term": "MJPC",
+      "definition": "MuJoCo MPC, a framework that offers predictive sampling and other planners with MuJoCo as the prediction model."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal Policy Optimization, an actor-critic RL algorithm that clips each policy update so the new policy stays close to the old one."
+    },
+    {
+      "term": "Standardized task",
+      "definition": "Walking in a straight line along the x-axis at a constant 0.5 m/s on flat ground with friction."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "Energy used, divided by weight times distance. Lower is better. Negative joint work is counted as zero here."
+    },
+    {
+      "term": "Failure",
+      "definition": "A body part other than the feet, such as the torso, touches the ground, whether or not the robot recovers afterwards."
+    },
+    {
+      "term": "XFRC",
+      "definition": "The external push force. A red circle in the plots marks its size and timing."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 6,
+      "crop": {
+        "x0": 0.13,
+        "y0": 0.191,
+        "x1": 0.87,
+        "y1": 0.512
+      },
+      "what": "Block diagrams of the two controllers.",
+      "howToRead": "Panel A is the PPO loop: actor and critic inside the dashed agent box, environment on the right. Panel B is the MPC loop, read left to right, with predictive sampling in the dashed box. Compare what closes each loop.",
+      "finding": "RL learns from reward and observation, while MPC predicts and optimizes again from each new state estimate.",
+      "originalCaption": "Figure 1: A. Reinforcement learning proximal policy optimization algorithm. B. Model predictive control framework using predictive sampling.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.215,
+        "y0": 0.103,
+        "x1": 0.785,
+        "y1": 0.75
+      },
+      "what": "Position, velocity and joint torque of both controllers in normal walking and under 150 N pushes.",
+      "howToRead": "In the position (left) and velocity (right) plots, blue and purple are MPC in x and y, and orange and green are RL in x and y. The second row shows torque for MPC (left) and RL (right), with one colour per joint. In B to D the red circle marks the push; compare the size and width of the spikes after it.",
+      "finding": "RL tracks the speed with little ripple, and MPC fluctuates throughout. ==result:After a forward push, RL settles about 0.25 s sooner than MPC==.",
+      "originalCaption": "Figure 2: A. shows position and velocity plots for the Go1 robot with both MPC and RL controllers during standardized task, and next, the control inputs. B., C., and D. illustrate the robot’s position and velocity response to perturbations in the positive x-axis, negative x-axis, and negative y-axis, respectively, under both controllers. The graphs demonstrate differences in disturbance rejection capabilities, showing how each controller stabilizes the robot after external forces are applied. The XFRC, marked by the red circle, indicates the perturbation force and timestep when the perturbation is applied.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 12,
+      "crop": {
+        "x0": 0.215,
+        "y0": 0.47,
+        "x1": 0.785,
+        "y1": 0.717
+      },
+      "what": "The leg joints, and side views of the robot under forward and backward pushes.",
+      "howToRead": "Panel A names the three joints of one leg. In B and C the green arrow is the push at the center of mass, green arcs are the torque it creates, and blue arcs are the robot's counter-torque. Compare which foot is the pivot.",
+      "finding": "Under a forward push the counter-torque tends to lift a foot. Under a backward push it presses the feet into the ground.",
+      "originalCaption": "Figure 3: A. Go1 Robot Front Right Limb: Illustration of the limb configuration showing hip abduction, hip flexion, and knee flexion joints. B. Perturbation in Positive x-axis: Free body diagram showing the forces and torques on the robot’s joints when a perturbation force is applied in the positive x direction of the CoM, leading to instability at the rear foot. C. Perturbation in Negative x-axis: Free body diagram illustrating the forces and torques on the robot’s joints when a perturbation force is applied in the negative x direction of the CoM, stabilizing the robot as it pushes down on the pivotal point.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.138,
+        "y0": 0.343,
+        "x1": 0.84,
+        "y1": 0.668
+      },
+      "what": "The RL policy on slippery ground (top row) and uneven ground (bottom row).",
+      "howToRead": "Columns are position, velocity and joint torque. STD (blue, purple) is the flat training terrain and RL (orange, green) is the new terrain. Both are the same RL controller; MPC is not shown. Compare orange with blue.",
+      "finding": "The slippery run falls slightly behind. ==caveat:On uneven ground, forward speed keeps dropping until the plot ends at 10 s==.",
+      "originalCaption": "Figure 4: The first row shows the Go1 robot’s response when controlled by RL on slippery terrain, indicating reduced traction and slower acceleration. The second row presents the robot’s response on uneven terrain, demonstrating challenges in maintaining stable movement. Both sets of plots compare position, velocity, and joint torques to illustrate the RL controller’s adaptability to varying terrain conditions. The legend shows standardized flat friction terrain (STD) and slippery or uneven friction terrain (RL).",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Which controller should a legged robot use, MPC or RL?",
+      "kind": "intro",
+      "lead": "MPC and RL are the most prominent locomotion controllers, but they have rarely been measured under the same conditions. The paper compares them on one simple task so that differences come from the controllers.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Legged robots moved from open-loop control and PD feedback to three more capable families: central pattern generators, MPC and RL. MPC solves an optimization problem at every step with a model. RL learns a policy from interaction and feedback.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors see no direct comparison of the two under consistent conditions. ==new:They test both on a Unitree Go1 in one simulator with one basic locomotion task==, to limit the influence of other factors.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The comparison is not symmetric: MPC needs a model, while the RL policy is model-free. The authors expect the setup to carry over to similar quadrupeds such as Spot and Cheetah, but they do not test this.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "section": "1",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "What exists on RL, MPC and their combination?",
+      "kind": "related",
+      "lead": "Both methods are mature on their own, and recent work combines them. The missing piece is a controlled comparison on a shared task.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The review covers three groups:\n\n- **RL**: from Q-learning to deep RL, with PPO and SAC improving stability in continuous, high-dimensional problems.\n- **MPC**: from chemical processes to aerial vehicles and legged robots, helped by faster computers.\n- **Combinations**: RL tunes MPC parameters, or MPC supervises safety while RL handles adaptation.",
+          "sources": [
+            {
+              "section": "2.1",
+              "page": 3
+            },
+            {
+              "section": "2.2",
+              "page": 4
+            },
+            {
+              "section": "2.3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors state that ==new:RL and MPC have not been compared directly under a standardized task and controlled environment==.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Methods",
+      "heading": "Same robot and simulator, two ways to choose actions",
+      "kind": "method",
+      "lead": "RL is a PPO policy trained offline with tuned hyperparameters, and MPC is a sampling planner that uses MuJoCo itself as its model. Several settings needed to judge fairness, such as the RL reward and the MPC horizon, are not reported.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Both controllers are meant to walk the Go1 straight at constant speed in MuJoCo. Fig. 1 shows the two loops. Data are processed in MATLAB.",
+          "sources": [
+            {
+              "section": "3",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "RL: PPO policy"
+        },
+        {
+          "type": "text",
+          "md": "The actor receives an observation and outputs an action. The environment returns a reward, and the critic provides the learning signal for the actor. PPO builds on TRPO, which limits the KL divergence between the old and new policy. PPO replaces that constraint with a simpler clipped objective.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "1",
+              "equation": "1-3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L^{CLIP}(\\theta)=\\mathbb{E}_{s,a\\sim\\pi_{old}}\\left[\\min\\left(\\frac{\\pi_\\theta}{\\pi_{old}}A_{\\pi_{old}},\\ \\mathrm{clip}\\left(\\frac{\\pi_\\theta}{\\pi_{old}},1-\\epsilon,1+\\epsilon\\right)A_{\\pi_{old}}\\right)\\right]",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "L^{CLIP}",
+              "meaning": "clipped objective that training maximizes"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "policy parameters"
+            },
+            {
+              "symbol": "\\mathbb{E}_{s,a\\sim\\pi_{old}}",
+              "meaning": "expected value over states s and actions a collected with the old policy"
+            },
+            {
+              "symbol": "\\pi_\\theta,\\ \\pi_{old}",
+              "meaning": "new policy and the policy before the update"
+            },
+            {
+              "symbol": "A_{\\pi_{old}}",
+              "meaning": "advantage function under the old policy"
+            },
+            {
+              "symbol": "\\epsilon",
+              "meaning": "clip range, 0.2 in this work"
+            }
+          ],
+          "purpose": "Trains the walking policy while keeping each update close to the previous policy."
+        },
+        {
+          "type": "text",
+          "md": "Training uses OpenAI Gym and rlzoo3, after a hyperparameter search with Optuna. The reported settings are MlpPolicy, a learning rate of 5.9e-4, 128 steps per update, 1e6 total timesteps and a clip range of 0.2. ==caveat:The reward function, observations, action space and control rate are not reported==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 6
+            },
+            {
+              "section": "3.1",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "MPC: predictive sampling"
+        },
+        {
+          "type": "text",
+          "md": "The planner starts from the estimated state and a target objective. It samples several action sequences, predicts and scores each one, and applies the best. The process repeats continuously. It uses no gradients, so it can run on modest hardware.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "1",
+              "page": 7
+            },
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\min_{s_{1:T},a_{1:T}}\\sum_{t=0}^{T}c(s_t,a_t)\\quad\\text{s.t.}\\quad s_{t+1}=m(s_t,a_t),\\ s_0\\ \\text{given}",
+          "number": "4-5",
+          "symbols": [
+            {
+              "symbol": "s_t,\\ a_t",
+              "meaning": "state and action at step t"
+            },
+            {
+              "symbol": "s_0",
+              "meaning": "current state"
+            },
+            {
+              "symbol": "T",
+              "meaning": "prediction horizon, value not reported"
+            },
+            {
+              "symbol": "c",
+              "meaning": "cost of one step"
+            },
+            {
+              "symbol": "m",
+              "meaning": "system dynamics model"
+            }
+          ],
+          "purpose": "Defines the finite-horizon problem that the planner solves again and again."
+        },
+        {
+          "type": "equation",
+          "tex": "c(s,a)=\\sum_{i=1}^{N}w_i\\cdot n_i\\left(r_i(s,a)\\right)",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "N",
+              "meaning": "number of cost terms, not reported"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "nonnegative weight of term i"
+            },
+            {
+              "symbol": "n_i",
+              "meaning": "norm function that is smallest when its input is zero"
+            },
+            {
+              "symbol": "r_i(s,a)",
+              "meaning": "residual, for example a position, velocity or control error"
+            }
+          ],
+          "purpose": "Scores how far a predicted step is from the desired walking behavior."
+        },
+        {
+          "type": "text",
+          "md": "MuJoCo handles the nonlinear dynamics. Pushes enter the equations of motion as external forces at the robot body (Equation 7). ==caveat:The cost terms, weights, horizon and number of samples are not reported==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "equation": "7",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Results",
+      "heading": "Who recovers faster, resists more and uses less energy?",
+      "kind": "experiment",
+      "lead": "RL walks more smoothly, uses less energy and tolerates larger pushes along x. MPC tolerates larger pushes along y and recovers sooner from a backward push.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RL",
+              "definition": "The PPO policy, trained on flat ground with friction."
+            },
+            {
+              "name": "MPC",
+              "definition": "The predictive sampling planner from MJPC."
+            },
+            {
+              "name": "Standardized task",
+              "definition": "Straight walking along x at 0.5 m/s, without pushes."
+            },
+            {
+              "name": "Push test",
+              "definition": "150 N for 0.2 s at the center of mass, in +x, -x and y, during walking. The push time is random but the same for both controllers. Other magnitudes reportedly gave similar results."
+            },
+            {
+              "name": "Recovery metrics",
+              "definition": "Overshoot (deviation just after the push) and settling time."
+            },
+            {
+              "name": "Maximum push",
+              "definition": "Force is raised in x and y until failure, meaning a body part other than the feet touches the ground. Push duration and step size for this test are not reported."
+            },
+            {
+              "name": "Cost of transport",
+              "definition": "Positive joint work over 50 s, divided by weight times distance. Mass is 12.0 kg."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Not described separately; all quantities come from simulation. The number of trials is not reported."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 10
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Standardized task"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2-A shows both controllers walking near 0.5 m/s. ==result:RL is steadier, with a velocity variance of 0.0012 against 0.056 for MPC, whose y velocity fluctuates==. The distances differ somewhat: after 20 s RL has covered ~9.3 (Fig. 2) and MPC ~8.2 (Fig. 2).",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "2",
+              "page": 10
+            },
+            {
+              "figure": "2",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The torque plots for one leg show different strategies. RL drives mainly the knee extension joint. MPC shares the work among hip abduction, hip flexion and knee extension.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "2",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "4.2.1",
+          "text": "Recovery from a 150 N push"
+        },
+        {
+          "type": "results",
+          "title": "Response to a 150 N push for 0.2 s",
+          "columns": [
+            "Push direction",
+            "Deviation just after the push",
+            "Settling time"
+          ],
+          "rows": [
+            [
+              "+x (forward)",
+              "RL 0.4, MPC 0.65 (position; unit not reported)",
+              "RL about 0.25 s shorter"
+            ],
+            [
+              "-x (backward)",
+              "RL slightly larger (value not reported)",
+              "RL 0.3 s longer"
+            ],
+            [
+              "-y (sideways)",
+              "Compared in words only; wording is contradictory",
+              "RL 0.33 s shorter"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "4.2.1",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RL settles sooner than MPC after forward and sideways pushes, by about 0.25 s and 0.33 s==. ==caveat:After a backward push RL needs 0.3 s longer, because it comes close to failing, with its base barely touching the ground==. The authors link this to RL correcting x pushes mostly with the hip flexion joint, while MPC uses all three joints.",
+          "sources": [
+            {
+              "section": "4.2.1",
+              "page": 11
+            },
+            {
+              "section": "4.2.1",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2.2",
+          "text": "Maximum allowable push"
+        },
+        {
+          "type": "results",
+          "title": "Push force limit by direction",
+          "columns": [
+            "Direction",
+            "RL: maximum withstood",
+            "MPC: force at failure"
+          ],
+          "rows": [
+            [
+              "+x",
+              "520 N",
+              "260 N"
+            ],
+            [
+              "-x",
+              "950 N",
+              "330 N"
+            ],
+            [
+              "+y",
+              "210 N",
+              "290 N"
+            ],
+            [
+              "-y",
+              "250 N",
+              "340 N"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "4.2.2",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RL tolerates 2 to almost 3 times the force of MPC along x, but MPC tolerates more along y==. The authors attribute the weaker y result of RL to its reliance on the knee extension joint. MPC uses all three joints in a balanced way.",
+          "sources": [
+            {
+              "section": "4.2.2",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Both controllers tolerate more force backward than forward. Fig. 3 explains why: the robot's counter-torque tends to lift a foot during a forward push, but presses the feet down during a backward push.",
+          "sources": [
+            {
+              "section": "4.2.2",
+              "figure": "3",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "Energy efficiency"
+        },
+        {
+          "type": "equation",
+          "tex": "CoT=\\frac{\\sum_{i=1}^{T}\\sum_{j=1}^{n}E_{i,j}}{mgd},\\qquad E_{i,j}=\\begin{cases}F^a_{i,j}\\,v_{i,j}\\,\\Delta t, & F^a_{i,j}\\,v_{i,j}>0\\\\ 0, & \\text{otherwise}\\end{cases}",
+          "number": "10-11",
+          "symbols": [
+            {
+              "symbol": "E_{i,j}",
+              "meaning": "energy used by joint j at timestep i"
+            },
+            {
+              "symbol": "F^a_{i,j}",
+              "meaning": "actuator force at joint j (a torque, since it multiplies angular velocity)"
+            },
+            {
+              "symbol": "v_{i,j}",
+              "meaning": "angular velocity of joint j"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "simulation timestep, value not reported"
+            },
+            {
+              "symbol": "T,\\ n",
+              "meaning": "number of timesteps and number of joints"
+            },
+            {
+              "symbol": "m,\\ g",
+              "meaning": "robot mass, 12.0 kg, and gravity, 9.81 m/s²"
+            },
+            {
+              "symbol": "d",
+              "meaning": "distance traveled; not defined in the text"
+            }
+          ],
+          "purpose": "Measures energy per unit weight and distance. Negative work is set to zero, so no energy recovery is assumed."
+        },
+        {
+          "type": "text",
+          "md": "==result:The CoT is 1.768 for RL and 2.993 for MPC, measured over 50 s==. The authors attribute the lower value to RL concentrating its effort on specific joints.",
+          "sources": [
+            {
+              "section": "4.3",
+              "equation": "10",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Discussion",
+      "heading": "What happens after a fall and on new terrain?",
+      "kind": "experiment",
+      "lead": "MPC can get going again after the torso touches the ground, while RL struggles to. The RL policy also loses performance on terrain it was not trained on, but MPC was not tested there.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Failure recovery",
+              "definition": "Observation of whether the robot resumes walking after the torso touches the ground. RL and MPC are compared in words."
+            },
+            {
+              "name": "STD",
+              "definition": "The RL policy on its training terrain: flat, with friction."
+            },
+            {
+              "name": "Slippery and uneven terrain",
+              "definition": "The same RL policy on a slippery flat surface and on uneven ground. Friction values and terrain heights are not reported."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Position, velocity and joint torque over 10 s. MPC is not included."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "figure": "4",
+            "page": 15
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "Failure and recovery"
+        },
+        {
+          "type": "text",
+          "md": "==result:After torso contact, MPC can recover and resume walking, whereas RL struggles to continue==. The authors credit MPC's even use of all joints. ==caveat:No success rate or number of trials is given==.",
+          "sources": [
+            {
+              "section": "5.1",
+              "page": 14
+            },
+            {
+              "section": "5.1",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "RL generalization"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares the RL policy with its own behavior on the training terrain. On slippery ground it accelerates more slowly and travels less far, though the gap after 10 s is small: ~4.2 (Fig. 4) against ~4.3 (Fig. 4).",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "4",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Uneven ground is harder. ==caveat:The policy covers only ~3.2 in 10 s (Fig. 4), and its forward speed falls to ~0.25 m/s (Fig. 4)==. Hip flexion and knee extension work harder to compensate. The authors conclude that RL needs special training or a hybrid design for new terrain.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "4",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusion",
+      "heading": "RL for efficiency, MPC for recovery, and hardware tests still to come",
+      "kind": "conclusion",
+      "lead": "The authors favor RL for energy use and fast settling, and MPC for stability and recovery under large pushes. They have not yet tested either controller on the real robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "==result:RL settles 0.25 s to 0.33 s sooner and has a CoT 1.23 lower than MPC==, according to the summary. ==caveat:This summary omits the backward push, where RL was 0.3 s slower==.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 16
+            },
+            {
+              "section": "4.2.1",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Future work includes real-world validation, domain randomization and system identification to narrow the sim-to-real gap, and tasks such as turning and obstacle avoidance.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 16
+            },
+            {
+              "section": "6",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Neither controller wins overall: this RL policy is better along x and in energy use, while MPC is better sideways and after a fall.",
+    "Report push limits per direction. The ranking of the two controllers flips between x and y.",
+    "Look at how torque is shared among joints. The authors use it to explain both the low energy use and the weak spots of RL.",
+    "A policy trained only on flat ground with friction loses speed on uneven ground, so terrain variation belongs in training.",
+    "Treat the numbers as a comparison of two specific implementations, not of RL and MPC in general."
+  ],
+  "limitations": [
+    {
+      "text": "All tests are in simulation. The authors name the sim-to-real gap and real-world validation as open work.",
+      "by": "author"
+    },
+    {
+      "text": "Only straight walking at one speed is benchmarked; turning and obstacle avoidance are left for later.",
+      "by": "author"
+    },
+    {
+      "text": "MPC was not run on slippery or uneven terrain, so the paper cannot show that it adapts to terrain better than RL.",
+      "by": "reading"
+    },
+    {
+      "text": "Number of trials, training seeds and spread are not reported. Push timing relative to the gait may change the results.",
+      "by": "reading"
+    },
+    {
+      "text": "The RL reward and the MPC cost weights, horizon and sample count are missing. Differences may come from tuning rather than from the method.",
+      "by": "reading"
+    },
+    {
+      "text": "Each method has one basic representative: PPO with 1e6 timesteps and no reported domain randomization, and a simple sampling planner. MPC also plans with the same physics engine it is tested in, which removes model error.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The conclusion says RL settles 0.25 s to 0.33 s faster, but Section 4.2.1 reports that RL takes 0.3 s longer after a backward push.",
+    "The abstract and conclusion credit MPC with better recovery under larger perturbations, while Section 4.2.2 shows RL withstanding far larger forces along x. The claim fits only y pushes and recovery after a fall.",
+    "Section 4.2.1 says a 150 N backward push brings RL to an almost failed state with the base barely touching the ground. Section 4.2.2 counts body contact as failure, yet gives RL a 950 N limit in that direction.",
+    "For the sideways push, the text says MPC has a \"smaller deviation (larger overshoot)\", which contradicts itself because the paper equates smaller deviation with smaller overshoot elsewhere.",
+    "The joint that RL relies on changes: knee extension for walking and for the weak y limit, but hip flexion for rejecting x pushes.",
+    "RL's low energy use is attributed to focusing on specific joints in Section 4.3, but the conclusion attributes the improvement partly to high-frequency control inputs, which are not analyzed.",
+    "Section 5.2 says the findings show the ability of RL to generalize, although the results and the rest of the section show the opposite.",
+    "The abstract lists terrain adaptability as a criterion for the benchmark, but only RL is tested on other terrains."
+  ]
+}

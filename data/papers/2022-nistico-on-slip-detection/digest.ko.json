@@ -1,0 +1,769 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "지지 발은 속도 오차와 위치 오차가 모두 임계값을 넘으면 미끄러지는 것으로 판정하며 ==new:몸체 프레임에서 목표 발 운동과 측정된 발 운동만 사용한다==. 비누를 뿌린 구간을 기어가는 90 kg HyQ 로봇에서 ==result:제안 방법은 오경보를 내지 않았지만 기존 운동학 검출기는 미끄러지지 않은 다리를 미끄러졌다고 판정했다==.",
+  "heroFigure": "F13",
+  "overview": {
+    "problem": "legged robot의 제어기와 상태 추정기는 보통 지지 발이 움직이지 않는다고 가정한다. 기존 운동학 기반 slip 검출기는 미끄러지는 다리가 하나일 때만 동작하거나 월드 프레임의 베이스 속도를 필요로 한다. 이 속도는 IMU를 적분해 얻기 때문에 drift가 생긴다.",
+    "proposal": "각 발을 몸체 프레임에서 독립적으로 검사한다. 지지 단계에서 속도에 따라 스케일링한 속도 오차와 위치 오차가 모두 임계값을 넘어야 하므로 ==new:월드 프레임 추정이 필요 없고 여러 다리를 동시에 slip으로 판정할 수 있다==.",
+    "validation": "Gazebo(저마찰 구간으로 진입하는 crawl과 trot)와 실제 HyQ(비누 보드로 진입하는 crawl)에서 Focchi et al.의 검출기와 비교했다. ==result:제안 방법의 flag는 slip 전체 구간을 덮지만 baseline은 더 느리거나 오경보를 낸다==. ==caveat:비교는 flag 그래프로만 이루어졌으며 검출률과 지연 시간은 보고되지 않았다==."
+  },
+  "contributions": [
+    "월드 프레임 상태나 IMU 적분 없이 ==new:몸체 프레임의 발 위치와 속도로 다리별로 동작하는== slip 검출기.",
+    "각 방향의 목표 발 속도로 스케일링한 속도 오차. 로봇이 속도를 바꿔도 하나의 임계값을 유지할 수 있다.",
+    "발 위치 오차에 대한 두 번째 조건. 접지 순간의 과도 응답과 다른 다리의 slip이 일으키는 외란을 걸러낸다.",
+    "기존 검출기와 비교한 시뮬레이션의 crawl 및 trot 실험과 HyQ 로봇의 crawl 실험."
+  ],
+  "terms": [
+    {
+      "term": "Body frame B",
+      "definition": "몸통의 기하학적 중심에 고정된 프레임으로 base frame이라고도 한다. 이 프레임에서의 발 운동은 관절 엔코더와 다리 기구학으로 구한다."
+    },
+    {
+      "term": "World frame W",
+      "definition": "시작 시점에 base frame과 일치하는 관성 프레임이다. 다만 로봇 높이만큼의 수직 오프셋이 있다."
+    },
+    {
+      "term": "Scaled velocity error",
+      "definition": "ΔV 위에 막대를 붙여 표기한다. 목표 발 속도와 실제 발 속도의 차이이며 각 성분을 목표 속도에 margin을 더한 값으로 나눈다. 단위가 없다."
+    },
+    {
+      "term": "Position error ΔP",
+      "definition": "몸체 프레임에서 목표 발 위치 벡터와 실제 발 위치 벡터의 길이 차이의 절댓값이다. slip 길이의 척도로도 쓰인다."
+    },
+    {
+      "term": "Slip flag β",
+      "definition": "다리마다 하나씩 있는 값이다. slip이 검출되면 1이고 아니면 0이다."
+    },
+    {
+      "term": "Contact state α",
+      "definition": "다리마다 하나씩 있는 값이다. 추정한 지면 반력이 임계값을 넘으면 1이고 아니면 0이다. 지지 단계와 스윙 단계를 구분한다."
+    },
+    {
+      "term": "Baseline",
+      "definition": "Focchi et al.의 검출기(참고문헌 27)이다. 다리 하나가 미끄러질 때의 전략과 여러 다리가 미끄러질 때의 전략을 따로 가진다."
+    },
+    {
+      "term": "HyQ",
+      "definition": "IIT의 유압식 토크 제어 사족 로봇이다. 관절이 12개이고 키는 1 m이며 무게는 약 90 kg이다."
+    },
+    {
+      "term": "LF, RF, LH, RH",
+      "definition": "왼쪽 앞다리, 오른쪽 앞다리, 왼쪽 뒷다리, 오른쪽 뒷다리."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.455,
+        "x1": 0.87,
+        "y1": 0.56
+      },
+      "what": "HyQ 로봇과 두 기준 프레임.",
+      "howToRead": "(a)는 로봇이다. (b)와 (c)는 위에서 본 모습과 옆에서 본 모습이며 base frame은 파란색 world frame은 빨간색이다.",
+      "finding": "base frame은 몸통에 있고 몸통과 함께 움직인다. 검출기는 이 프레임만 사용한다.",
+      "originalCaption": "Figure 1. (a) HyQ robot, (b,c): location of robot base frame (blue) and world frame (red). LF, RF, LH, and RH are the Left-Front, Right-Front, Left-Hind, and Right-Hind legs, respectively.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.472,
+        "x1": 0.61,
+        "y1": 0.614
+      },
+      "what": "slip이 없는 trot에서 스케일링 전후의 속도 오차.",
+      "howToRead": "시간은 0초에서 30초까지이다. 위쪽 그래프는 m/s 단위의 일반 오차이고 아래쪽 그래프는 단위 없는 스케일링 오차이다. 로봇이 더 빨리 trot하는 가운데 구간의 피크를 양 끝의 피크와 비교한다.",
+      "finding": "일반 오차의 피크는 속도가 높아지면 약 0.1 m/s에서 약 0.22 m/s로 대략 두 배가 된다(Fig. 3). ==result:스케일링 오차는 일반 오차와 달리 거의 같은 수준을 유지한다==.",
+      "originalCaption": "Figure 3. ∆V (top) and scaled ∆V (bottom) in a simple trotting task with variable feed rate (no slippage). The higher peaks in the top-figure correspond to a higher linear velocity along the x-axis.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 8,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.113,
+        "x1": 0.608,
+        "y1": 0.268
+      },
+      "what": "slip이 없는 시뮬레이션 crawl에서 한 발의 목표 속도와 실제 속도.",
+      "howToRead": "세 그래프는 몸체 프레임의 x, y, z 성분이다. 파란색은 목표 속도이고 빨간색은 실제 속도이며 음영 영역은 지지 단계이다. 접지 순간의 점선 원을 본다.",
+      "finding": "아무것도 미끄러지지 않는데도 발이 착지할 때 목표 속도와 실제 속도가 잠시 어긋난다. 따라서 속도만 쓰면 오경보가 생긴다.",
+      "originalCaption": "Figure 4. Desired (blue line) and actual (red line) foot velocity in a simulation task of crawling (no slippage). Velocity v = [vx vy vz] is expressed wrt B. The shaded areas indicate that the foot is in stance.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 9,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.681,
+        "x1": 0.85,
+        "y1": 0.794
+      },
+      "what": "시뮬레이션 crawl에서 두 방법의 slip flag.",
+      "howToRead": "다리마다 그래프가 하나씩 있고 시간은 0초에서 25초까지이다. 파란색은 제안 방법의 flag이고 빨간색은 baseline의 flag이다. 회청색 음영은 지지 단계이고 빨간색 음영은 실제 slip 구간이다.",
+      "finding": "제안 방법의 flag는 네 다리 모두의 slip에 반응하지만 RF의 약 3.5초 지점에서는 baseline 펄스가 보이지 않는다(Fig. 7). 또 baseline은 약 17초에 LH에서 작동하지만 제안 방법의 flag는 0으로 유지된다(Fig. 7).",
+      "originalCaption": "Figure 7. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicates the ground truth.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F10",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.721,
+        "x1": 0.776,
+        "y1": 0.845
+      },
+      "what": "시뮬레이션 trot에서 두 방법의 slip flag.",
+      "howToRead": "구성은 Fig. 7과 같고 시간은 5초이다. 파란색 펄스와 빨간색 펄스의 폭을 빨간 음영의 slip 구간과 비교한다.",
+      "finding": "==result:파란색 펄스는 LF와 RF의 slip 구간 전체에 걸쳐 있지만 빨간색 펄스는 짧고 늦다==. 뒷다리에서는 두 방법 모두 0으로 유지된다.",
+      "originalCaption": "Figure 10. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicate the ground truth.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F12",
+      "role": "scene",
+      "page": 11,
+      "crop": {
+        "x0": 0.278,
+        "y0": 0.701,
+        "x1": 0.645,
+        "y1": 0.832
+      },
+      "what": "비누를 뿌린 화이트보드 위를 기어가는 HyQ.",
+      "howToRead": "프레임을 왼쪽 위에서 오른쪽 아래로 읽는다. 각 프레임의 모서리에 시간이 적혀 있다. 빨간 화살표는 미끄러지는 발을 가리킨다.",
+      "finding": "미끄러운 영역은 작은 보드 하나라서 한 번에 로봇의 일부만 그 위에 서 있다.",
+      "originalCaption": "Figure 12. Experiment of the HyQ robot traversing slippery terrain patches with a crawl gait (low friction patches obtained by sprinkling a whiteboard with soap). The image sequence starts from the top left to right and continues at the bottom left. The red arrows indicate slipping feet.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.276,
+        "y0": 0.11,
+        "x1": 0.776,
+        "y1": 0.234
+      },
+      "what": "실제 로봇에서 두 방법의 slip flag.",
+      "howToRead": "다리마다 그래프가 하나씩 있고 시간은 10초이다. 파란색은 제안 방법의 flag이고 빨간색은 baseline의 flag이며 회청색 음영은 지지 단계이고 빨간색 음영은 실제 slip 구간이다. 미끄러지지 않은 LH를 먼저 본다.",
+      "finding": "==result:baseline은 약 8.5초에 LH에서 작동하지만 제안 방법의 flag는 0으로 유지된다== (Fig. 13). RH에서는 slip 중에 제안 방법만 뚜렷한 flag를 보인다.",
+      "originalCaption": "Figure 13. Comparison between the flags. The red one is obtained with the baseline approach, the blue one with the proposed approach. The gray shaded area shows stance phases and the red shaded area indicate the ground truth.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "왜 몸체 프레임에서 slip을 찾는가?",
+      "kind": "intro",
+      "lead": "기존 검출기는 깨지기 쉬운 발 센서나 drift가 생기는 월드 프레임 속도를 필요로 한다. 이 논문은 대신 각 발을 몸체 프레임에서 검사하고 slip에 대한 반응은 후속 연구로 남겨 둔다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "legged robot의 제어와 상태 추정은 보통 지면이 미끄럽지 않다고 가정한다. 이 가정이 깨지면 로봇은 반응하기 전에 먼저 그 사실을 알아차려야 한다. 이 논문은 고유수용성 센서만으로 이 첫 단계를 다룬다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.1",
+          "text": "slip 검출과 복구에 관한 관련 연구"
+        },
+        {
+          "type": "text",
+          "md": "기존 연구는 여러 갈래로 나뉜다.\n\n- **특수 발과 발 센서:** 미끄럼 방지 패드, MEMS slip 센서, 가속도계. 저자들은 반복되는 충격이 이런 센서를 손상시키고 접지가 힘 신호를 교란할 것으로 본다.\n- **보행과 힘의 적응:** TITAN-VIII은 보행 파라미터를 바꾸고 힘을 더해 마찰 원뿔 안으로 돌아온다. 이 방식은 정확한 수직항력 추정에 의존한다.\n- **필터:** Cassie와 StarlETH의 Kalman filter는 다리 기구학과 관성 데이터를 융합하며 어느 정도의 slip을 견딘다.\n- **확률적 검출:** ANYmal에서 Hidden Markov Model로 접촉과 slip을 추정했으며 얼어붙은 지면에서 시험했다.\n- **HyQ의 운동학 기반 검출:** Focchi et al.이며 여기서는 baseline으로 쓴다.",
+          "sources": [
+            {
+              "section": "1.1",
+              "page": 2
+            },
+            {
+              "section": "1.1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.2",
+          "text": "Contributions"
+        },
+        {
+          "type": "text",
+          "md": "많은 검출기는 발 속도가 월드 프레임에서 일정하게 유지되는지를 검사한다. 그러면 상태 추정의 오차가 slip처럼 보인다. ==new:이 방법은 몸체에 대한 상대 발 위치와 속도를 사용하고 모든 다리를 따로 다룬다==. 그래서 보행 방식이나 미끄러지는 다리의 수에 의존하지 않는다.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 3
+            },
+            {
+              "section": "1.2",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Modelling and Sensing",
+      "heading": "로봇은 무엇을 측정하며 발이 지지 상태임을 어떻게 아는가?",
+      "kind": "background",
+      "lead": "HyQ는 관절 엔코더, 관절 토크 센서, 몸통 IMU를 갖추고 있으며 발 센서는 사용하지 않는다. 추정한 지면 반력이 임계값을 넘으면 그 발을 지지 상태로 간주한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "HyQ는 무게가 약 90 kg인 유압식 사족 로봇이며 다리마다 토크 제어 관절이 세 개씩 있다. Fig. 1은 로봇과 몸통의 base frame 그리고 관성 world frame을 보여 준다.",
+          "sources": [
+            {
+              "section": "2.1",
+              "figure": "1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "지면 반력은 로봇 동역학에 기반한 연구실의 기존 방법으로 추정한다. 반력이 최솟값을 넘으면 그 다리의 접촉 상태는 1이며 하드웨어 실험에서 이 값은 50 N이다. ==caveat:검출기는 이 접촉 추정에 의존하는데 이 추정은 실제 접지보다 약간 늦다==.",
+          "sources": [
+            {
+              "section": "2.3",
+              "equation": "2",
+              "page": 5
+            },
+            {
+              "section": "3.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "로봇은 Reactive Controller Framework로 걷는다. 이 프레임워크는 모션 생성, 전신 제어, 관절 수준 제어, 상태 추정의 네 블록으로 이루어진다. 보행은 두 가지를 쓸 수 있다. 다리를 쌍으로 움직이는 trot과 LH, LF, RH, RF 순서로 움직이는 더 느린 crawl이다.",
+          "sources": [
+            {
+              "section": "2.4",
+              "figure": "2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Slip Detection Method",
+      "heading": "다리마다 두 개의 임계값을 몸체 프레임에서 적용한다",
+      "kind": "method",
+      "lead": "검출기는 각 지지 발의 목표 운동과 실제 운동을 비교하며 속도 오차와 위치 오차를 모두 요구한다. 속도 오차를 스케일링하면 걷는 속도에 덜 의존하고 위치 검사는 짧은 과도 응답을 제거한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Baseline approach"
+        },
+        {
+          "type": "text",
+          "md": "baseline에는 두 가지 전략이 있다.\n\n- **다리 하나가 미끄러질 때:** 몸체 프레임에서 지지 발 속력의 중앙값을 구한다. 임계값을 넘어 가장 크게 벗어나는 다리가 미끄러지는 다리이다.\n- **여러 다리가 미끄러질 때:** 각 지지 발의 속도를 월드 프레임에서 계산한다. 발이 미끄러지지 않으면 이 값은 0에 가까워야 한다.",
+          "sources": [
+            {
+              "section": "3.1.1",
+              "page": 6
+            },
+            {
+              "section": "3.1.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "0 \\simeq \\dot{x}_f^w = \\dot{x}_b^w + R_b^w\\left(\\dot{x}_f^b + \\omega \\times x_f^b\\right)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\dot{x}_f^w",
+              "meaning": "월드 프레임에서의 발 속도"
+            },
+            {
+              "symbol": "\\dot{x}_b^w",
+              "meaning": "월드 프레임에서의 베이스 선속도이며 IMU 가속도를 짧은 시간 적분해서 얻는다"
+            },
+            {
+              "symbol": "R_b^w",
+              "meaning": "base frame에서 world frame으로의 회전"
+            },
+            {
+              "symbol": "x_f^b,\\ \\dot{x}_f^b",
+              "meaning": "base frame에서의 발 위치와 속도"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "IMU의 각속도"
+            }
+          ],
+          "purpose": "여러 다리가 미끄러지는 경우에 대한 baseline의 검사이다. 미끄러지지 않는 지지 발은 월드 속도가 0이다."
+        },
+        {
+          "type": "text",
+          "md": "저자들은 세 가지 약점을 지적한다. 중앙값 검사는 다리 쌍이 서로 다른 속도로 움직이는 trot에 맞지 않는다. 월드 프레임 검사는 적분한 가속도의 drift를 그대로 물려받는다. 또 baseline은 crawl로 시뮬레이션에서만 시험되었다.",
+          "sources": [
+            {
+              "section": "3.1.3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "입력과 속도 검사"
+        },
+        {
+          "type": "text",
+          "md": "발마다 입력은 몸체 프레임에서의 목표 위치와 속도 그리고 실제 위치와 속도이다. 실제 값은 엔코더 같은 센서의 직접 측정에서 얻는다. 일반 속도 오차는 추종 성능이 나빠지기 때문에 걷는 속도에 따라 커지므로 임계값을 다시 조정해야 한다. 그래서 각 성분을 해당 방향의 목표 발 속력에 margin을 더한 값으로 나눈다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 6
+            },
+            {
+              "section": "3.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\overline{\\Delta V}=\\sqrt{\\sum_{i=x,y,z}\\left(\\frac{{}_d\\dot{x}^b_{f_i}-\\dot{x}^b_{f_i}}{|{}_d\\dot{x}^b_{f_i}|+m}\\right)^2}>\\epsilon_v",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "한 발의 스케일링된 속도 오차이며 단위가 없다"
+            },
+            {
+              "symbol": "{}_d\\dot{x}^b_{f_i}",
+              "meaning": "base frame에서의 목표 발 속도 중 성분 i"
+            },
+            {
+              "symbol": "\\dot{x}^b_{f_i}",
+              "meaning": "base frame에서의 실제 발 속도 중 성분 i"
+            },
+            {
+              "symbol": "m",
+              "meaning": "분모가 0 위에 머물도록 하는 margin이며 실험으로 조정한다(모든 시험에서 0.3)"
+            },
+            {
+              "symbol": "\\epsilon_v",
+              "meaning": "속도 임계값이며 Eq. 5 참조"
+            }
+          ],
+          "purpose": "첫 번째 slip 조건이다. 발 속도가 명령 속도에서 얼마나 벗어났는지를 명령 속력에 상대적으로 측정한다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 속도가 올라갔다가 다시 내려오는 slip 없는 trot에서의 효과를 보여 준다. 일반 오차는 속도를 따라가지만 스케일링 오차는 비슷한 수준에 머문다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\epsilon_v=\\begin{cases}\\infty & \\text{swing phase}\\\\ \\text{percentile}(\\overline{\\Delta V},p) & \\text{stance phase}\\end{cases}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\epsilon_v",
+              "meaning": "속도 임계값이며 지지 단계 동안 다리마다 일정하다"
+            },
+            {
+              "symbol": "\\overline{\\Delta V}",
+              "meaning": "Eq. 4의 스케일링된 속도 오차"
+            },
+            {
+              "symbol": "p",
+              "meaning": "조정하는 백분율(시험에서 95% 또는 99%)"
+            }
+          ],
+          "purpose": "스윙 단계에서는 검출을 끄고 지지 단계의 임계값은 가장 높은 피크만 통과하도록 정한다."
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "위치 검사"
+        },
+        {
+          "type": "text",
+          "md": "속도 오차는 접지 순간에도 잠시 튀어 오르며 Fig. 4의 원이 이를 보여 준다. 원인으로는 아주 작은 실제 slip, 제어 지연, 늦은 접촉 검출을 들 수 있다. 이 구간에서 약 1–2 cm의 발 움직임은 무시해도 되는 것으로 본다. 위치에 대한 두 번째 조건이 이를 걸러낸다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\Delta P=\\Big|\\,\\|{}_dx^b_{f_i}\\|-\\|x^b_{f_i}\\|\\,\\Big|>\\epsilon_p",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "\\Delta P",
+              "meaning": "한 발의 위치 오차이며 slip 길이로도 쓰인다"
+            },
+            {
+              "symbol": "{}_dx^b_{f_i}",
+              "meaning": "base frame에서의 목표 발 위치"
+            },
+            {
+              "symbol": "x^b_{f_i}",
+              "meaning": "base frame에서의 실제 발 위치"
+            },
+            {
+              "symbol": "\\epsilon_p",
+              "meaning": "위치 임계값이며 상수로 실험을 통해 조정한다(0.03 또는 0.04)"
+            }
+          ],
+          "purpose": "두 번째 slip 조건이다. 의미를 갖기에는 너무 짧은 slip은 무시한다."
+        },
+        {
+          "type": "subheading",
+          "text": "출력: 다리별 flag 하나"
+        },
+        {
+          "type": "text",
+          "md": "Algorithm 1은 모든 지지 다리에 대해 두 조건이 모두 성립할 때만 slip flag를 1로 설정한다. ==new:각 다리를 독립적으로 판정하므로 몇 개의 다리든 동시에 flag를 세울 수 있다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Simulation Results",
+      "heading": "crawl과 trot 모두 얼음 위에서 동작하는가?",
+      "kind": "experiment",
+      "lead": "Gazebo에서 검출기는 두 보행 모두에서 미끄러지는 다리를 찾아내고 slip이 지속되는 동안 flag를 유지한다. 근거는 보행마다 flag 그래프 하나이며 오류율은 없다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "몸체 프레임의 속도 검사와 위치 검사이며 Algorithm 1이다."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Focchi et al.를 저자들이 구현한 것이다. crawl에는 한 다리 전략을 trot에는 여러 다리 전략을 쓴다."
+            },
+            {
+              "name": "Crawl scenario",
+              "definition": "HyQ가 평지(μ = 0.8)에서 얼음판(μ = 0.08)으로 걸어 들어간다. 한 번에 다리 하나가 미끄러진다."
+            },
+            {
+              "name": "Trot scenario",
+              "definition": "HyQ가 저마찰 구간(μ = 0.08) 네 곳을 trot으로 지나간다."
+            },
+            {
+              "name": "Metric",
+              "definition": "시간에 따른 slip flag의 시각적 비교이다. 검출률, 오경보율, 지연 시간은 보고되지 않았다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "저자들이 시뮬레이션을 보면서 손으로 표시한 slip 구간이다."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 9
+          }
+        },
+        {
+          "type": "results",
+          "title": "시험별 사용 파라미터",
+          "columns": [
+            "시험",
+            "속도 percentile p",
+            "위치 임계값",
+            "Margin m",
+            "Baseline 전략",
+            "Baseline 임계값"
+          ],
+          "rows": [
+            [
+              "시뮬레이션 crawl",
+              "99%",
+              "0.03",
+              "0.3",
+              "한 다리",
+              "0.04"
+            ],
+            [
+              "시뮬레이션 trot",
+              "95%",
+              "0.03",
+              "0.3",
+              "여러 다리",
+              "1"
+            ],
+            [
+              "HyQ crawl (Section 5)",
+              "95%",
+              "0.04",
+              "0.3",
+              "여러 다리",
+              "1"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "4.1, 4.2, 5",
+            "page": 9
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "얼음판으로 기어 들어가기"
+        },
+        {
+          "type": "text",
+          "md": "한 발이 미끄러지면 몸체가 움직이고 다른 발의 속도 오차도 커진다. 위치 조건은 그 다리들이 slip으로 판정되지 않게 막는다. Fig. 7에서 ==result:저자들은 제안 방법의 flag가 baseline보다 빠르고 slip 전체 동안 켜져 있다고 본다==.",
+          "sources": [
+            {
+              "section": "4.1",
+              "figure": "7",
+              "page": 9
+            },
+            {
+              "section": "4.1",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "얼음판으로 trot하며 들어가기"
+        },
+        {
+          "type": "text",
+          "md": "trot에는 percentile만 달리하고 같은 방법을 쓴다. Fig. 10이 보여 주듯 ==result:제안 방법은 baseline보다 slip 구간 전체를 더 잘 덮으며== 미끄러지지 않는 다리는 0으로 유지된다. ==caveat:이 실행에서는 앞다리 두 개만 미끄러지므로== 동시 slip은 거의 시험되지 않았다.",
+          "sources": [
+            {
+              "section": "4.2",
+              "figure": "10",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experimental Results",
+      "heading": "실제 HyQ에서도 성립하는가?",
+      "kind": "experiment",
+      "lead": "비누 묻은 보드 위에서 검출기는 실제 slip을 찾아내고 미끄러지지 않은 다리에서는 조용하지만 baseline은 오경보를 낸다. 임계값은 같은 기록으로 오프라인에서 조정했으며 crawl만 시험했다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "위치 임계값 0.04 margin 0.3 그리고 95% percentile을 쓰는 검출기."
+            },
+            {
+              "name": "Baseline",
+              "definition": "월드 프레임 발 속도에 기반한 Focchi et al.의 여러 다리 전략이며 임계값은 1이다."
+            },
+            {
+              "name": "Experiment 1",
+              "definition": "HyQ가 미끄럽지 않은 지면에서 crawl한다."
+            },
+            {
+              "name": "Experiment 2",
+              "definition": "HyQ가 비누를 뿌린 화이트보드 위를 crawl한다. 마찰 계수는 보고되지 않았다."
+            },
+            {
+              "name": "Metric",
+              "definition": "오경보를 포함한 시간에 따른 slip flag의 시각적 비교이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "그래프의 빨간 음영 slip 구간이다. 하드웨어에서 이를 어떻게 얻었는지는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 12는 미끄러운 구간을 지나는 실행을 보여 준다. 두 실험의 데이터를 모두 기록해 오프라인 조정에 사용했다. 저자들은 첫 번째 실행에서는 검출이 없고 두 번째 실행에서는 실제 slip의 95%를 찾아내는 가장 작은 임계값을 구했다. ==caveat:95%는 테스트 기록에 맞춘 조정 목표이며 독립적인 결과가 아니다==.",
+          "sources": [
+            {
+              "section": "5",
+              "figure": "12",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        },
+        {
+          "type": "text",
+          "md": "두 다리가 동시에 미끄러지고 RH도 미끄러지며 한 다리는 미끄러지지 않는다. Fig. 13에서 ==result:제안 방법은 false positive가 없지만 baseline은 미끄러지지 않은 LH에서 slip을 보고한다==. 제안 방법의 flag는 각 slip이 얼마나 지속되는지도 보여 준다.",
+          "sources": [
+            {
+              "section": "5",
+              "figure": "13",
+              "page": 11
+            },
+            {
+              "figure": "13",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusions and Future Works",
+      "heading": "검출은 보였으나 복구는 아직 열려 있다",
+      "kind": "conclusion",
+      "lead": "저자들은 몸체 프레임의 발 운동만으로 slip을 빠르고 drift 없이 검출할 수 있다고 결론짓는다. 어느 정도의 slip까지 허용되는지와 slip에 어떻게 반응할지는 향후 과제로 남는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 발에 6축 force/torque 센서가 필요한 방법보다 운동학 기반 방법이 legged robot에 더 적합하다고 주장한다. 또 이 방법이 서로 다른 보행과 속도 변화에도 적용된다는 점을 강조한다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "계획된 다음 단계는 다음과 같다.\n\n- 안정성을 유지하는 가장 큰 slip 찾기\n- 걷는 동안 지면 마찰을 추정하고 더 조심스럽거나 덜 조심스러운 보행 선택하기\n- 비전을 융합해 마찰과 거칠기에 대한 사전 정보 얻기\n- 복구 전략 만들기",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "몸체 프레임에서 목표 발 운동과 실제 발 운동을 비교하면 월드 프레임 속도의 drift를 피할 수 있다.",
+    "속도 오차를 목표 속력으로 나누면 하나의 임계값을 여러 걷는 속도 범위에서 쓸 수 있다.",
+    "속도는 접지 순간과 다른 다리가 미끄러질 때 반응한다. 위치에 대한 두 번째 검사가 이런 오작동의 대부분을 제거한다.",
+    "이 방법은 baseline으로 쓸 만큼 단순하지만 보행과 로봇에 맞게 임계값을 다시 조정해야 한다.",
+    "논문은 검출률을 제시하지 않으므로 이 논문과 비교하려면 새로운 구현과 새로운 지표가 필요하다."
+  ],
+  "limitations": [
+    {
+      "text": "논문은 검출만 다룬다. 복구와 허용 가능한 slip의 크기는 향후 과제로 남겨 두었다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 실험은 crawl 보행만 사용했으며 trot은 시뮬레이션에서만 시험했다.",
+      "by": "author"
+    },
+    {
+      "text": "결과는 단일 실행의 flag 그래프이다. precision, recall, 지연 시간이 없으면 더 빠르고 더 믿을 만하다는 주장을 확인할 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "하드웨어 임계값은 결과를 보이는 데 쓰인 바로 그 기록으로 조정했으므로 일반화 성능은 알 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "속도 임계값은 기록된 오차의 percentile이므로 기록에 slip이 얼마나 들어 있는지에 따라 달라진다. 미지의 지면에서 이를 온라인으로 설정하는 방법은 설명되어 있지 않다.",
+      "by": "reading"
+    },
+    {
+      "text": "위치 검사는 벡터의 길이만 비교하므로 발이 베이스 중심에서 같은 거리를 유지하는 slip은 놓칠 수 있다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 5는 LH와 RF가 동시에 미끄러졌다고 쓴 뒤 LH가 미끄러지지 않은 유일한 다리라고 쓴다. Figs. 11과 13은 LF에서 slip이 있고 LH에서는 없음을 보여 주므로 첫 번째 LH는 LF의 오기일 가능성이 높다.",
+    "Section 4.1은 slip 순서를 LH-RF-LH-RH로 적었지만 Fig. 6에서는 LF가 먼저 미끄러진다. 순서는 LF-RF-LH-RH일 가능성이 높다.",
+    "Section 2.4는 두 보행을 시뮬레이션과 실험에서 모두 사용했다고 하지만 Section 5는 로봇에서는 crawl만 사용했다고 밝힌다.",
+    "Section 5는 파라미터를 첫 번째 실험 후에 선택했다고 하면서 두 실험의 데이터로 조정했다고도 설명한다.",
+    "Jacobian은 18×12로 주어지지만 Eq. 1은 그 전치를 써서 12개의 접촉력을 18개의 좌표로 대응시키므로 12×18 Jacobian이 필요하다.",
+    "Fig. 5에서 윗줄의 마지막 프레임은 4s 프레임 다음에 오는데도 0s로 표기되어 있다."
+  ]
+}

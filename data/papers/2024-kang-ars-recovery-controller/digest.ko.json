@@ -1,0 +1,850 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "ARS는 ==new:3개 네트워크 제어기를 모방하는 손실을 PPO에 더해 하나의 네트워크가 self-righting과 standing up을 모두 수행하게 학습시킨다==. 시뮬레이션에서 ==result:낙상의 90.0%에서 복구에 성공하며 이는 해당 제어기의 90.4%와 비슷하고 스텝당 연산 시간은 519 µs에서 247 µs로 줄어든다==. 이 정책은 60 kg 사족 로봇에서 구동된다.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "다리 달린 로봇에게 낙상은 피할 수 없고 사람이 설계한 복구 궤적으로는 모든 자세를 다룰 수 없다. 기존 학습 기반 복구는 여러 네트워크와 선택기가 필요하거나 저자들에 따르면 일어서기보다 자세 방향 복원에 초점을 두었다.",
+    "proposal": "먼저 self-righting 정책, standing-up 정책, behavior selector로 이루어진 계층형 제어기를 학습시킨다. ==new:그다음 단일 네트워크를 처음부터 PPO와 그 제어기의 행동에 가까워지도록 당기는 손실로 학습시킨다==.",
+    "validation": "Isaac Gym에서 네 가지 정책을 비교하고 ARS를 AiDIN-VIII 로봇에서 구동한다. ==result:action rate의 표준편차는 계층형 제어기의 0.197에서 0.066으로 낮아진다==. ==caveat:실제 로봇의 복구는 스냅샷으로만 제시되며 시도 횟수와 성공률은 없다=="
+  },
+  "contributions": [
+    "==new:3개 네트워크로 된 계층형 복구 제어기를 하나의 네트워크로 압축==하는 2단계 프레임워크.",
+    "단일 네트워크가 임의 자세, 완전히 뒤집힌 자세, 발길질 상황에서 복구하는 실제 로봇 시연.",
+    "시뮬레이터에서는 직렬로 모델링되지만 실제로는 병렬인 고관절-무릎 구동계를 위한 hip torque limit 보상과 실제 로봇 ablation."
+  ],
+  "terms": [
+    {
+      "term": "ARS",
+      "definition": "제안하는 단일 네트워크 정책. PPO 손실과 모방 손실로 학습한다."
+    },
+    {
+      "term": "Self-righting",
+      "definition": "복구의 첫 단계. 어떤 방향에서든 몸통을 바로 선 자세로 돌려놓는 것이다. 목표 자세는 앉은 자세다."
+    },
+    {
+      "term": "Standing up",
+      "definition": "복구의 둘째 단계. 바로 선 낮은 자세에서 서 있는 자세로 일어나는 것이다."
+    },
+    {
+      "term": "Behavior selector",
+      "definition": "Softmax 출력을 가진 네트워크. 로봇 상태에 따라 두 정책 중 어느 쪽이 행동할지 고른다."
+    },
+    {
+      "term": "Hierarchical controller",
+      "definition": "1단계 제어기. selector와 두 정책으로 이루어지며 Lee et al. (2019)을 따른다. 교사이자 기준선이다."
+    },
+    {
+      "term": "DAgger",
+      "definition": "Data Aggregation. 학생이 직접 행동하고 학생이 방문한 상태에서 교사의 행동을 물어 정답으로 삼는다."
+    },
+    {
+      "term": "Action rate",
+      "definition": "스텝 t와 t − 1의 행동 차이. 이 값의 표준편차를 부드러움 척도로 쓴다."
+    },
+    {
+      "term": "Scap joint",
+      "definition": "고관절 외전/내전 관절. 각 다리에는 scap, hip, knee 관절이 있다."
+    },
+    {
+      "term": "AiDIN-VIII",
+      "definition": "시험용 로봇. 12 자유도에 무게 약 60 kg이며 액추에이터당 최대 토크 89.8 Nm와 최대 속도 10 rad/s를 갖는다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.27,
+        "y0": 0.102,
+        "x1": 0.932,
+        "y1": 0.421
+      },
+      "what": "ARS의 두 학습 단계.",
+      "howToRead": "점선 위가 1단계이고 아래가 2단계다. 파란 상자는 계층형 제어기이고 초록 상자는 단일 네트워크다. 회색 화살표는 두 제어기의 행동 사이 모방 손실을 나타낸다.",
+      "finding": "두 제어기 모두 proprioception을 입력으로 쓰고 관절 목표를 출력하므로 단일 네트워크가 계층형 제어기의 행동에 직접 회귀할 수 있다.",
+      "originalCaption": "Figure 1. The proposed method, ARS, consists of two phases. In phase 1, fall recovery is executed by learning a self-righting and standing-up policy and training a behavior selector that chooses between them based on the state. In phase 2, a single neural network is trained to recover from a fall using reinforcement learning, incorporating imitation loss to replicate the actions of the hierarchical behavior-based controller learned in phase 1.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.275,
+        "y0": 0.691,
+        "x1": 0.93,
+        "y1": 0.867
+      },
+      "what": "발길질 후 복구 중 실제 로봇 각 관절의 부드러움.",
+      "howToRead": "왼쪽 패널은 action rate의 표준편차이고 오른쪽 패널은 관절 가속도의 표준편차다. 파란색은 계층형 기준선이고 주황색은 ARS다. 값이 낮을수록 부드럽다.",
+      "finding": "==result:ARS는 두 척도 모두에서 12개 관절 전부가 기준선보다 낮다==.",
+      "originalCaption": "Figure 3. Comparison of standard deviation of action rate and joint acceleration during fall recovery in real robot experiment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 10,
+      "crop": {
+        "x0": 0.272,
+        "y0": 0.101,
+        "x1": 0.916,
+        "y1": 0.445
+      },
+      "what": "ARS가 등을 대고 누운 실제 로봇을 복구시키는 장면.",
+      "howToRead": "왼쪽에서 오른쪽으로 위에서 아래로 읽는다. 프레임 간격은 0.4 s다.",
+      "finding": "로봇은 몸을 굴려 발을 바닥에 딛고 ==result:완전히 뒤집힌 상태에서 시작해 3.2 s 프레임에 선다==.",
+      "originalCaption": "Figure 5. Fall recovery from a completely inverted posture.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "scene",
+      "page": 10,
+      "crop": {
+        "x0": 0.277,
+        "y0": 0.48,
+        "x1": 0.928,
+        "y1": 0.826
+      },
+      "what": "서 있는 로봇을 사람이 걷어찬 뒤 ARS가 복구시키는 장면.",
+      "howToRead": "왼쪽에서 오른쪽으로 위에서 아래로 읽는다. 프레임 간격은 0.4 s다. 발길질은 처음 두 프레임에 있다.",
+      "finding": "로봇은 뒤집히지 않고 착지하여 3.2 s 프레임에서 다시 서 있다.",
+      "originalCaption": "Figure 6. Snapshot of AiDIN-VIII recovering after being kicked using a single neural network trained with the proposed framework.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.28,
+        "y0": 0.109,
+        "x1": 0.931,
+        "y1": 0.384
+      },
+      "what": "모방 손실이 있을 때와 없을 때의 학습 보상.",
+      "howToRead": "가로축은 학습 epoch이고 세로축은 보상이며 높을수록 좋다. 파란색은 모방 손실을 쓴 경우이고 분홍색은 쓰지 않은 경우다. 옅은 선은 원시 값이고 진한 선은 이동 평균이다.",
+      "finding": "파란 곡선은 처음에 훨씬 낮게 떨어졌다가 500 epoch 전에 분홍 곡선을 넘어선다. ==result:모방 손실이 있으면 보상이 없을 때보다 뚜렷하게 높은 값에서 안정된다==.",
+      "originalCaption": "Figure 8. This graph depicts the learning performance with and without imitation loss. The blue line is when trained using imitation loss, and the pink line is when trained with a single neural network without imitation loss. The line represents the moving average of the reward, while the lighter color in the background represents the raw data of the reward.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.283,
+        "y0": 0.468,
+        "x1": 0.935,
+        "y1": 0.791
+      },
+      "what": "hip torque limit 보상이 없을 때와 있을 때의 앞쪽 고관절 토크와 로봇 스냅샷.",
+      "howToRead": "패널 (a)와 (c)는 보상이 없는 경우이고 (b)와 (d)는 있는 경우다. 그래프에서 빨간색은 PD 제어기가 요구한 토크이고 검은 점선은 측정된 토크다. 둘 사이의 간격은 모터가 요구를 따라가지 못함을 뜻한다.",
+      "finding": "보상이 없으면 요구 토크가 모터가 내는 값을 크게 웃돌고 로봇은 일어서지 못한다. ==result:보상이 있으면 두 토크가 가깝게 유지되고 로봇이 선다==.",
+      "originalCaption": "Figure 9. The red solid line represents the desired torque calculated through the PD controller, while the black dashed line represents the actual torque calculated using the current measured from the robot’s motor driver. Graph (a) displays the results of applying the policy learned without considering a hip torque limit reward, whereas graph (b) illustrates the results of applying the policy learned while considering a hip torque limit reward. Snapshots (c,d) depict experimental snapshots using a real robot without and with the hip torque limit reward, respectively.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "하나의 네트워크로 낙상 복구 전체를 해낼 수 있는가?",
+      "kind": "intro",
+      "lead": "복구는 self-righting과 standing up의 두 단계로 이루어지며 기존 학습 제어기는 여러 네트워크를 쓰거나 자세 방향 복원에만 집중했다. 이 논문은 실제 로봇에서 두 단계를 모두 수행하는 하나의 네트워크를 목표로 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "강화학습은 강력한 보행 제어기를 만들어냈지만 낙상 복구는 상대적으로 덜 다루어졌다. HyQ2Max와 Unitree Go1 같은 일부 로봇은 미리 정의된 궤적을 따라 일어난다. 이런 궤적을 설계하려면 많은 엔지니어링 노력이 들고 모든 상황을 고려할 수도 없다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 학습 기반 접근은 세 가지다.\n\n- **Lee et al. (2019)**은 단계마다 네트워크를 하나씩 학습시키고 둘 사이를 전환하는 selector를 두었다.\n- **Smith et al. (2022)**는 단일 reset 정책을 학습시켰다. 먼저 바로 서는 것에 보상을 주고 바로 선 뒤에는 서 있는 자세를 모방하는 것에 보상을 준다.\n- **Nahrendra et al. (2023)**은 관측 이력으로 지형을 추정하여 다양한 환경에서 복구하게 했다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이들 사이에 빈틈이 있다고 본다. 바로 ==new:자세 방향을 복원하면서 일어서기까지 하는 하나의 네트워크==다. 이를 위해 다중 네트워크 제어기의 지식을 단일 네트워크로 옮긴다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and Methods",
+      "heading": "3개 네트워크 교사를 학습시킨 뒤 PPO와 모방으로 학생 하나를 학습시킨다",
+      "kind": "method",
+      "lead": "학생은 45개 proprioception 값을 12개 관절 목표로 사상하며 자신의 보상과 교사의 행동을 함께 사용해 배운다. 실제 고관절-무릎 구동계를 반영한 토크 페널티가 정책의 실제 로봇 전이를 돕는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1-2.2",
+          "text": "1단계: 계층형 교사"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1은 두 단계를 보여준다. 1단계에서는 Lee et al. (2019)을 따라 self-righting 정책, standing-up 정책, behavior selector를 PPO로 학습시킨다. 저자들은 이 제어기를 교사로 쓰기 전에 실제 로봇에서 작동함을 확인했다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "figure": "1",
+              "page": 3
+            },
+            {
+              "section": "2.2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "2.3",
+          "text": "2단계: 단일 네트워크"
+        },
+        {
+          "type": "text",
+          "md": "교사를 실행해 모은 데이터에는 좋은 상태만 들어 있어 이로 학습한 학생은 자신의 실수에 대처하지 못한다. 그래서 학생이 시뮬레이션에서 직접 행동하고 방문한 각 상태에서 교사의 행동을 목표로 삼는다. ==new:이 모방 손실을 PPO 손실에 더하며 학생은 처음부터 학습을 시작한다==.",
+          "sources": [
+            {
+              "section": "2.3",
+              "equation": "3-4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{revised}=L_{PPO}+\\beta L_{imitation},\\qquad L_{imitation}=\\left\\|\\pi_{base}(\\cdot|s)-\\pi_{single}(\\cdot|s)\\right\\|_2^2",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "L_{PPO}",
+              "meaning": "표준 clipped PPO 손실"
+            },
+            {
+              "symbol": "\\beta",
+              "meaning": "모방 항의 가중치, 0.05"
+            },
+            {
+              "symbol": "\\pi_{base}(\\cdot|s)",
+              "meaning": "상태 s에서 계층형 제어기의 행동"
+            },
+            {
+              "symbol": "\\pi_{single}(\\cdot|s)",
+              "meaning": "상태 s에서 단일 네트워크(ARS)의 행동"
+            }
+          ],
+          "purpose": "단일 네트워크가 보상을 얻으면서도 교사의 행동에 가깝게 머물도록 학습시킨다."
+        },
+        {
+          "type": "subheading",
+          "number": "2.4",
+          "text": "입력과 출력"
+        },
+        {
+          "type": "text",
+          "md": "입력은 45개 값이다. 기저 선속도, 기저 각속도, 투영된 중력이 각각 3개이고 관절 위치, 관절 속도, 이전 행동이 각각 12개다. 지형 정보는 사용하지 않는다.",
+          "sources": [
+            {
+              "section": "2.4",
+              "page": 4
+            },
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "출력은 [−5, +5]로 클리핑한 12개 값이며 0.1을 곱한다. 이 값은 많은 보행 제어기처럼 기준 서 있는 자세에 더하지 않고 현재 관절 위치에 더한다. 이 선택은 Lee et al. (2019)을 따른 것이며 로봇이 등을 대고 누워 있을 때 탐색을 돕는다. PD 제어기가 목표를 추종한다.",
+          "sources": [
+            {
+              "section": "2.4",
+              "equation": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{q}^{des}_t=\\mathbf{q}_t+k\\,\\mathbf{a}_t",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{q}^{des}_t",
+              "meaning": "모터 드라이버로 보내는 관절 목표 위치"
+            },
+            {
+              "symbol": "\\mathbf{q}_t",
+              "meaning": "현재 관절 위치"
+            },
+            {
+              "symbol": "k",
+              "meaning": "스케일링 계수, 0.1, 경험적으로 선택"
+            },
+            {
+              "symbol": "\\mathbf{a}_t",
+              "meaning": "클리핑된 네트워크 출력"
+            }
+          ],
+          "purpose": "네트워크 출력을 현재 자세에 상대적인 관절 목표로 바꾼다."
+        },
+        {
+          "type": "subheading",
+          "number": "2.5",
+          "text": "보상"
+        },
+        {
+          "type": "text",
+          "md": "보상은 8개 항의 가중합이다. 아래 가중치는 ARS와 standing-up 정책의 값이다. self-righting에서는 base height 가중치가 0이고 joint position 가중치가 8이다. selector에서는 joint position 가중치가 0이다.",
+          "sources": [
+            {
+              "section": "2.5",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "ARS와 standing-up 정책의 보상 항과 가중치",
+          "columns": [
+            "항",
+            "측정 대상",
+            "가중치"
+          ],
+          "rows": [
+            [
+              "관절 위치",
+              "과제 자세까지 거리의 커널. self-righting은 앉은 자세이고 그 외에는 서 있는 자세",
+              "1.0"
+            ],
+            [
+              "방향",
+              "투영된 중력이 수직 아래 방향에서 벗어난 거리의 제곱",
+              "−5.0"
+            ],
+            [
+              "기저 높이",
+              "원하는 높이에 대한 몸통 높이의 지시 함수",
+              "1.0"
+            ],
+            [
+              "관절 토크",
+              "토크의 제곱 노름",
+              "−0.00001"
+            ],
+            [
+              "행동 크기",
+              "행동의 제곱 노름",
+              "−0.025"
+            ],
+            [
+              "관절 속도",
+              "속도 한계를 초과한 양의 제곱",
+              "−1.0"
+            ],
+            [
+              "관절 가속도",
+              "관절 가속도의 제곱 노름",
+              "−0.000001"
+            ],
+            [
+              "Hip torque limit",
+              "고관절-무릎 토크 차이가 한계를 넘는 다리의 수",
+              "−1.0"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 7,
+              "col": 0,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "section": "2.5",
+            "table": "1",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "마지막 항은 하드웨어에서 비롯됐다. 실제 로봇에서는 고관절과 무릎 링크가 병렬로 구동되지만 시뮬레이터는 이를 직렬로만 모델링할 수 있다. 따라서 실제 고관절 모터는 시뮬레이션된 두 토크의 차이를 부담하게 되고 페널티는 각 관절 토크만이 아니라 그 차이에 작용한다.",
+          "sources": [
+            {
+              "section": "2.5",
+              "equation": "6-7",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{real}=\\mathbf{T}\\,\\tau_{sim},\\qquad \\mathbf{T}=\\begin{bmatrix}1&0&0\\\\0&1&-1\\\\0&0&1\\end{bmatrix}",
+          "number": "6-7",
+          "symbols": [
+            {
+              "symbol": "\\tau",
+              "meaning": "다리 하나의 토크. 순서는 scap, hip, knee"
+            },
+            {
+              "symbol": "\\tau_{sim}",
+              "meaning": "직렬 시뮬레이션 모델의 토크"
+            },
+            {
+              "symbol": "\\tau_{real}",
+              "meaning": "실제 로봇의 구동 토크"
+            },
+            {
+              "symbol": "\\mathbf{T}",
+              "meaning": "직렬 구동에서 병렬 구동으로의 변환"
+            }
+          ],
+          "purpose": "시뮬레이션의 각 관절이 한계 안에 있어도 하드웨어에서 고관절 모터가 포화될 수 있는 이유를 보여준다."
+        },
+        {
+          "type": "subheading",
+          "number": "2.6",
+          "text": "실제 로봇으로의 전이"
+        },
+        {
+          "type": "text",
+          "md": "학습 중 기저 질량을 [−5, 5] kg 범위에서 무작위화하고 마찰은 [0.5, 1.25] 범위에서 무작위화한다. 관절 위치([−0.01, 0.01] rad), 관절 속도([−1.5, 1.5] rad/s), 기저 선속도([−0.1, 0.1] m/s), 기저 각속도([−0.2, 0.2] rad/s)에는 노이즈를 더한다. 10 s마다 기저를 x와 y 방향으로 최대 ±2 m/s까지 민다.",
+          "sources": [
+            {
+              "section": "2.6",
+              "table": "2",
+              "page": 6
+            },
+            {
+              "section": "2.6",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "네트워크 하나가 셋만큼 잘 복구하며 더 부드럽게 움직이는가?",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 ARS는 교사와 비슷한 빈도로 복구하고 연산 시간은 약 절반이며 더 부드럽게 움직인다. 실제 로봇에서는 제시된 모든 시퀀스에서 복구하지만 논문은 하드웨어 성공률을 밝히지 않는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1-3.3",
+          "text": "학습 설정과 로봇"
+        },
+        {
+          "type": "text",
+          "md": "학습은 Isaac Gym에서 병렬 에이전트 4096개와 업데이트당 24 스텝으로 진행한다. 두 단계 정책은 각각 5000 iteration을 학습하고 selector와 ARS는 각각 3000 iteration을 학습한다. 정책은 100 Hz로 실행하고 시뮬레이션은 400 Hz로 실행한다. 에피소드는 로봇을 임의 상태로 떨어뜨리며 시작하고 ARS와 standing-up 정책에서는 10%가 서 있는 자세 근처에서 시작한다. 에피소드는 시간 초과로만 끝난다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "모든 네트워크는 은닉층 뉴런 수가 512, 256, 128이고 ELU 활성화를 쓰는 MLP다. 할인율은 0.995이고 클리핑 범위는 0.2이며 모방 가중치는 0.05다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "table": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AiDIN-VIII의 무게는 약 60 kg이다. IMU, 트래킹 카메라, 관절 엔코더가 관측값을 제공한다. 네트워크는 온보드 PC에서 100 Hz로 실행되며 PD 게인은 시뮬레이션과 같이 200과 3이다.",
+          "sources": [
+            {
+              "section": "3.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "시뮬레이션 비교"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "1단계 계층형 제어기로 Lee et al. (2019)의 파이프라인으로 학습한다. 스텝마다 네트워크 추론이 두 번 필요하다."
+            },
+            {
+              "name": "ImitationNet",
+              "definition": "기준선을 대상으로 모방 손실만 써서 DAgger로 학습한 단일 네트워크."
+            },
+            {
+              "name": "ARS",
+              "definition": "제안하는 네트워크로 PPO 손실과 모방 손실을 함께 쓰고 역시 DAgger를 사용해 학습한다."
+            },
+            {
+              "name": "SingleNet",
+              "definition": "Smith et al. (2022)의 파이프라인으로 학습한 단일 네트워크. 먼저 방향 보상을 주고 바로 선 뒤에는 서 있는 자세 보상을 준다. 교사는 없다."
+            },
+            {
+              "name": "시나리오",
+              "definition": "로봇을 일정 높이에서 임의 자세로 떨어뜨린다. 시도 횟수는 보고되지 않았다."
+            },
+            {
+              "name": "성공",
+              "definition": "복구를 시작한 지 5 s 안에 몸통 높이가 0.55 m를 넘는다."
+            },
+            {
+              "name": "부드러움",
+              "definition": "action rate와 관절 가속도의 표준편차. 낮을수록 부드럽다."
+            }
+          ],
+          "source": {
+            "section": "3.4",
+            "page": 7
+          }
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션에서의 낙상 복구",
+          "columns": [
+            "정책",
+            "성공률 (%)",
+            "연산 시간 (µs)",
+            "action rate 표준편차",
+            "관절 가속도 표준편차"
+          ],
+          "rows": [
+            [
+              "Baseline",
+              "90.4 ± 1.90",
+              "519 ± 18.98",
+              "0.197",
+              "21.15"
+            ],
+            [
+              "ImitationNet",
+              "90.0 ± 1.04",
+              "250 ± 3.70",
+              "0.206",
+              "20.91"
+            ],
+            [
+              "ARS",
+              "90.0 ± 0.77",
+              "247 ± 3.54",
+              "0.066",
+              "16.36"
+            ],
+            [
+              "SingleNet",
+              "83.1 ± 0.68",
+              "247 ± 3.64",
+              "0.451",
+              "83.91"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "ARS는 성공률을 높이지 못하며 기준선이 90.4%로 가장 높다. ARS의 이점은 부드러움이다. ==result:action rate 편차는 기준선의 0.197과 ImitationNet의 0.206에 비해 0.066이다==. 모방만으로는 교사의 거친 움직임까지 복사하므로 PPO 항이 중요하다. SingleNet은 가능한 한 빨리 바로 서려 하고 공격적으로 움직여 하드웨어를 손상시킬 수 있다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "table": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 기준선이 거친 이유를 전환으로 설명한다. 두 정책은 목적이 서로 달라 같은 상태에서도 다른 출력을 내므로 selector가 바뀔 때 행동이 튄다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "실제 로봇"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 실제 로봇이 발길질로 넘어졌을 때 두 제어기를 비교한다. ==result:ARS는 모든 관절에서 기준선보다 편차가 낮다==. ==caveat:막대 뒤에 있는 발길질 횟수는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "임의 자세에서 ARS는 다리의 위치에 맞게 적응한다. 앞다리와 뒷다리가 겹치면 앞쪽 scap 관절을 접어 뒷다리가 지나가게 한다. 두 앞다리가 앞으로 뻗어 있으면 이를 이용해 몸 아래에 공간을 만든다. 두 시퀀스 모두에서 로봇은 2.0 s 프레임에 서 있다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 가장 어려운 시작 자세인 등을 대고 누운 상태를 보여준다. 로봇은 모든 scap 관절을 굽혀 공간을 만들고 오른쪽 두 다리로 바닥을 밀어 몸을 굴린 뒤 네 발을 딛고 선다. ==result:3.2 s 프레임에 서 있으며 이는 5 s 제한 안이다==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "5",
+              "page": 9
+            },
+            {
+              "figure": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 발길질로 넘어지는 상황을 보여준다. 로봇은 접촉 중인 두 다리로 몸을 낮춘다. 충격 뒤에는 반대쪽 다리를 들어 뒤집히지 않게 하고 이어서 네 발을 딛고 선다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "6",
+              "page": 9
+            },
+            {
+              "figure": "6",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "3.5",
+          "text": "학습에서 본 적 없는 계단"
+        },
+        {
+          "type": "results",
+          "title": "평지에서만 학습한 뒤 계단에서의 ARS 성공률",
+          "columns": [
+            "단 높이 (m)",
+            "성공률"
+          ],
+          "rows": [
+            [
+              "0.025",
+              "85%"
+            ],
+            [
+              "0.05",
+              "80%"
+            ],
+            [
+              "0.075",
+              "74%"
+            ],
+            [
+              "0.1",
+              "58%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "3.5",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "ARS는 낮은 단에서는 여전히 작동하지만 ==caveat:0.1 m에서는 성공률이 58%로 떨어진다==. 다른 정책은 계단에서 보고되지 않았고 이 시험의 스냅샷은 시뮬레이션에서 얻은 것이다.",
+          "sources": [
+            {
+              "section": "3.5",
+              "figure": "7",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.6",
+          "text": "Ablation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8은 모방 손실을 제거한 결과를 보여준다. ==result:모방 손실이 없으면 단일 네트워크는 저자들의 보상으로 복구를 학습하지 못했다==. 저자들은 local minimum에 빠진 것으로 추정한다. Smith et al.의 방법에 저자들의 관절 속도 제한 보상을 더한 경우도 학습에 실패했다.",
+          "sources": [
+            {
+              "section": "3.6",
+              "figure": "8",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9는 hip torque limit 보상을 제거한 결과를 보여준다. 두 버전 모두 시뮬레이션에서는 복구하지만 ==result:실제 로봇에서는 보상으로 학습한 정책만 일어선다==. 보상이 없으면 로봇은 무게가 앞으로 쏠린 채 일어나 앞쪽 고관절에 과부하를 준다. 요구 토크는 최대 약 165 Nm에 이르며(Fig. 9) 액추에이터 한계는 89.8 Nm다. 보상이 있으면 무게가 먼저 중앙으로 이동하고 네 다리에 분산된다.",
+          "sources": [
+            {
+              "section": "3.6",
+              "figure": "9",
+              "page": 11
+            },
+            {
+              "section": "3.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "평지에서는 네트워크 하나로 충분하지만 다리 충돌은 여전히 풀지 못한다",
+      "kind": "conclusion",
+      "lead": "저자들은 단일 네트워크가 다양한 자세와 외란 뒤에도 로봇을 바로잡고 일으켜 세울 수 있다고 결론짓는다. 모든 경우에 복구하는 것은 아니며 지형에 대해서는 아무것도 알지 못한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "주된 실패 원인은 ==caveat:다리 링크 사이의 간섭==이다. 저자들은 시뮬레이터에서 링크 간 충돌 정보를 효과적으로 쓰지 못했으므로 보상이 이를 억제하지 않는다. 저자들은 Lee et al. (2019)처럼 self-collision 페널티를 쓰면 도움이 되리라 기대한다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "평지를 넘어선 복구를 위해 지형 인식이나 난이도를 점차 높이는 curriculum을 쓸 것을 제안한다. 초기 상태를 더 잘 샘플링하면 학습이 더 효율적일 수 있다. 또한 이 방법이 self-righting과 standing up으로 복구하는 다른 다리 달린 로봇으로 확장될 수 있다고 믿는다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "다중 네트워크 교사에 작은 모방 항을 더하면 저자들의 보상만으로는 학습하지 못한 2단계 과제를 네트워크 하나가 배울 수 있다.",
+    "교사에 비한 이점은 더 높은 성공률이 아니라 부드러움과 추론 두 번 대신 한 번이라는 점이다.",
+    "모방만으로는 교사의 거친 전환을 그대로 물려받으며 이를 부드럽게 만드는 것은 추가한 PPO 목적함수다.",
+    "실제 구동계는 병렬이고 시뮬레이터는 직렬이라면 실제 모터가 받는 토크에 페널티를 주어야 한다. 시뮬레이션의 성공만으로는 이 문제가 드러나지 않았다.",
+    "교사는 여전히 필요하다. 단일 네트워크를 학습시키기 전에 1단계에서 세 네트워크를 먼저 학습시킨다."
+  ],
+  "limitations": [
+    {
+      "text": "로봇이 모든 경우에 복구하지는 못한다. self-collision이 보상에 없기 때문에 다리 링크 사이의 간섭이 두드러진 실패 원인이다.",
+      "by": "author"
+    },
+    {
+      "text": "정책은 proprioception만 사용하고 평지에서만 학습했으며 다른 지형에서의 복구는 향후 과제로 남겨 두었다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 결과는 골라낸 시퀀스다. 시도 횟수, 성공률, 복구 시간 통계는 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "시뮬레이션 시도 횟수와 ± 값의 의미는 보고되지 않았고 부드러움에 쓴 표준편차에는 산포 정보가 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "연산 시간은 519 µs에서 247 µs로 줄지만 100 Hz 정책은 스텝당 10 ms를 쓸 수 있으므로 이 로봇에서의 실질적 이득은 작다.",
+      "by": "reading"
+    },
+    {
+      "text": "계단 시험은 ARS만 대상으로 하고 시뮬레이션에서만 수행했으므로 단일 네트워크가 계층형 제어기보다 일반화를 잘하는지 못하는지 알 수 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table 1은 높이가 원하는 값보다 낮을 때 base height 보상을 1로 주고 Section 2.5는 가중치를 +1.0으로 준다. 이러면 낮은 자세를 유지하는 것에 보상을 주게 되므로 부등호나 부호가 잘못된 것으로 보인다.",
+    "커널 K의 범위는 [0, 0.25)로 서술되어 있지만 수식은 오차가 0일 때 정확히 0.25를 주며 0에는 결코 도달하지 않는다.",
+    "Section 3.6은 Smith et al.의 방법이 이 크기의 로봇에는 비실용적이라 하고 수정판이 학습에 실패했다고 보고한다. 그런데 같은 파이프라인으로 만든 SingleNet은 Table 4에서 83.1%에 도달한다. 두 버전의 차이는 자세히 설명되지 않는다.",
+    "Section 2.6은 무작위 밀기를 힘과 가속도로 서술하면서 크기는 속도인 ±2 m/s로 제시한다.",
+    "Section 3.6은 모방 손실을 뜻하는 자리에 \"limitation loss\"라고 두 번 썼다.",
+    "재정 지원 항목은 외부 지원이 없다고 밝히지만 감사의 글에는 KRIT 과제가 명시되어 있다."
+  ]
+}

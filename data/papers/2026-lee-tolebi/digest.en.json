@@ -1,0 +1,948 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "TOLEBI trains a humanoid walking policy with simulated joint failures, ==new:a joint status estimator learned together with the policy==, and rewards that switch on when faults begin. In simulation, ==result:average success is 0.8127 with a locked joint and 0.5267 with power loss, against 0.0832 and 0.2227 for the baseline==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A biped that loses one leg motor has far less stability margin than a quadruped and can fall at once. Learned fault-tolerant controllers existed mainly for quadrupeds, and model-based ones cover only the faults they model.",
+    "proposal": "The authors mask one joint at a time during reinforcement learning, either locked or without torque. ==new:A GRU estimates online which joint is faulty==, and an extra action shifts the gait phase. Faults, then pushes, are added only once the policy walks well enough.",
+    "validation": "The policy is tested in 4096 parallel Isaac Gym environments and on the humanoid TOCABI, walking on flat ground and descending 9 cm steps. ==result:Average success exceeds the baseline for both fault types==. ==caveat:Success stays at 0.0000 when the hip roll or knee pitch joint loses power==."
+  },
+  "contributions": [
+    "A learning framework for bipedal walking under motor faults, which the authors call ==new:the first learning-based one for bipeds==. It combines simulated failures with a staged curriculum.",
+    "A joint status estimator that is ==new:trained at the same time as the policy==, with no separate training phase.",
+    "A fallibility reward made of trajectory mimicking, contact force tracking and a termination penalty, meant to keep nominal walking intact."
+  ],
+  "terms": [
+    {
+      "term": "Joint locking",
+      "definition": "The actuator is stuck and the joint cannot move. Simulated by a PD torque that holds the joint at its angle at the moment of failure."
+    },
+    {
+      "term": "Power loss",
+      "definition": "The joint moves freely but produces no torque. Simulated by setting its torque command to zero."
+    },
+    {
+      "term": "Joint status vector",
+      "definition": "13 values from the estimator. The first says whether the whole system is healthy; the other 12 give the status of each leg motor. A joint counts as faulty when its output exceeds 0.7."
+    },
+    {
+      "term": "Phase modulation",
+      "definition": "An extra policy action added to the gait phase at each step, so the policy can speed up or slow down parts of the walking cycle."
+    },
+    {
+      "term": "Fallibility rewards",
+      "definition": "The group of three reward terms for faults: trajectory mimicking, contact force tracking and termination penalty. The last two have zero weight before faults are introduced."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The torque-based reinforcement learning policy of Kim et al. (2023), reference [16] in the paper."
+    },
+    {
+      "term": "Success rate",
+      "definition": "Share of episodes in 4096 parallel simulated environments that last at least 20 seconds."
+    },
+    {
+      "term": "RMSE and MBE",
+      "definition": "Root mean square error and mean bias error between commanded and actual base velocity. MBE keeps the sign, so a negative value is a systematic offset in one direction."
+    },
+    {
+      "term": "TOCABI",
+      "definition": "The 100 kg humanoid robot used in the experiments. The policy commands its 12 leg joints."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.21,
+        "x1": 0.916,
+        "y1": 0.415
+      },
+      "what": "The idea in one picture: faults in simulation, then walking with faults on the real robot.",
+      "howToRead": "Left is training in simulation with a motor failure. The arrow is the transfer. Right are the two real tasks, walking straight and descending stairs. The yellow mark is the failed motor.",
+      "finding": "One policy trained with injected faults is used for both real-world tasks.",
+      "originalCaption": "Fig. 1: TOLEBI, A framework for learning fault-tolerant bipedal locomotion. Motor failures are injected during training in simulation to learn a fault-tolerant locomotion policy, and the policy is transferred to the real humanoid robot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.072,
+        "x1": 0.908,
+        "y1": 0.302
+      },
+      "what": "The full pipeline from observation to joint torque, for training and deployment.",
+      "howToRead": "Read left to right. The green GRU turns the observation into 13 joint status values, which join the observation history. The pink policy outputs 12 torques and a phase action. In the dark box one action is masked (red); in the light blue box the actions go straight to the real robot.",
+      "finding": "The estimated joint status is a policy input, and masking happens only in simulation.",
+      "originalCaption": "Fig. 2: Schematic description of the framework TOLEBI (faulT-tOlerant Learning framEwork for Bipedal locomotIon). A joint status estimator processes proprioceptive observations to infer joint status, storing the results in the observation history for policy training. During simulation, motor failure scenarios mask the corresponding actions, enabling robust fault-tolerant policy learning. The trained policy is deployed on the real humanoid robot for fault-tolerant locomotion.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.513,
+        "x1": 0.916,
+        "y1": 0.732
+      },
+      "what": "Vertical foot contact force under a motor failure, without and with the fallibility rewards.",
+      "howToRead": "Left is without the rewards, right is with them. Blue is the right foot and orange the left; the dashed reference lines appear only in the right plot. The lower plots show the gait phase. Compare the height of the spikes at touchdown.",
+      "finding": "==result:The landing spikes of about 2000 N disappear with the rewards==, and the force roughly follows the reference.",
+      "originalCaption": "Fig. 3: Effect of the fallibility rewards. The reward mitigates early-contact impacts under motor failures and reduces impulsive forces that can reach up to 2000 N on the 100 kg robot TOCABI in real-world experiments.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.065,
+        "x1": 0.916,
+        "y1": 0.244
+      },
+      "what": "Base velocity of the real robot while walking straight, healthy and with faults.",
+      "howToRead": "Left is linear velocity, right is angular velocity. The black dashed line is the command. Solid lines are the healthy case and the faults with the proposed method; dotted lines are the same faults without it.",
+      "finding": "==result:With the method the robot keeps moving near 0.3 m/s; without it the velocity stays near or below zero== and the traces end early.",
+      "originalCaption": "Fig. 4: Comparison of linear and angular velocity tracking performance in real-world experiments under different motor failure scenarios. The plots show base linear velocity (left) and base angular velocity (right) over time for the commanded velocity, healthy case, and motor failure cases (locked joint, power loss) with and without the proposed method. The results demonstrate that the proposed approach maintains stable velocity tracking even under motor failures.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.7,
+        "x1": 0.914,
+        "y1": 0.861
+      },
+      "what": "Stair descent under a motor failure, in MuJoCo and on the real robot.",
+      "howToRead": "The top row is MuJoCo and the bottom row is the real robot. Time runs left to right.",
+      "finding": "The robot steps down in both settings. The figure does not say which joint has failed.",
+      "originalCaption": "Fig. 5: Validation of stair descent under motor failure conditions. TOLEBI enables the humanoid robot TOCABI to successfully perform stair descent in both MuJoCo simulation and real-world experiments.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why do bipeds need their own fault-tolerant controller?",
+      "kind": "intro",
+      "lead": "A fault in one leg of a biped quickly leads to a fall, and quadruped solutions do not carry over directly. The paper proposes to learn walking and fault handling together, with an online estimate of joint health.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Disturbances and hardware faults can appear without warning during walking. A quadruped with one weak leg still has three others. A biped does not, so the same fault can cost it its balance.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Model-based controllers include faults explicitly, but they work only for the cases that were modeled. Learned controllers are more flexible, yet hard to predict on unseen data. The authors want to keep the flexibility while making faults part of the training.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the plan: ==new:inject motor faults in simulation, learn one walking policy for a humanoid==, and move it to the real robot TOCABI for flat walking and stair descent.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "Fault tolerance was studied on quadrupeds, not on bipeds",
+      "kind": "related",
+      "lead": "Reinforcement learning already gives robust bipedal walking, and fault-tolerant learning already exists for quadrupeds. The paper joins the two lines.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Earlier fault-tolerant walking falls into two groups:\n\n- **Model-based** methods design alternative gaits for quadrupeds and hexapods, or use posture optimization with whole-body control. They need much manual modeling and scale poorly.\n- **Learning-based** methods use reinforcement learning, meta-learning, curricula, random joint masking or multi-task learning. Most target quadrupeds.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors claim three additions: a fault-tolerant framework for bipeds with a curriculum, ==new:a status estimator trained concurrently with the policy==, and a fallibility reward that keeps nominal walking.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Preliminaries",
+      "heading": "Which failures are covered?",
+      "kind": "background",
+      "lead": "Walking under failure is posed as a Markov decision process that maximizes discounted reward over a finite horizon. Two failures are considered: a joint that cannot move and a joint that cannot produce torque.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Failures come from outside, when something blocks an actuator, or from inside, when electrical or control faults cut power or commands. The paper reduces them to two cases:\n\n- **Joint locking**: the joint is stuck.\n- **Power loss**: the joint is free to move but has no torque.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "TOLEBI - A Fault-Tolerant Learning Framework for Bipedal Locomotion",
+      "heading": "Mask a joint, estimate its status, adapt the gait",
+      "kind": "method",
+      "lead": "The policy receives proprioception plus an estimated joint status and outputs leg torques and a gait phase shift. Faults and pushes are added in stages, and extra rewards discourage hard landings and falls once faults begin.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Overview"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the loop. The estimator reads proprioception and adds its joint status to the observation. A history buffer keeps the latest 10 entries with a stride of 2, which gives the policy short-term memory at low cost. The policy is trained with PPO in Isaac Gym.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Input: a state of 51 values"
+        },
+        {
+          "type": "text",
+          "md": "The state contains:\n\n- base orientation (3)\n- leg joint positions (12) and velocities (12)\n- sine and cosine of the gait phase (2)\n- commanded velocity (3) and base velocity (6)\n- estimated joint status (13)",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 3
+            },
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Failure simulation"
+        },
+        {
+          "type": "text",
+          "md": "In each training iteration, 90% of the environments receive a fault. Locking and power loss are equally likely, and the failed joint is drawn uniformly from the 12 leg joints. ==caveat:Only one joint fails at a time==. Since the policy outputs torque directly, a fault is simulated by overwriting that joint's torque.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_j=\\begin{cases}K_p\\,(q_j^0-q_j)-K_d\\,\\dot q_j, & \\text{if joint locking}\\\\ 0, & \\text{if power loss}\\\\ \\tau_j, & \\text{otherwise}\\end{cases}",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\tau_j",
+              "meaning": "torque command of joint j"
+            },
+            {
+              "symbol": "q_j^0",
+              "meaning": "joint position at the moment of failure"
+            },
+            {
+              "symbol": "q_j,\\ \\dot q_j",
+              "meaning": "current joint position and velocity"
+            },
+            {
+              "symbol": "K_p,\\ K_d",
+              "meaning": "predefined proportional and derivative gains; values not reported"
+            }
+          ],
+          "purpose": "Turns a healthy joint into a locked or powerless one during training."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Joint status estimation"
+        },
+        {
+          "type": "text",
+          "md": "The estimator is a single-layer GRU with a hidden size of 128 and a learning rate of 10⁻⁴. It is trained with a binary cross-entropy loss against the true masking indices, ==new:in parallel with the policy rather than in a separate phase==. An output above 0.7 marks the joint as faulty. ==caveat:It does not tell locking from power loss==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Output: 12 torques and a phase shift"
+        },
+        {
+          "type": "text",
+          "md": "The policy outputs the mean of a Gaussian over 13 actions. Twelve are joint torques. The last one shifts the gait phase, so the policy can change step timing when a motor fails, for example to shorten stance on the weak leg.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "3",
+              "page": 4
+            },
+            {
+              "section": "V-C",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\phi_{t+1}=\\left(\\phi_t+\\frac{\\Delta t}{T_{ref}}+a_{\\delta\\phi,t}\\right)\\bmod 1.0",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\phi_t",
+              "meaning": "gait phase, cycling from 0 to 1"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "time step (not defined in the paper)"
+            },
+            {
+              "symbol": "T_{ref}",
+              "meaning": "reference gait period (not defined in the paper)"
+            },
+            {
+              "symbol": "a_{\\delta\\phi,t}",
+              "meaning": "phase modulation action from the policy"
+            }
+          ],
+          "purpose": "Advances the gait clock at its nominal rate plus a correction chosen by the policy."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Rewards"
+        },
+        {
+          "type": "text",
+          "md": "The total reward adds three groups:\n\n- **Task**: track the commanded velocity and match foot contacts to the gait cycle.\n- **Regulation**: keep the body upright and limit torque, joint motion, contact force and their sudden changes.\n- **Fallibility**: the group for walking with faults, given below.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "table": "I",
+              "equation": "4-6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{fall}=w_q r_q+w_{f,ref}\\,r_{f,ref}+w_T r_T",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "r_q",
+              "meaning": "trajectory mimicking: stay close to the nominal joint trajectory"
+            },
+            {
+              "symbol": "r_{f,ref}",
+              "meaning": "contact force tracking: follow the reference vertical foot force"
+            },
+            {
+              "symbol": "r_T",
+              "meaning": "termination indicator: the episode ends by a fall or self collision"
+            },
+            {
+              "symbol": "w_q",
+              "meaning": "0.35 in both the nominal and the fault phase"
+            },
+            {
+              "symbol": "w_{f,ref}",
+              "meaning": "0.0 in the nominal phase, 0.3 in the fault phase"
+            },
+            {
+              "symbol": "w_T",
+              "meaning": "0.0 in the nominal phase, -100.0 in the fault phase"
+            }
+          ],
+          "purpose": "Keeps a natural gait, softens early foot contacts and punishes falls once faults are active."
+        },
+        {
+          "type": "text",
+          "md": "Two ideas from quadrupeds did not work here. Dropping the mimicking reward produced a crouching gait that did not transfer to the robot. Rewarding a lifted faulty leg would force a biped to hop on the other one.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Curriculum"
+        },
+        {
+          "type": "text",
+          "md": "Early exposure to faults made training unstable, so difficulty grows with the average episode length:\n\n1. Nominal walking without faults.\n2. Above 20 s: motor failures start and the fallibility weights change.\n3. Above 24 s: pushes on the base are added.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Transfer to the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Commands, pushes and base velocity noise are randomized, as are mass, inertia, motor constants, friction, damping and actuation delay. The ranges are in the Appendix.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experimental Results",
+      "heading": "Which faults can it survive, and does it work on the robot?",
+      "kind": "experiment",
+      "lead": "The full method has the highest average success under both fault types and the lowest velocity errors in the ablation. It never survives power loss at the hip roll or knee pitch, and the real-robot evidence is qualitative.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline [16]",
+              "definition": "A torque-based reinforcement learning policy from Kim et al. (2023)."
+            },
+            {
+              "name": "Masking + estimation",
+              "definition": "Policy trained with joint masking and status estimation, but without the curriculum and the fallibility reward."
+            },
+            {
+              "name": "Full (TOLEBI)",
+              "definition": "Masking and estimation plus the curriculum and the fallibility reward."
+            },
+            {
+              "name": "Ablations",
+              "definition": "The full method with one part removed: joint status observation, fallibility rewards, phase modulation or curriculum."
+            },
+            {
+              "name": "Simulated scenarios",
+              "definition": "Healthy, and one failed joint: hip yaw, hip roll, hip pitch, knee pitch, ankle pitch or ankle roll, each locked or without power."
+            },
+            {
+              "name": "Real scenarios",
+              "definition": "TOCABI walking straight at a commanded 0.3 m/s, and descending 9 cm steps. Failed joint and number of trials: not reported."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Success rate: episodes of at least 20 s, over 4096 parallel environments. RMSE and MBE of linear and angular velocity, averaged over the failure scenarios."
+            },
+            {
+              "name": "Training setup",
+              "definition": "Actor and critic with two hidden layers of 256 ReLU units; 4096 environments; 500 Hz simulation and 250 Hz control; episodes up to 32 s; 16,384 samples per iteration; mini-batch size 128; learning rate from 10⁻⁵ to 3 × 10⁻⁶."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Success under simulated failures"
+        },
+        {
+          "type": "results",
+          "title": "Success rate in Isaac Gym",
+          "columns": [
+            "Scenario",
+            "Baseline [16]",
+            "Masking + estimation",
+            "Full (TOLEBI)"
+          ],
+          "rows": [
+            [
+              "Healthy",
+              "0.9893",
+              "0.5237",
+              "0.9624"
+            ],
+            [
+              "Locked: hip yaw",
+              "0.2378",
+              "0.7063",
+              "0.9194"
+            ],
+            [
+              "Locked: hip roll",
+              "0.0000",
+              "0.6956",
+              "0.7974"
+            ],
+            [
+              "Locked: hip pitch",
+              "0.0000",
+              "0.3406",
+              "0.7073"
+            ],
+            [
+              "Locked: knee pitch",
+              "0.1462",
+              "0.4856",
+              "0.8130"
+            ],
+            [
+              "Locked: ankle pitch",
+              "0.0000",
+              "0.2683",
+              "0.6440"
+            ],
+            [
+              "Locked: ankle roll",
+              "0.1150",
+              "0.5398",
+              "0.9951"
+            ],
+            [
+              "Locked: average",
+              "0.0832",
+              "0.5060",
+              "0.8127"
+            ],
+            [
+              "Power loss: hip yaw",
+              "0.6187",
+              "0.8989",
+              "0.9753"
+            ],
+            [
+              "Power loss: hip roll",
+              "0.0000",
+              "0.0000",
+              "0.0000"
+            ],
+            [
+              "Power loss: hip pitch",
+              "0.0000",
+              "0.5647",
+              "0.5784"
+            ],
+            [
+              "Power loss: knee pitch",
+              "0.0000",
+              "0.0000",
+              "0.0000"
+            ],
+            [
+              "Power loss: ankle pitch",
+              "0.0000",
+              "0.5205",
+              "0.6189"
+            ],
+            [
+              "Power loss: ankle roll",
+              "0.7173",
+              "0.7949",
+              "0.9873"
+            ],
+            [
+              "Power loss: average",
+              "0.2227",
+              "0.4632",
+              "0.5267"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 7,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "With a locked joint, ==result:average success rises from 0.0832 for the baseline to 0.8127==. With power loss it rises from 0.2227 to 0.5267. ==caveat:No method survives power loss at the hip roll or knee pitch==, so that average mixes joints that work with joints that always fail.",
+          "sources": [
+            {
+              "section": "V-B",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Masking and estimation alone hurt healthy walking: success is 0.5237. ==result:The curriculum and fallibility reward bring it back to 0.9624==, slightly below the baseline's 0.9893. The two parts are added together, so this table does not separate their effects.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "What each part contributes"
+        },
+        {
+          "type": "results",
+          "title": "Velocity tracking error when one part is removed",
+          "columns": [
+            "Condition",
+            "Linear RMSE [m/s]",
+            "Linear MBE [m/s]",
+            "Angular RMSE [rad/s]",
+            "Angular MBE [rad/s]"
+          ],
+          "rows": [
+            [
+              "Without joint status observation",
+              "0.1795",
+              "-0.0512",
+              "0.2074",
+              "-0.0831"
+            ],
+            [
+              "Without fallibility rewards",
+              "0.1529",
+              "-0.0450",
+              "0.1911",
+              "-0.0799"
+            ],
+            [
+              "Without phase modulation",
+              "0.2190",
+              "-0.1585",
+              "0.1499",
+              "-0.0614"
+            ],
+            [
+              "Without curriculum",
+              "0.2017",
+              "-0.0411",
+              "0.1320",
+              "-0.0559"
+            ],
+            [
+              "Full (TOLEBI)",
+              "0.0833",
+              "-0.0346",
+              "0.1110",
+              "-0.0016"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The full method has a linear RMSE of 0.0833 m/s, against 0.1529 m/s for the best ablation==. Table III and the authors' comments show the following:\n\n- Without phase modulation, the policy cannot shorten stance on the impaired leg. Linear errors are the largest.\n- Without joint status, angular errors are the largest of all ablations. The authors report particularly low performance under healthy conditions.\n- Without the curriculum, the robot does not lift its feet properly even when healthy.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "III",
+              "page": 6
+            },
+            {
+              "section": "V-C",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the effect of the fallibility rewards on landing. Without them, early contacts cause impulses of up to 2000 N on the 100 kg robot. ==result:With them, the highest peak is ~1300 N (Fig. 3)==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Real robot: walking straight"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares runs at a commanded 0.3 m/s. ==result:With the method, the robot keeps walking near the command for the 8 s shown, with a locked joint or with power loss==. Without it, the robot does not move forward steadily, and the traces stop at ~3.8 s and ~2.2 s (Fig. 4). ==caveat:No error values or trial counts are given==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Real robot: stair descent"
+        },
+        {
+          "type": "text",
+          "md": "The robot also descended 9 cm steps with a locked or powerless joint, in MuJoCo and in reality, as shown in Fig. 5. ==result:This worked without any stair-specific training==. ==caveat:A success rate is not reported==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Single faults are handled; several at once are left for later",
+      "kind": "conclusion",
+      "lead": "Joint masking, status estimation and a staged curriculum give a policy that walks with one failed motor and transfers to TOCABI. Multiple simultaneous failures and unstructured terrain remain open.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors conclude that the policy handles joint locking and power loss on the real robot, for straight walking and stair descent. They plan to extend it to several failures at once and to unstructured environments.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            },
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "Which parameters were randomized, and how far?",
+      "kind": "appendix",
+      "lead": "Commands, pushes and sensor noise are randomized together with the robot's physical parameters. Most physical parameters use the range 0.6 to 1.4.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "Randomization ranges (uniform)",
+          "columns": [
+            "Parameter",
+            "Range"
+          ],
+          "rows": [
+            [
+              "Commanded linear velocity x",
+              "[-0.3, 0.6] m/s"
+            ],
+            [
+              "Commanded linear velocity y",
+              "[-0.3, 0.3] m/s"
+            ],
+            [
+              "Commanded angular velocity",
+              "[-0.5, 0.5] rad/s"
+            ],
+            [
+              "Push force",
+              "[50, 250] N"
+            ],
+            [
+              "Push duration",
+              "[0.1, 1] s"
+            ],
+            [
+              "Base linear velocity noise",
+              "[-0.025, 0.025] m/s"
+            ],
+            [
+              "Base angular velocity noise",
+              "[-0.02, 0.02] rad/s"
+            ],
+            [
+              "Link mass",
+              "[0.6, 1.4] kg"
+            ],
+            [
+              "Link inertia",
+              "[0.6, 1.4] kg·m²"
+            ],
+            [
+              "Link center of mass",
+              "[0.6, 1.4] m"
+            ],
+            [
+              "Motor constants",
+              "[0.9, 1.1]"
+            ],
+            [
+              "Joint friction",
+              "[0.6, 1.4] N·m"
+            ],
+            [
+              "Joint damping",
+              "[0.6, 1.4] N·m·s/rad"
+            ],
+            [
+              "Actuation delay",
+              "[0.5, 1.5] ms"
+            ]
+          ],
+          "source": {
+            "section": "Appendix A",
+            "table": "IV",
+            "page": 8
+          }
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Training with faults from the start costs healthy walking. Introducing them only after the policy walks well avoids most of that loss.",
+    "Letting the policy change gait timing matters on a biped: without it, linear tracking error was the largest of all ablations.",
+    "A small GRU supervised by the simulator's own fault labels can be trained alongside the policy, with no separate training phase.",
+    "Quadruped tricks such as dropping the reference motion or lifting the faulty leg do not carry over to a biped.",
+    "With the full method, locked joints are easier to survive on average than powerless ones, though not for every joint. Hip roll and knee pitch without torque remain unsolved."
+  ],
+  "limitations": [
+    {
+      "text": "Only one failed joint at a time is handled; several simultaneous failures are future work.",
+      "by": "author"
+    },
+    {
+      "text": "Walking in unstructured environments is left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "Success is 0.0000 for power loss at the hip roll and knee pitch. The paper does not discuss this for the full method.",
+      "by": "reading"
+    },
+    {
+      "text": "The accuracy and detection delay of the joint status estimator are not reported, so its quality can only be judged through the ablation.",
+      "by": "reading"
+    },
+    {
+      "text": "Real-robot results are single traces and photos. Failed joints, number of trials and failures are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The only outside baseline is a policy that the paper does not describe as trained for faults. No fault-tolerant method adapted from quadrupeds is compared in the tables.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V-C says that removing joint status hurts most under healthy conditions, but Table III averages over failure scenarios and shows no healthy values.",
+    "Section V-C says that removing phase modulation gives the highest MBE of all ablations. This holds for linear velocity only; for angular velocity the largest MBE is without joint status (-0.0831 against -0.0614).",
+    "Section V-D describes a comparison between simulation and real trials in Fig. 4, but the figure and its caption show real-world data only.",
+    "Trajectory mimicking is listed as a fallibility reward for faults, yet Table I gives it the same weight of 0.35 in the nominal phase.",
+    "Table IV gives link mass, inertia and center of mass as [0.6, 1.4] in kg, kg·m² and m. These look like scale factors rather than absolute values; the paper does not clarify."
+  ]
+}

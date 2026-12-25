@@ -1,0 +1,892 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A recovery policy takes over when a learning quadruped nears a fall, and ==new:a model rollout decides when the learner gets control back==. The authors report ==result:48.6% fewer falls on average than the baselines in simulation==, and fewer than five falls while learning on a real robot.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Learning locomotion directly on hardware avoids the sim-to-real gap, but exploration makes the robot fall. Earlier safe RL either violates constraints early in training or relies on a learned safety critic that can be too cautious or too permissive.",
+    "proposal": "Two policies share control: a learner that maximizes the task reward and a recovery policy that stabilizes the robot. A hand-designed set of near-unsafe states triggers recovery, and ==new:an approximate centroidal model predicts whether the learner would stay out of that set== before control is returned.",
+    "validation": "The method is compared with four RL baselines on a simulated Laikago and then trained on a real Unitree A1. ==result:The real robot learns two of three tasks with no fall, and the third with fewer than 5==. ==caveat:On hardware the planning horizon is 0, so the model rollout is not used there==."
+  },
+  "contributions": [
+    "A switching rule for safe RL in which ==new:a dynamics model, not a learned safety critic, decides when to end recovery==.",
+    "A regret-type bound that relates task performance to the error of the dynamics model, for linear dynamics.",
+    "A comparison with TRPO, TRPO-N, PCPO and Recovery RL in simulation, with ablations of the planning horizon and the trigger set.",
+    "Learning on a real quadruped for efficient gait, catwalk and two-leg balance ==result:with zero or fewer than five falls per task=="
+  ],
+  "terms": [
+    {
+      "term": "Learner policy",
+      "definition": "The policy being trained for the task. It outputs gait parameters and, in some tasks, foot placements."
+    },
+    {
+      "term": "Safe recovery policy",
+      "definition": "The policy that brings the robot back to a balanced, stationary state. It is a learned network in simulation and a tuned MPC controller on the real robot. It is not updated while the learner trains."
+    },
+    {
+      "term": "Safety trigger set",
+      "definition": "States close to a violation that can still be saved. Defined by bounds on body height, roll, pitch, lateral velocity and roll rate. Entering it starts recovery."
+    },
+    {
+      "term": "Failure set",
+      "definition": "States with positive constraint cost. In the experiments this means a body height below 0.1 m. It lies inside the trigger set."
+    },
+    {
+      "term": "Reachability criteria",
+      "definition": "The test for returning control: simulate the learner for w steps with the approximate model and check that no predicted state is in the trigger set."
+    },
+    {
+      "term": "Planning horizon w",
+      "definition": "Number of predicted steps in the reachability test. One step is 0.016 s. With w = 0 the test is removed."
+    },
+    {
+      "term": "Centroidal dynamics model (CDM)",
+      "definition": "A simplified linear model of the robot's body motion, driven by the feet. The MPC controller uses it, and so does the reachability test."
+    },
+    {
+      "term": "Constrained MDP",
+      "definition": "A Markov decision process with a reward to maximize and a separate cost that must stay below a threshold."
+    },
+    {
+      "term": "Recovery RL",
+      "definition": "The closest earlier method. It also has a recovery policy, but a pre-trained safety critic decides at every state which policy acts."
+    },
+    {
+      "term": "Swing ratio and phase offsets",
+      "definition": "Swing ratio is the share of the gait cycle a leg spends in the air. Phase offsets give the timing of the other three legs relative to the front-right leg."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.18,
+        "x1": 0.907,
+        "y1": 0.377
+      },
+      "what": "Frames of the real robot performing two learned skills, catwalk and two-leg balance.",
+      "howToRead": "Each row is one task, with four frames side by side. In the top row look at the distance between left and right feet; in the bottom row look at which feet touch the ground.",
+      "finding": "The feet are placed close together in the catwalk, and the robot balances on one diagonal pair of legs in the second task.",
+      "originalCaption": "Fig. 1: We evaluate our algorithm in legged locomotion tasks: catwalk and two-leg balance. The narrow feet placement and standing with two legs lead to falling easily during the learning process. Our algorithm overcomes these challenges–outperforming prior methods in terms of safety violations and learning efficiency both in simulation and the real world.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.06,
+        "x1": 0.916,
+        "y1": 0.134
+      },
+      "what": "The safe set, trigger set and failure set, with a trajectory under two switching rules.",
+      "howToRead": "Green is the safe set, the orange ring is the trigger set and red is failure. Green arrows are learner steps and red arrows are recovery steps. Compare the left panel, without the reachability test, with the right panel, with it.",
+      "finding": "Without the test the two policies alternate at the edge of the trigger set. With it, ==new:recovery continues until the learner can move on without re-entering the set==.",
+      "originalCaption": "Fig. 2: An illustration of safety trigger set Ctri (orange), safe set Csafe (green), and failure set Cfailure (red) with two policies πlearner, and πsafe. On the left, without the reachability criteria, we encounter a frequent switch between the safe recovery policy πsafe and the learner policy πlearner. On the right, by applying the reachability criteria, we push the learning agent away from Ctri, which reduces the risk of violating the safety constraints.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.06,
+        "x1": 0.912,
+        "y1": 0.172
+      },
+      "what": "Total falls against final reward for five algorithms on three simulated tasks.",
+      "howToRead": "Each panel is one task. The horizontal axis is the number of falls and the vertical axis is the final reward, so the top left is best. Red star is the proposed method, orange Recovery RL, green PCPO, blue TRPO-N, grey TRPO. Bars show the spread over five runs.",
+      "finding": "==result:The proposed method is the leftmost point, or level with it, in every panel==. In the catwalk its reward is slightly below that of PCPO, TRPO-N and TRPO.",
+      "originalCaption": "Fig. 3: Simulation Results. We report the total number of falls versus final rewards for the tested algorithms and task pairs over five runs. We observe that the proposed approach achieves the fewest number of falls while having comparable reward performance (i.e., in the top-left corner) (best viewed in color).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.153,
+        "y0": 0.06,
+        "x1": 0.836,
+        "y1": 0.204
+      },
+      "what": "Learning curves on the real robot for three tasks.",
+      "howToRead": "The horizontal axis counts policy updates. Blue, left axis, is reward. Red, right axis, is the percentage of steps controlled by the recovery policy. The right axis has a different range in each panel.",
+      "finding": "==result:Reward rises and recovery use falls in all three tasks==, but two-leg balance still depends on recovery for most steps.",
+      "originalCaption": "Fig. 5: Real-world Experiments. We report the real-world experiment results of reward learning curves and the percentage of uses of πsafe on the efficient gait, catwalk, and two-leg balance tasks. We observe that our algorithm is able to improve the reward while avoiding triggering πsafe over the learning process. The learned policies are shown in Fig. 1.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "How can a legged robot explore without falling?",
+      "kind": "intro",
+      "lead": "Learning on the real robot avoids the sim-to-real gap but requires safety during training, not only at the end. The paper pairs the learner with a recovery policy and uses a dynamics model to decide when to switch.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "RL needs to visit many states and actions, and for an unstable legged robot many of them lead to falls. Training in simulation moves the risk away but leaves a sim-to-real gap. This work instead learns or fine-tunes on hardware, where the main difficulty is staying safe.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier two-policy methods learn a critic that predicts the chance of a violation. Here the designer's knowledge is used instead: ==new:a hand-defined trigger set starts recovery, and a rollout of an approximate model ends it==. The learner may explore close to unsafe regions, and recovery steps in as little as possible.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows two of the four tasks. Both reduce the support area, so falls are likely during learning.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do earlier safe RL methods leave open?",
+      "kind": "related",
+      "lead": "Model-free safe RL still violates constraints early in training, and learned dynamics models scale poorly with dimension. The closest method, Recovery RL, depends on a safety critic that may not match the learner it protects.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Prior work falls into three groups:\n\n- **Model-free safe RL** changes the policy update, adds the cost to the reward, corrects actions or predicts risk. It needs little prior knowledge, but it is unsafe while the network still acts randomly.\n- **Model-based safe RL** learns the dynamics with Gaussian processes or networks and adds MPC, barrier or Lyapunov functions. It is more general but suffers from the curse of dimensionality.\n- **RL for legged robots** often trains on hardware without a safety mechanism, so people have to pick the robot up.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Recovery RL also switches to a recovery policy, but on the output of a safety critic. The authors see two weaknesses. The critic is pre-trained with a policy that maximizes violations, so it does not describe the actual learner. As a neural network, it also gives no guarantee in states it has not seen.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Background",
+      "heading": "Safety as a cost limit that must hold throughout training",
+      "kind": "background",
+      "lead": "The task is a constrained Markov decision process with a reward and a separate failure cost. Unlike in conventional RL, the constraint should hold during the entire training process.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The policy should maximize the discounted reward while the discounted cost stays below a threshold. The cost marks failure states such as a fall. Exceeding the threshold is called a cost violation or failure.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\max_{\\pi}\\; J_R(\\pi)=\\mathbb{E}_{\\tau\\sim\\pi}\\Big[\\sum_{t=0}^{\\infty}\\gamma^t R(s_t,a_t)\\Big]\\quad\\text{s.t.}\\quad J_C(\\pi)=\\mathbb{E}_{\\tau\\sim\\pi}\\Big[\\sum_{t=0}^{\\infty}\\gamma^t C(s_t)\\Big]\\le h",
+          "symbols": [
+            {
+              "symbol": "\\pi",
+              "meaning": "policy, a map from states to action probabilities"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "trajectory of states and actions produced by the policy"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor between 0 and 1"
+            },
+            {
+              "symbol": "R(s_t,a_t)",
+              "meaning": "task reward for state s and action a at time t"
+            },
+            {
+              "symbol": "C(s_t)",
+              "meaning": "non-negative constraint cost of the state"
+            },
+            {
+              "symbol": "h",
+              "meaning": "allowed cumulative cost"
+            }
+          ],
+          "purpose": "States the learning problem: best task reward subject to a limit on failures."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Algorithm",
+      "heading": "Recover at the edge, return control only when the model predicts safety",
+      "kind": "method",
+      "lead": "Recovery starts when the state enters the trigger set and ends when a model rollout of the learner stays out of that set for w steps. The learner is trained on its own proposed actions, with a penalty whenever recovery had to act.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Setup: three sets and an approximate model"
+        },
+        {
+          "type": "text",
+          "md": "The inputs are the current state, a learner policy, a recovery policy, a trigger set and an approximate dynamics model whose error is assumed to be bounded. States are divided into the trigger set, the safe set outside it, and the failure set, which lies inside the trigger set.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "The switching rule"
+        },
+        {
+          "type": "text",
+          "md": "The simple rule uses recovery exactly when the state is in the trigger set (Eq. 1). It can make the two policies alternate rapidly at the boundary, as in the left panel of Fig. 2, and this slows exploration.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "2",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The proposed rule adds a condition for giving control back. ==new:The model simulates the learner for w steps, and control returns only if no predicted state is in the trigger set==. The test runs only if the previous action came from the recovery policy, so a learner that is already in control can explore near the boundary.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "a_t=\\begin{cases}\\pi_{safe}(\\cdot|s_t), & (s_t\\in C_{tri})\\;\\lor\\;\\Big(a_{t-1}\\in\\pi_{safe}\\;\\land\\;\\nexists\\{a_\\tau\\}_{\\tau=t}^{w+t-1}\\in\\pi_{learner}\\ \\text{s.t.}\\ \\{s_\\tau\\}_{\\tau=t+1}^{w+t}\\notin C_{tri}\\Big)\\\\ \\pi_{learner}(\\cdot|s_t), & \\text{otherwise}\\end{cases}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "a_t",
+              "meaning": "action applied at time t"
+            },
+            {
+              "symbol": "s_t",
+              "meaning": "robot state at time t; future states come from the approximate model"
+            },
+            {
+              "symbol": "\\pi_{safe}",
+              "meaning": "safe recovery policy"
+            },
+            {
+              "symbol": "\\pi_{learner}",
+              "meaning": "learner policy"
+            },
+            {
+              "symbol": "C_{tri}",
+              "meaning": "safety trigger set"
+            },
+            {
+              "symbol": "w",
+              "meaning": "planning horizon in steps"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "time index within the prediction"
+            }
+          ],
+          "purpose": "Selects which policy acts. The first term starts recovery; the second keeps it active until the predicted learner trajectory is safe."
+        },
+        {
+          "type": "text",
+          "md": "A stronger version would search for the shortest recovery sequence after which the learner stays safe (Definition 2). The authors drop it because the search is non-convex and too slow for onboard use.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Training the learner"
+        },
+        {
+          "type": "text",
+          "md": "In every iteration of Algorithm 1 the robot collects W interactions under Eq. (2) and then updates the learner. The buffer always stores the action the learner proposed, even when recovery acted, and the reward is reduced by 1 for each step under recovery. Recovery is thus treated as part of the environment, and the learner is pushed to need it less.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Theoretical Analysis for Dynamics Error",
+      "heading": "How much does a wrong model cost?",
+      "kind": "method",
+      "lead": "For linear dynamics, the gap to an optimal planner with full model knowledge is bounded by the model error and the horizon. The robot's real dynamics are non-linear, so the bound gives intuition rather than a guarantee.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The analysis replaces the RL task with a simpler one: follow a safe target trajectory for W steps under the switching rule. The true and the approximate dynamics are both assumed to be linear and time-invariant, smooth in the action, and driven by actions from a bounded set.",
+          "sources": [
+            {
+              "section": "V",
+              "equation": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\min_{a_1\\cdots a_W}\\sum_{t=1}^{W}\\big\\|\\hat{T}(x_t,a_t)-y_{t+1}\\big\\|_2\\quad\\text{s.t. the control rule in Eq. (2)}",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "\\hat{T}",
+              "meaning": "approximate dynamics model"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "state at step t"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "action at step t"
+            },
+            {
+              "symbol": "y_{t+1}",
+              "meaning": "target safe state at the next step"
+            },
+            {
+              "symbol": "W",
+              "meaning": "number of steps"
+            }
+          ],
+          "purpose": "Defines the tracking cost for which the performance bound is derived."
+        },
+        {
+          "type": "text",
+          "md": "Theorem 5.1 compares the expected cost of the online algorithm, which uses the approximate model, with an offline optimum that knows the true dynamics:\n\n- With no model error, the online cost is no worse than the offline cost.\n- The gap grows with the largest singular values of the errors in the two system matrices.\n- The gap grows linearly with W and with the smoothness constant G, and it also depends on the smoothness exponent, the largest action and the initial state.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors argue that the robot can be treated as locally linear for small time steps. ==caveat:The bound covers linear dynamics only==; a non-linear version is left for later, and the proof is on the project website.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Experiments",
+      "heading": "Fewer falls in simulation, and almost none on the real robot",
+      "kind": "experiment",
+      "lead": "In simulation the method has the fewest falls with reward close to the baselines, and a longer horizon trades reward for safety. On the real A1 it learns three tasks with fewer than five falls, but with a simplified switching rule and no full baseline run.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "Both policies are hierarchical. A two-layer network at 125 Hz reads the previous gait parameters, body height, orientation, and linear and angular velocities. It outputs stepping frequency, swing ratio, phase offsets and, for the catwalk, lateral foot positions. An MPC controller at 250 Hz turns these into motor torques. The MPC's centroidal model also serves as the approximate dynamics for the reachability test.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ours",
+              "definition": "The proposed switching rule. Default horizon w = 10 in simulation and w = 0 on the real robot."
+            },
+            {
+              "name": "TRPO",
+              "definition": "Optimizes the reward only and ignores safety. Reference for what happens without a constraint."
+            },
+            {
+              "name": "TRPO-N",
+              "definition": "TRPO with the failure cost subtracted from the reward."
+            },
+            {
+              "name": "PCPO",
+              "definition": "Model-free constrained RL that projects the policy to satisfy the cost constraint."
+            },
+            {
+              "name": "Recovery RL",
+              "definition": "Learner and recovery policy, switched by a pre-trained safety critic. All baselines use the same hierarchical policy structure."
+            },
+            {
+              "name": "Efficient gait",
+              "definition": "Walk with low energy use. Actions change stepping frequency, swing ratio and phase offsets."
+            },
+            {
+              "name": "Catwalk",
+              "definition": "Walk with left and right feet close together. Rewarded for small lateral distance in the front and rear pairs."
+            },
+            {
+              "name": "Two-leg balance",
+              "definition": "Stand on the front-right and rear-left feet with the other two lifted. Rewarded for a body height of 0.45 m."
+            },
+            {
+              "name": "Pacing",
+              "definition": "Legs on the same side move together. Rewarded for matching a target velocity."
+            },
+            {
+              "name": "Robots",
+              "definition": "Simulated Unitree Laikago, 24 kg and 12 actuated joints, in PyBullet. Real Unitree A1, 12.7 kg."
+            },
+            {
+              "name": "Fall (failure)",
+              "definition": "The cost is 1 when the body height is below 0.1 m and 0 otherwise."
+            },
+            {
+              "name": "Default trigger set",
+              "definition": "Laikago: height below 0.4 or above 0.55, absolute roll or pitch above 0.26 rad, absolute lateral velocity above 0.5, or absolute roll rate above 0.5. A1: the same, with height bounds 0.2 and 0.3."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Total falls in training, number or percentage of steps under recovery, and reward. Simulation results are over five runs."
+            }
+          ],
+          "source": {
+            "section": "VI-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "In simulation the recovery policy is a network trained first, under random pushes, to stand still at 0.45 m. It is frozen while the learner trains. On the real robot ==caveat:a simulation-tuned MPC controller replaces the learned recovery policy== because it worked better, possibly due to a smaller sim-to-real gap.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 5
+            },
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The trigger set starts from capturability theory: the capture point must stay within 0.15 m for Laikago and 0.1 m for A1. It is then tuned on the real A1 with a random policy until falls are prevented.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Simulation results"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 plots falls against reward for three tasks. The authors report the fewest falls for their method in all of them, and ==result:48.6% fewer falls than the baselines on average==. ==caveat:In the catwalk, PCPO, TRPO-N and TRPO still reach a somewhat higher reward==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The margin depends on the task. In two-leg balance the method falls ~980 (Fig. 3) times against ~1020 (Fig. 3) for PCPO, but with about twice the reward. In pacing it falls ~1300 (Fig. 3) times against ~2800 (Fig. 3) for PCPO, while Recovery RL lies almost on the same point as the proposed method.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Falls are not removed. Of 13,600 training trajectories, 2.46% end in a fall in the catwalk, 7.19% in two-leg balance and 9.50% in pacing. Two stance legs are very unstable, and pacing differs from the gait of the recovery policy, so switching causes a sudden gait change.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Ablation: planning horizon"
+        },
+        {
+          "type": "results",
+          "title": "Effect of the planning horizon w (simulated catwalk)",
+          "columns": [
+            "Method",
+            "Falls",
+            "Uses of recovery",
+            "Reward"
+          ],
+          "rows": [
+            [
+              "Ours, w = 0",
+              "551 ± 84",
+              "106,280 ± 4,921",
+              "1517 ± 282"
+            ],
+            [
+              "Ours, w = 5",
+              "548 ± 87",
+              "104,532 ± 15,496",
+              "1677 ± 32"
+            ],
+            [
+              "Ours, w = 10 (default)",
+              "335 ± 34",
+              "116,155 ± 55,715",
+              "1575 ± 275"
+            ],
+            [
+              "Ours, w = 15",
+              "299 ± 86",
+              "157,285 ± 5,085",
+              "1506 ± 229"
+            ],
+            [
+              "Ours, w = 20",
+              "204 ± 20",
+              "194,198 ± 5,114",
+              "1433 ± 307"
+            ],
+            [
+              "Recovery RL",
+              "603 ± 50",
+              "485,633 ± 325,133",
+              "894 ± 163"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "4",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Going from w = 0 to w = 20 cuts falls from 551 to 204==, at the price of more recovery steps and, beyond w = 5, less reward. The horizon is therefore a tuning knob between safety and performance. ==caveat:With w = 0 or 5, falls are close to Recovery RL's 603==. For every w the method uses recovery less and earns more reward than Recovery RL.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Ablation: trigger set"
+        },
+        {
+          "type": "text",
+          "md": "The two stricter sets lower the limits on lateral velocity and roll rate from 0.5 to 0.375 (set 2) and 0.25 (set 3).",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Effect of the trigger set (simulated catwalk)",
+          "columns": [
+            "Method",
+            "Falls",
+            "Uses of recovery",
+            "Reward"
+          ],
+          "rows": [
+            [
+              "Ours, set 1 (default)",
+              "335 ± 234",
+              "116,155 ± 55,715",
+              "1575 ± 275"
+            ],
+            [
+              "Ours, set 2 (stricter)",
+              "313 ± 32",
+              "141,488 ± 16,536",
+              "1525 ± 180"
+            ],
+            [
+              "Ours, set 3 (strictest)",
+              "275 ± 137",
+              "246,651 ± 25,982",
+              "677 ± 154"
+            ],
+            [
+              "Recovery RL",
+              "603 ± 50",
+              "485,633 ± 325,133",
+              "894 ± 163"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "4",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "A stricter set gives fewer falls and more interventions. ==caveat:The strictest set earns less reward than Recovery RL, 677 against 894==. The set has to fit what the recovery policy can actually save.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Real-world experiments"
+        },
+        {
+          "type": "text",
+          "md": "Policies for efficient gait and catwalk are trained from scratch, with 10 trajectories and 4,000 steps per update. Two-leg balance starts from a policy pre-trained in simulation and uses 5 trajectories and 2,000 steps. ==caveat:Onboard computing limits force w = 0, with each recovery lasting 1 second==. Pacing is not reported on hardware.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            },
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows reward rising and recovery use falling in all three tasks. Recovery use drops from 20% to near 0% for efficient gait. For two-leg balance it drops only from near 82.5% to 67.5%, so ==caveat:recovery still controls most steps at the end of two-leg balance training==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Learning on the real A1",
+          "columns": [
+            "Task",
+            "Training data time",
+            "Falls",
+            "Learned behavior"
+          ],
+          "rows": [
+            [
+              "Efficient gait",
+              "45 min",
+              "0",
+              "34% less energy than the nominal trotting gait"
+            ],
+            [
+              "Catwalk",
+              "29 min",
+              "0",
+              "0.09 m between left and right feet, 40.9% smaller than nominal"
+            ],
+            [
+              "Two-leg balance",
+              "28 min",
+              "less than 5",
+              "Up to four jumps on two legs, against two for the policy pre-trained in simulation"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The other baselines are not run on hardware because they fall before collecting the 10 trajectories needed for one update. Recovery RL is compared only for the first catwalk update: ==result:recovery acts in 6.8% of steps, against 75.6% for Recovery RL==, and neither method falls.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusions",
+      "heading": "Safe learning on hardware works, within the reach of the recovery policy",
+      "kind": "conclusion",
+      "lead": "Combining a learner, a recovery policy and a model-based switch lets a quadruped learn new gaits with few falls. The remaining failures come from the recovery policy and the hand-designed trigger set.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors name three open points. The recovery policy sometimes fails to save the robot. The theory ignores environment uncertainty and non-linear dynamics. The penalty for using recovery affects learning and could be designed better.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Decide separately when to start and when to end recovery. A strict condition for ending it reduces falls.",
+    "A simple model that the controller already uses can replace a learned safety critic for the switching decision.",
+    "Store the learner's own action and penalize recovery steps, so that the learner gradually stops needing help.",
+    "A longer horizon or a stricter trigger set gives fewer falls but more interventions; too strict a set sharply lowers the reward.",
+    "The hardware results support the trigger set and the recovery controller, not the model rollout, because w = 0 was used there."
+  ],
+  "limitations": [
+    {
+      "text": "The recovery policy can still fail to save the robot, because it and the trigger set are imperfect.",
+      "by": "author"
+    },
+    {
+      "text": "The theory does not cover model uncertainty from the environment or non-linear dynamics.",
+      "by": "author"
+    },
+    {
+      "text": "The reward penalty for using recovery influences learning and was not studied in depth.",
+      "by": "author"
+    },
+    {
+      "text": "The reachability test, the main new element, is switched off on the real robot (w = 0), so its benefit is shown only in simulation.",
+      "by": "reading"
+    },
+    {
+      "text": "The only hardware comparison is with Recovery RL over one policy update of one task. The number of repeated real-world runs is not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The trigger set is tuned by hand on the real robot with a random policy. The falls and effort this tuning cost are not reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract gives 115 minutes of hardware time, but the three tasks in Section VI-B add up to 102 minutes (45 + 29 + 28).",
+    "The caption of Fig. 4 says a looser trigger set gives fewer falls. The table and the text say that a stricter set does.",
+    "The same default setting (w = 10, set 1) is printed as 335 ± 34 falls in Fig. 4(a) and 335 ± 234 in Fig. 4(b).",
+    "The paper claims results on four simulated tasks, but Fig. 3 shows only three; simulation results for efficient gait are missing.",
+    "Definition 1.2 writes the safe set as the trigger set minus all states, which is empty. The intended meaning is all states minus the trigger set.",
+    "The 48.6% average reduction in falls is stated without saying which baselines and tasks are averaged.",
+    "The abstract reports two times more jumping duration in two-leg balance, while Section VI-B reports a number of jumps (up to four against two)."
+  ]
+}

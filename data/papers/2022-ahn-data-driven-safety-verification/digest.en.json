@@ -1,0 +1,825 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "The framework embeds the current state and the upcoming desired trajectory in a 2D map and reads a safety probability from a grid cell, ==new:both before and during execution==. For simulated Atlas reaching, ==result:the predictions agree with the closed-loop outcome for 982 of 1000 targets; the text reports 95.2% for safe and 98.7% for unsafe targets==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A planner for a legged robot needs to know whether the robot, with its real controller, will stay safe while tracking a trajectory. Funnel, reachability and tube-based methods need tractable dynamics, which hybrid, high-dimensional robots with optimization-based controllers do not offer.",
+    "proposal": "Trajectories simulated with a nominal model are cut into segments, scored for unsafety and embedded in a low-dimensional grid. Each cell stores a belief of being safe, a belief of being unsafe and an uncertainty. ==new:Data from the real system then corrects the cells where the nominal model was wrong==.",
+    "validation": "The framework is tested on Laikago balancing under ball impacts and on Atlas reaching to a bookshelf. ==result:On Laikago the predicted safety stays above the 0.6 threshold after a small impact and falls below it after a large one==, which triggers a recovery step. ==caveat:The Laikago \"real system\" is itself a simulation, and the reality gap is created by deliberately altering the nominal model==."
+  },
+  "contributions": [
+    "A safety assessment function that ==new:predicts safety from the current state and the upcoming desired trajectory==, learned from rollouts without an analytic closed-loop model.",
+    "A distance between trajectory segments that ==new:adds a difference in unsafety score to the dynamic time warping distance==, so that safe and unsafe segments separate in the embedding.",
+    "An online adaptation step that ==new:addresses the sim-to-real gap==: a Gaussian process estimates where the nominal model is unreliable, and real data are fused with the prior.",
+    "Two uses of the prediction: triggering a recovery step on a quadruped, and letting a humanoid refuse a command it cannot carry out safely."
+  ],
+  "terms": [
+    {
+      "term": "Safety assessment input",
+      "definition": "The current state joined with the desired outputs over the next H steps. It is what the safety function takes as input."
+    },
+    {
+      "term": "Safety assessment horizon (H)",
+      "definition": "How far ahead the function looks. It depends on the task and can differ from the planning horizon: 10 steps for Laikago and 30 for Atlas."
+    },
+    {
+      "term": "Safe set",
+      "definition": "The user-defined set of states that count as safe, for example base projection inside the support polygon and base height within bounds."
+    },
+    {
+      "term": "Basic belief assignment (BBA)",
+      "definition": "Three numbers from belief function theory that sum to 1: belief in safe, belief in unsafe, and uncertainty. The empty BBA (0, 0, 1) means that no estimate can be made."
+    },
+    {
+      "term": "Unsafety score",
+      "definition": "0 for a segment of a safe episode. For an unsafe episode it approaches 1 as the segment gets closer to the failure."
+    },
+    {
+      "term": "Nominal system",
+      "definition": "The simulated model used for offline training. Its variables carry a tilde."
+    },
+    {
+      "term": "Real system",
+      "definition": "The system that supplies feedback data online. Its variables carry an overline. For Laikago it is another simulation."
+    },
+    {
+      "term": "Dynamic time warping (DTW)",
+      "definition": "A distance between two time series that allows them to be stretched in time. Here it compares tracking error signals."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "A method that places similar data points close together in a low-dimensional space. It gives no mapping for new points, so a neural network is trained to reproduce it."
+    },
+    {
+      "term": "Discrepancy function",
+      "definition": "A Gaussian process regression model over the embedding. It predicts how much the unsafety scores of the real and nominal systems differ."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.248
+      },
+      "what": "The full framework, from data collection to the safety assessment function.",
+      "howToRead": "The orange band is the offline stage with nominal data, the blue band is the online stage with real data. Follow the arrows left to right; both bands end in the green safety function. Many arrow labels are equation numbers; others name a method, such as t-SNE, or an action, such as update.",
+      "finding": "Real data act in two ways: they change the uncertainty of the prior through the discrepancy function, and they form their own estimate that is fused with the prior.",
+      "originalCaption": "Fig. 2. The safety assessment function is initialized through offline process using trajectory data from the nominal system, and then updated through the online adaptation process using trajectory data from the real system to reduce a sim-to-real gap.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.492,
+        "y1": 0.261
+      },
+      "what": "The offline stage step by step.",
+      "howToRead": "Read each column from top to bottom, then move right: data generation, embedding, prior estimate. In the scatter panels blue is safe and red is unsafe. In the last grid the colour is the belief in safe, from 0 (red) to 1 (blue).",
+      "finding": "Mixed segments become two separate groups after the embedding, and each grid cell then receives a belief.",
+      "originalCaption": "Fig. 3. Detailed view of the offline initialization process.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.492,
+        "y1": 0.333
+      },
+      "what": "The online adaptation stage step by step.",
+      "howToRead": "The left column collects real rollouts and replays each one with the nominal system (green curve). The middle column builds the feedback estimate. The right column learns the reality gap, updates the prior and ends with the fused grid.",
+      "finding": "The same start state and desired trajectory are run on both systems, so a difference in unsafety score measures the reality gap directly.",
+      "originalCaption": "Fig. 4. Detailed view of the online adaptation process.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.332
+      },
+      "what": "The learned 2D safety map for Laikago before and after online adaptation.",
+      "howToRead": "The orange panel is the offline result, the blue panels are the first and fourth updates. Scatter plots show embedded segments, blue safe and red unsafe. Grids show the belief in safe, from 0 (red) to 1 (blue). The two smooth maps are the mean and standard deviation of the Gaussian process. The pink circle marks one cell to follow.",
+      "finding": "Safe and unsafe segments form separate clusters. The circled cell loses belief in safety where real and nominal behavior disagree.",
+      "originalCaption": "Fig. 5. Offline initialization (left) and online adaptation (right) of safety assessment function during Laikago's balancing task. The online adaptation process occurs once every 40 feedback data sets are collected. For the online adaptation phase, only the first and the fourth iterations are illustrated.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.375,
+        "x1": 0.915,
+        "y1": 0.623
+      },
+      "what": "One Laikago balancing run with two ball impacts and a recovery step.",
+      "howToRead": "The top row shows snapshots (a) to (e). Below, from left to right: base height, predicted safety probability with the threshold as a red dashed line, and the path of the input through the 2D map. The letters mark the same moments in all panels.",
+      "finding": "The prediction stays above the threshold after the first ball and drops to ~0 at the second (Fig. 6), which starts the recovery step.",
+      "originalCaption": "Fig. 6. (top) Snapshots of Laikago balancing (a)-(d) and taking a recovery step (e). (bottom) Receding horizon safety prediction over time and throughout the low-dimensional space. The robot is initialized at k = 0 and is perturbed by the balls twice (at k = 15 and k = 42).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.061,
+        "x1": 0.915,
+        "y1": 0.184
+      },
+      "what": "Atlas answering reach commands in front of a bookshelf.",
+      "howToRead": "The upper speech bubbles are the human's commands and the lower ones are the robot's answers. Part (a) is one accepted command. Part (b) is a sequence from refusal to success.",
+      "finding": "Atlas refuses to reach the red can from its first position, and accepts the same command after moving left by 0.5 m.",
+      "originalCaption": "Fig. 7. Snapshots of Atlas reaching (a) the blue box and (b) the red can. In these human-robot interaction scenarios, the human tells the robot which object to reach.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.241,
+        "x1": 0.492,
+        "y1": 0.381
+      },
+      "what": "Reachable regions of the left hand, and a confusion matrix over 1000 targets.",
+      "howToRead": "In (a) the orange outline is the proposed function and the blue outline is inverse kinematics only, on the plane x = 0.7 m. In (b) columns are the prediction and rows are what happened in closed loop. The dangerous error is the \"miss\" cell: predicted safe, actually unsafe.",
+      "finding": "The proposed region is smaller because it also excludes collisions and falls. 7 of the 1000 targets were unsafe but predicted safe.",
+      "originalCaption": "Fig. 8. (a) Reachable regions of Atlas' left hand computed by our safety assessment function (orange boundary) and by a simple inverse kinematics-based reachability method (blue boundary) from nominal pose shown in Fig. 7. (b) Safety assessment function predictions based on 1000 randomly sampled targets and the resulting closed-loop behaviors.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is it hard to check that a legged robot's plan is safe?",
+      "kind": "intro",
+      "lead": "Existing safety verification either needs simple dynamics or checks a plan only before it is executed. The paper learns a safety probability from rollouts, so the controller can be complex and the check can continue during motion.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "A plan is safe only if the robot, stabilized by its actual controller, stays within its constraints while tracking it. The check should be accurate without being too conservative.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier work leaves different gaps:\n\n- Funnels, Hamilton-Jacobi reachability and contraction theory bound the tracking error, but they are costly and limited to a small class of systems.\n- Tube-based MPC has been applied to bipedal walking with a linear pendulum model and a simple controller. Tubes for complex hybrid systems are hard to compute.\n- Learned tubes work from data, but data efficiency and the sim-to-real gap were not addressed.\n- Bayesian optimization and learned policies tune planners on the closed-loop system, but they judge safety only at planning time.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The closest work is that of Zhou et al. [14], which learns a low-dimensional map of the region of attraction of an autonomous system. There the initial state alone decides safety. ==new:Here the system follows an external desired trajectory, so the trajectory becomes part of the input==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Problem Statement",
+      "heading": "What exactly should be predicted?",
+      "kind": "background",
+      "lead": "The goal is the probability that all future states stay in a user-defined safe set, given the current state and the next H desired outputs. The closed-loop dynamics have no analytic form, so this function is learned from data.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The robot is a discrete-time system with state, input and disturbance. A planner gives a desired output trajectory over T steps and a tracking controller follows it. Together they form the closed-loop system whose safety is in question.",
+          "sources": [
+            {
+              "section": "II",
+              "equation": "1-3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "At every time step the safety assessment input joins the measured state with the desired outputs of the next H steps. The function Γ maps this input to a probability between 0 and 1. H should cover the part of the motion that decides safety; for cyclic walking, one stepping cycle is enough.",
+          "sources": [
+            {
+              "section": "II",
+              "equation": "4-5",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The real dynamics are not known exactly. A nominal system is assumed to be available for simulation.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Framework Overview",
+      "heading": "A 2D safety map, first simulated, then corrected",
+      "kind": "method",
+      "lead": "Safety inputs are embedded in a low-dimensional grid, and each cell stores how strongly its inputs are believed to be safe. Nominal simulations fill the grid offline, and real rollouts correct it online.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the two stages. Each cell holds a belief in safe, a belief in unsafe and an uncertainty, which sum to 1. To assess a new input, the framework finds its cell and returns the belief in safe.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The nominal simulation is cheap but inaccurate. The online stage therefore compares real and nominal behavior, lowers trust in the prior where they differ, and adds an estimate made from real data alone.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Offline Initialization of Safety Assessment Function",
+      "heading": "How is the map built from nominal simulations?",
+      "kind": "method",
+      "lead": "Simulated episodes are cut into segments, scored for unsafety, and embedded so that segments with similar errors and similar safety lie together. A neural network learns this embedding for new inputs, and every grid cell gets a prior belief.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Data generation and embedding"
+        },
+        {
+          "type": "text",
+          "md": "Planner parameters are drawn at random and the nominal closed-loop system is simulated, as shown in Fig. 3. An episode ends when the state leaves the safe set. Each rollout is split into segments of length H, stored with their start state, desired trajectory and unsafety score.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "equation": "6",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\lambda}^{i}=\\begin{cases}0, & \\text{if the } i\\text{th trajectory is safe}\\\\ \\gamma^{R(i)}, & \\text{otherwise}\\end{cases}",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\lambda}^{i}",
+              "meaning": "unsafety score of segment i, from the nominal system"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor between 0 and 1"
+            },
+            {
+              "symbol": "R(i)",
+              "meaning": "time steps from the start of segment i to the end of its episode"
+            }
+          ],
+          "purpose": "Scores how much a segment contributes to a failure. Segments close to the failure score higher."
+        },
+        {
+          "type": "text",
+          "md": "Segments are then compared in pairs. Dynamic time warping measures how similar their tracking errors are. Safe and unsafe segments can still have similar errors, so ==new:the distance also includes the difference between their unsafety scores==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "8",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\Omega}^{ij}=\\frac{\\tilde{w}^{ij}}{\\tilde{w}_{\\max}}+\\delta_{\\tilde{\\lambda}}\\left|\\tilde{\\lambda}^{i}-\\tilde{\\lambda}^{j}\\right|",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\Omega}^{ij}",
+              "meaning": "distance between segments i and j"
+            },
+            {
+              "symbol": "\\tilde{w}^{ij}",
+              "meaning": "dynamic time warping distance between their tracking error signals"
+            },
+            {
+              "symbol": "\\tilde{w}_{\\max}",
+              "meaning": "largest dynamic time warping distance in the data"
+            },
+            {
+              "symbol": "\\delta_{\\tilde{\\lambda}}",
+              "meaning": "weight of the unsafety term"
+            },
+            {
+              "symbol": "\\tilde{\\lambda}^{i},\\tilde{\\lambda}^{j}",
+              "meaning": "unsafety scores of the two segments"
+            }
+          ],
+          "purpose": "Defines which segments count as close, so that the embedding groups them by both error and safety."
+        },
+        {
+          "type": "text",
+          "md": "t-SNE turns these distances into low-dimensional points. A deep neural network Ψ is trained to reproduce the points from the safety assessment inputs, which allows new inputs to be placed on the map. The network architecture is not reported.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Prior belief of each cell"
+        },
+        {
+          "type": "text",
+          "md": "Each segment gets a belief from its unsafety score λ and a preset uncertainty μ: safe = (1 − μ)(1 − λ), unsafe = (1 − μ)λ. The beliefs in one cell are merged with a fusion operator taken from [14], in which segments with low uncertainty count more. A cell with too few segments stays at the empty belief (0, 0, 1), so its safety value is 0.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "9-11",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Online Adaptation of Safety Assessment Function",
+      "heading": "How does real data correct the map?",
+      "kind": "method",
+      "lead": "Each real rollout is repeated in the nominal simulation, and the difference in unsafety score shows where the prior cannot be trusted. Real data also form their own estimate, which outweighs the prior as more data arrive.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Learning where the nominal model is wrong"
+        },
+        {
+          "type": "text",
+          "md": "As shown in Fig. 4, the real rollout and its nominal copy share the same start state and desired trajectory. A Gaussian process learns the difference between their unsafety scores over the 2D map. Its mean then resets the uncertainty of nearby nominal segments.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "equation": "12",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tilde{\\mu}^{i}=\\begin{cases}\\tilde{\\mu}_{\\min}+m(\\tilde{y}^{i})\\,(1-\\tilde{\\mu}_{\\min}), & \\text{if } \\sigma(\\tilde{y}^{i})\\le\\sigma_{\\text{thre}}\\\\ \\tilde{\\mu}_{\\text{ini}}, & \\text{otherwise}\\end{cases}",
+          "number": "13",
+          "symbols": [
+            {
+              "symbol": "\\tilde{\\mu}^{i}",
+              "meaning": "uncertainty of nominal segment i"
+            },
+            {
+              "symbol": "\\tilde{\\mu}_{\\min}",
+              "meaning": "smallest uncertainty allowed, set below the initial value"
+            },
+            {
+              "symbol": "\\tilde{\\mu}_{\\text{ini}}",
+              "meaning": "initial uncertainty of the nominal data"
+            },
+            {
+              "symbol": "\\tilde{y}^{i}",
+              "meaning": "position of segment i in the low-dimensional space"
+            },
+            {
+              "symbol": "m,\\ \\sigma",
+              "meaning": "mean and standard deviation predicted by the Gaussian process"
+            },
+            {
+              "symbol": "\\sigma_{\\text{thre}}",
+              "meaning": "largest standard deviation at which the prediction is used"
+            }
+          ],
+          "purpose": "Raises the uncertainty of the prior where real and nominal behavior differ and lowers it where they agree. Where the Gaussian process is unsure, the initial value is kept."
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Feedback estimate and fusion"
+        },
+        {
+          "type": "text",
+          "md": "Real segments are taken as certain, so their individual uncertainty is 0. In each cell their beliefs are averaged. The cell's own uncertainty starts at β and decays exponentially at rate α with the number of feedback data.",
+          "sources": [
+            {
+              "section": "V-B",
+              "equation": "14-15",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "B_{v}=\\begin{cases}F\\left(\\{\\tilde{B}_{v},\\overline{B}_{v}\\}\\right), & \\text{if } \\overline{B}_{v}\\neq B_{\\emptyset}\\\\ \\tilde{B}_{v}, & \\text{otherwise}\\end{cases}",
+          "number": "16",
+          "symbols": [
+            {
+              "symbol": "B_{v}",
+              "meaning": "final belief of grid cell v; its safe part is the output of the safety function"
+            },
+            {
+              "symbol": "\\tilde{B}_{v}",
+              "meaning": "prior estimate from nominal data"
+            },
+            {
+              "symbol": "\\overline{B}_{v}",
+              "meaning": "feedback estimate from real data"
+            },
+            {
+              "symbol": "F",
+              "meaning": "fusion operator of Eq. 11, which favors estimates with low uncertainty"
+            },
+            {
+              "symbol": "B_{\\emptyset}",
+              "meaning": "empty belief (0, 0, 1)"
+            }
+          ],
+          "purpose": "Combines both estimates. Cells without real data keep the prior; with more data the result approaches the feedback estimate."
+        },
+        {
+          "type": "text",
+          "md": "To save computation, the update runs once for every k_u sets of feedback data.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Experimental Results",
+      "heading": "Does the predicted safety match what the robot does?",
+      "kind": "experiment",
+      "lead": "In simulation the map separates safe from unsafe segments, adapts to a changed model and triggers a recovery step under a strong impact. On Atlas, 982 of 1000 target predictions agree with the closed-loop outcome, but no other verification method is scored on the same targets.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Laikago balancing",
+              "definition": "The quadruped tracks an interpolated base trajectory with a joint position controller based on inverse kinematics. Safe means that the base projection stays in the support polygon and the base height stays within bounds."
+            },
+            {
+              "name": "Atlas reaching",
+              "definition": "The humanoid moves one hand to a target with an optimization-based whole-body controller. Safe means base projection in the support polygon, no end-effector collision with obstacles, and joints within limits."
+            },
+            {
+              "name": "Nominal vs real (Laikago)",
+              "definition": "The nominal model has 20% less link mass and no joint friction or observation noise. A random offset on the initial state imitates disturbances. For Atlas this offset is not used."
+            },
+            {
+              "name": "Comparison method",
+              "definition": "Reachability from simple inverse kinematics, for Atlas only. It considers kinematic limits, not collision or falling."
+            },
+            {
+              "name": "Metric and ground truth",
+              "definition": "For Atlas, predicted safe or unsafe against the closed-loop behavior for 1000 randomly sampled targets. For Laikago, no accuracy is reported."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Training parameters, shared by both tasks except for H:\n\n- Discount γ = 0.99, unsafety weight δ = 0.01, horizon H = 10 for Laikago and 30 for Atlas.\n- Initial uncertainty 0.3, minimum uncertainty 0.1, standard deviation threshold 0.3.\n- At least 5 segments per cell, α = 0.4, β = 0.3.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 7
+            },
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Laikago: building and adapting the map"
+        },
+        {
+          "type": "text",
+          "md": "The offline stage uses 2048 nominal episodes. Segments are embedded in two dimensions and divided into a 14 by 14 grid with a cell length of 10. Fig. 5 shows safe and unsafe segments in separate clusters.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "5",
+              "page": 6
+            },
+            {
+              "section": "VI-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The map is updated after every 40 feedback data. ==result:In the circled cell, the safety probability falls from 70% offline to 50% after the first update==, because real and nominal outcomes disagree there. ==caveat:The \"real\" data come from a simulation with an intentionally created reality gap==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Laikago: predicting failure during execution"
+        },
+        {
+          "type": "text",
+          "md": "After the map has converged, the robot is hit by two balls in one run (Fig. 6). A recovery step is triggered when the predicted safety falls below 0.6.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Response to two ball impacts in one Laikago run",
+          "columns": [
+            "Impact",
+            "Time",
+            "Ball",
+            "Predicted safety",
+            "Response"
+          ],
+          "rows": [
+            [
+              "First (b)",
+              "0.6 s, k = 15",
+              "7.5 kg, 2.7 m/s",
+              "~0.7 (Fig. 6), above threshold",
+              "Controller stabilizes the robot"
+            ],
+            [
+              "Second (d)",
+              "1.68 s, k = 42",
+              "10 kg, 3.8 m/s",
+              "~0 (Fig. 6), below threshold",
+              "Recovery step"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "6",
+            "page": 6
+          }
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==result:The small impact is tolerated without a false alarm, while the large one triggers the recovery step==. ==caveat:This is a single illustrated run; detection rates and warning time are not reported==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Atlas: accepting or refusing a command"
+        },
+        {
+          "type": "text",
+          "md": "The function is trained for one arm and used for both. In Fig. 7 Atlas checks each command before moving. It accepts the blue box, refuses the red can, and its refusal lets the human give another instruction. After a move of 0.5 m to the left, it accepts the red can.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8 compares the reachable region with that of inverse kinematics and tests the predictions. The proposed region is smaller because it also rules out collisions and falls.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "8",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "results",
+          "title": "Atlas reaching: prediction against closed-loop outcome, 1000 targets",
+          "columns": [
+            "Closed-loop outcome",
+            "Predicted unsafe",
+            "Predicted safe"
+          ],
+          "rows": [
+            [
+              "Unsafe",
+              "851",
+              "7"
+            ],
+            [
+              "Safe",
+              "11",
+              "131"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "8",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "The text reports that ==result:95.2% of safe targets are predicted safe and 98.7% of unsafe targets unsafe==. Relative to the closed-loop outcome, the matrix in Fig. 8 gives 92.3% (131 of 142) and 99.2% (851 of 858) instead. In total, 982 of 1000 predictions are correct. ==caveat:858 of the 1000 targets are unsafe, so always answering \"unsafe\" would already score 85.8%==.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 8
+            },
+            {
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusions",
+      "heading": "A learned safety check for plans, still to be used in larger systems",
+      "kind": "conclusion",
+      "lead": "The authors conclude that a low-dimensional map, initialized in simulation and adapted online, can verify the safety of desired motions. Use inside learned planners and on their own humanoid is future work.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Planned next steps are to combine the check with hierarchical reinforcement learning, so that a high-level motion policy is trained with safety in mind, and to give the new Draco humanoid a self-assessment ability for human-robot interaction.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Safety of a tracking system depends on the state and on the upcoming reference, so both belong in the input of a safety monitor.",
+    "Adding the difference in safety outcome to the trajectory distance is a simple way to make an embedding separate safe from unsafe.",
+    "Replaying each real rollout in the nominal simulator gives a direct label for where the simulator can be trusted.",
+    "One function can serve both as a check before execution and as a trigger for recovery during execution.",
+    "Cells without data return a safety of 0, so the method treats unknown situations as unsafe."
+  ],
+  "limitations": [
+    {
+      "text": "Use inside a hierarchical learning framework and on the authors' Draco humanoid is left for future work.",
+      "by": "author"
+    },
+    {
+      "text": "No hardware experiment is reported. The sim-to-real claim rests on a gap between two simulations that the authors created themselves.",
+      "by": "reading"
+    },
+    {
+      "text": "The only comparison is with inverse kinematics reachability, which ignores collisions and falls. No funnel, tube or learned method is compared, and accuracy is not given for the comparison method.",
+      "by": "reading"
+    },
+    {
+      "text": "Laikago results are one illustrated run and a few map updates. There are no detection rates, false alarm rates, warning times or fall rates with and without the recovery step.",
+      "by": "reading"
+    },
+    {
+      "text": "Neither task involves walking. Both start from standing, so the behavior under regular contact changes is untested.",
+      "by": "reading"
+    },
+    {
+      "text": "The benefit of online adaptation is not measured: prediction accuracy before and after the updates is not reported, and neither is computation time.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The percentages in Section VI-B do not match Fig. 8(b). From the matrix, 131 of 142 safe targets (92.3%) are predicted safe and 851 of 858 unsafe targets (99.2%) are predicted unsafe. The printed 98.7% equals the share of \"unsafe\" predictions that are correct (851 of 862); the matching share for \"safe\" predictions is 94.9%, not the printed 95.2%.",
+    "Section VI asks how the method compares with other baseline verification tools, but only a reachable region from inverse kinematics is shown.",
+    "Eq. (10) applies the fusion when the number of data in a cell is at least the minimum, while the text below assigns the empty belief when it is less than or equal to the minimum. The two overlap at equality.",
+    "The text calls the uncertainty of the nominal data a \"confidence level\", although a higher value means less confidence.",
+    "Eq. (3) names the solution trajectory as running to step T+1, but its last listed element is the state at step T."
+  ]
+}

@@ -1,0 +1,937 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "서 있는 Digit 휴머노이드를 위한 기존 1D CNN 낙상 예측기를 ==new:시뮬레이션과 하드웨어에서 온라인으로 구동하고 모든 방향의 밀기에 맞게 fine-tuning했다==. Fine-tuning 후 ==result:모든 방향 밀기에서 false positive rate가 0.08에서 최대 0.003으로 떨어진다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "휴머노이드는 넘어지기 전에 경고가 필요하고 복구 동작을 고르려면 남은 시간도 알아야 한다. 저자들의 이전 예측기는 둘 다 해냈지만 오프라인에서만 동작했고 등 중앙을 수평으로 미는 경우만 다뤘다.",
+    "proposal": "저자들은 ==new:예측기를 서 있기 제어기와 나란히 실시간으로 구동하고 낙상이 예측되면 복구 제어기로 넘긴다==. 그다음 신체 16곳을 미는 시험을 하고 소량의 추가 데이터로 세 네트워크를 fine-tuning한다.",
+    "validation": "시뮬레이션에서 ==result:온라인 예측 lead time은 1.14 s이고 오프라인은 1.18 s이며 false positive rate는 둘 다 0.0이다==. ==caveat:Fine-tuning한 네트워크는 오프라인에서만 평가했고 하드웨어의 false positive는 알 수 없다==."
+  },
+  "contributions": [
+    "==new:시뮬레이션과 Digit 로봇에서 낙상 예측기를 온라인으로 구현했다==. 평균 실행 시간은 각각 0.0045 s와 0.0061 s이다.",
+    "시상면과 관상면의 16곳에서 각도를 준 밀기와 주지 않은 밀기를 추가해 저자들의 공개 데이터셋을 확장했다.",
+    "학습 분포 밖의 밀기에서 세 네트워크 각각이 어떻게 나빠지는지 분석했다.",
+    "==new:신체 몇 곳의 밀기만 사용하는 fine-tuning 방법==으로 로봇의 네 면을 모두 다룬다."
+  ],
+  "terms": [
+    {
+      "term": "Critical fault",
+      "definition": "낙상으로 이어지는 로봇 운용 변수의 예상치 못한 이탈이다. 여기서는 미는 힘으로 fault를 만든다."
+    },
+    {
+      "term": "Abrupt, incipient, intermittent",
+      "definition": "각각 갑작스러운 fault, 서서히 커지는 fault, 간헐적으로 생기는 fault이다. 시뮬레이션에서는 abrupt fault에 충격 힘을 쓰고 incipient fault에 사다리꼴 힘을 쓴다."
+    },
+    {
+      "term": "Lead time",
+      "definition": "낙상 예측 시점부터 실제 낙상까지의 시간이다. 길수록 좋고 요구되는 최소값은 0.2 s이다."
+    },
+    {
+      "term": "Response time",
+      "definition": "Critical fault가 시작된 시점부터 낙상이 예측되기까지의 시간이다. 짧을수록 좋다."
+    },
+    {
+      "term": "Recovery rate",
+      "definition": "Critical fault를 감지했을 때 복구 제어기로 전환해 안정화되는 unsafe 궤적의 비율이다."
+    },
+    {
+      "term": "Safe / unsafe",
+      "definition": "낙상으로 이어지는 궤적이나 상태는 unsafe이고 그렇지 않으면 safe이다."
+    },
+    {
+      "term": "Nominal algorithm",
+      "definition": "Mungai 등(ICRA 2024)의 원래 예측기이다. 몸통 뒤쪽 F 영역을 미는 데이터로 학습했고 시상면 feature만 쓴다."
+    },
+    {
+      "term": "In-distribution",
+      "definition": "원 논문의 테스트 궤적으로 nominal 학습 세트와 비슷한 방식으로 생성했다."
+    },
+    {
+      "term": "Angled / non-angled fault",
+      "definition": "각각 로봇의 횡단면 기준 [-45°, 45°] 범위의 무작위 각도로 미는 경우와 그런 각도 없이 미는 경우이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.113,
+        "y0": 0.066,
+        "x1": 0.464,
+        "y1": 0.254
+      },
+      "what": "다가오는 낙상을 감지하고 남은 시간을 추정하는 세 네트워크의 cascade이다.",
+      "howToRead": "위에서 아래로 읽는다. 노란 상자는 네트워크이고 초록 상자는 예측된 lead time이다. 둥근 틀은 lead time 예측기를 묶는다.",
+      "finding": "Lead time은 critical fault를 감지한 뒤에만 추정하고 [0, 1] 분기만 연속값을 내놓는다.",
+      "originalCaption": "Fig. 2: The nominal fall prediction algorithm is comprised of three components: a critical fault classifier, a lead time classifier, and a lead time regressor. The green boxes depict the algorithm's predicted lead time.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.068,
+        "x1": 0.91,
+        "y1": 0.264
+      },
+      "what": "시뮬레이션에서 같은 abrupt 밀기를 복구 제어기로 전환한 경우와 전환하지 않은 경우를 비교한 것이다.",
+      "howToRead": "윗줄은 nominal 제어기를 유지한 경우이고 아랫줄은 감지 후 전환한 경우이다. 열은 14 s, 16 s, 18 s이며 밀기는 15 s에 가해진다.",
+      "finding": "==result:전환하면 18 s에도 로봇이 서 있고 전환하지 않으면 로봇이 넘어진다==.",
+      "originalCaption": "Fig. 4: Showcases the results of switching vs not switching to a recovery controller when the nominal fall prediction algorithm correctly detects a critical abrupt fault. The fault is introduced at 15s.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.068,
+        "x1": 0.489,
+        "y1": 0.21
+      },
+      "what": "Digit을 막대로 미는 하드웨어 시험이다.",
+      "howToRead": "시간 순서대로 왼쪽에서 오른쪽으로 세 프레임이다. 몸통의 막대와 다리 자세를 본다.",
+      "finding": "예측기가 서서히 가해지는 밀기를 온라인으로 감지하고 로봇이 복구 제어기로 전환한다.",
+      "originalCaption": "Fig. 5: The nominal fall prediction algorithm detects a critical incipient fault and switches to the recovery algorithm",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.549,
+        "y0": 0.069,
+        "x1": 0.875,
+        "y1": 0.232
+      },
+      "what": "로봇의 16개 밀기 위치이다.",
+      "howToRead": "네 가지 시점은 왼쪽 옆, 오른쪽 옆, 몸통 뒤, 몸통 앞이다. 글자는 밀기 지점을 표시한다. 뒤쪽의 F는 nominal 학습 데이터에 있는 유일한 위치이다.",
+      "finding": "양옆에는 각각 세 곳이 있고 몸통 앞에는 다섯 곳이 있다. 캡션은 뒤쪽도 다섯 곳이라 하지만 그림에는 글자가 여섯 개(A부터 F)이다.",
+      "originalCaption": "Fig. 6: Stickers in 16 positions indicating where faults were introduced. This includes (leftmost) 3 positions on the left side, (2nd from left) 3 positions on the right, (2nd from the right) 5 positions on the back of the torso, and (rightmost) 5 positions on the front of the torso.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.538,
+        "y0": 0.067,
+        "x1": 0.878,
+        "y1": 0.278
+      },
+      "what": "신체 부위별 nominal lead time 분류기의 정확도이다.",
+      "howToRead": "x축은 lead time 구간이고 y축은 정확도이다. 색은 신체 부위이며 원은 각도 없는 밀기, 사각형은 각도를 준 밀기이다.",
+      "finding": "옆면 밀기는 [0, 1] 구간에서 몸통 밀기보다 점수가 낮고 왼쪽과 오른쪽이 서로 다르다.",
+      "originalCaption": "Fig. 7: Lead time classifier accuracies when evaluated on non-angled and angled critical faults across various locations. The circles and squares indicate the non-angled and angled critical faults, respectively.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.538,
+        "y0": 0.355,
+        "x1": 0.884,
+        "y1": 0.553
+      },
+      "what": "신체 부위별 nominal lead time 회귀기의 오차이다.",
+      "howToRead": "x축은 최대, 평균, 중앙값 오차(\"Medium\"으로 인쇄됨)이고 y축은 초 단위 오차이다. 색과 마커는 Fig. 7과 같다.",
+      "finding": "등을 각도 없이 미는 경우에 최대 오차가 가장 작다. 최대 오차가 가장 큰 경우는 옆면 밀기이다.",
+      "originalCaption": "Fig. 8: Lead time Regressor results when evaluated on non-angled and angled critical faults across various locations. The circles and squares indicate the non-angled and angled critical faults, respectively.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "휴머노이드는 넘어질지, 그리고 언제 넘어질지 실시간으로 알 수 있을까?",
+      "kind": "intro",
+      "lead": "실물 크기 휴머노이드에서 온라인으로 도는 낙상 예측기는 드물고 낙상까지 남은 시간을 추정하는 예측기는 더욱 드물다. 이 논문은 저자들의 Digit용 오프라인 예측기를 실시간으로 구동하고 다룰 수 있는 밀기의 범위를 넓힌다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "제어기는 외란의 영향을 줄여 주지만 모든 낙상을 막지는 못하므로 예측기를 나란히 구동해야 한다. 쓸 만한 예측기는 반응할 시간을 충분히 남긴다. 필요한 시간은 로봇과 복구 방법에 따라 다르므로 lead time 추정치가 대응을 고르는 데 도움이 된다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I-B",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "리뷰는 기존 예측기를 fault 유형, 로봇 크기, 시험 환경으로 분류한다.\n\n- 1.92 m WALK-MAN과 1.6 m BHR-6의 온라인 시험은 abrupt fault만 다룬다.\n- 모든 fault 유형을 다룰 수 있는 연구는 시뮬레이션 오프라인이거나 0.57 m Nao를 쓰거나 온라인 하드웨어 시험이 없다.\n- 저자들의 이전 Digit용 1D CNN은 세 가지 fault 유형을 모두 다루고 lead time도 추정하지만 등만 미는 오프라인 시험만 거쳤다.",
+          "sources": [
+            {
+              "section": "I-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "목표는 ==new:그 예측기를 온라인으로 옮기고 앞, 뒤, 옆에서 미는 경우에도 견고하게 만드는 것==이다. 로봇의 무게중심이 초기 높이의 10퍼센트 아래로 내려가면 넘어진 것으로 본다. 최소 lead time은 0.2 s이다. 서 있기는 동적 동작으로 가는 첫 단계로 연구한다.",
+          "sources": [
+            {
+              "section": "I-C",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Method: Nominal Fall Prediction Algorithm, Hardware Description",
+      "heading": "작은 네트워크 세 개: 넘어질지, 대략 언제인지, 정확히 언제인지",
+      "kind": "method",
+      "lead": "예측기는 1D CNN의 cascade로서 먼저 critical fault를 감지하고 그다음 lead time을 추정한다. 낙상까지 1초 이하로 남았을 때만 정밀한 시간을 내놓는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Nominal 알고리즘"
+        },
+        {
+          "type": "text",
+          "md": "**입력.** Feature는 로봇의 상태와 명령 토크로 계산한다. 약 40 Hz로 샘플링한 10개 데이터 포인트의 슬라이딩 윈도우를 써서 최근 데이터에 비중을 둔다. Feature는 시상면만 기술한다. 정확한 feature 목록은 여기에 싣지 않고 이전 논문에 있다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            },
+            {
+              "section": "III-A",
+              "page": 3
+            },
+            {
+              "section": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**처리.** Fig. 2에 나타나듯 critical fault 분류기가 윈도우를 safe 또는 낙상으로 이어지는 것으로 분류한다. 낙상이 예측되면 lead time 분류기가 [0, 1], (1, 2], (2, H] 세 구간 중 하나를 고른다. 회귀기는 첫 구간을 정밀하게 다듬는다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "**출력.** 결과는 낙상 경고와 예측 lead time이다. 뒤의 두 구간에는 하한값을 쓰며 이는 보수적인 추정이다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{t}_{lead}=\\begin{cases} r(w), & c(w)=[0,1] \\\\ 1, & c(w)=(1,2] \\\\ 2, & c(w)=(2,H] \\end{cases}",
+          "symbols": [
+            {
+              "symbol": "\\hat{t}_{lead}",
+              "meaning": "초 단위 예측 lead time"
+            },
+            {
+              "symbol": "w",
+              "meaning": "critical fault로 표시된 feature 벡터 10개의 윈도우"
+            },
+            {
+              "symbol": "c(w)",
+              "meaning": "lead time 분류기가 고른 구간"
+            },
+            {
+              "symbol": "r(w)",
+              "meaning": "lead time 회귀기의 출력으로 0과 1 사이의 값"
+            },
+            {
+              "symbol": "H",
+              "meaning": "마지막 구간의 상한이며 값은 보고되지 않았다"
+            }
+          ],
+          "purpose": "분류기와 회귀기를 하나의 lead time으로 합친다. 논문은 이 규칙을 글과 Fig. 2로 설명하며 수식 표기는 여기서 덧붙였다."
+        },
+        {
+          "type": "text",
+          "md": "네트워크 층 구성, feature 정규화, 학습 설정은 이 논문에 보고되어 있지 않다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "로봇"
+        },
+        {
+          "type": "text",
+          "md": "Digit은 키가 약 1.6 m이고 무게가 48 kg이다. 자유도는 30개이며 그중 20개가 구동된다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Online Implementation and Evaluation of Nominal Fall Prediction Algorithm",
+      "heading": "실시간으로 돌려도 예측기의 품질이 유지될까?",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 온라인 버전은 오프라인 버전과 100분의 몇 초 이내로 일치하며 거의 모든 낙상에서 로봇이 복구하게 한다. 하드웨어에서는 충분히 빠르게 돌고 비슷한 평균 lead time을 내지만 근거는 빈약하다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "온라인 구동 방식"
+        },
+        {
+          "type": "text",
+          "md": "Digit은 먼저 nominal 제어기로 서 있으며 이 제어기는 무게중심과 zero moment point를 지지 다각형 안에 유지한다. 상태와 토크 명령은 ROS로 400 Hz에 읽고 예측기는 40 Hz로 돈다. 낙상이 예측될 때까지 추론을 반복하고 예측되면 복구 제어기를 켠다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "시뮬레이션에서 예측 한 번에 약 0.0045 s가 걸린다. 네트워크가 0.004 s이고 feature 계산이 0.0005 s이다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "시험 구성"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "오프라인",
+              "definition": "기록된 시뮬레이션 데이터에 대한 nominal 알고리즘의 결과로 이전 논문에서 가져왔다."
+            },
+            {
+              "name": "온라인 시뮬레이션",
+              "definition": "등 쪽 F 영역을 미는 abrupt 및 incipient 시험 200회를 Agility의 MuJoCo 기반 시뮬레이터에서 똑같이 반복했다. Intel i9-7900x에서 구동한다."
+            },
+            {
+              "name": "온라인 하드웨어",
+              "definition": "느슨한 갠트리 케이블에 매달린 로봇의 등 C 영역을 막대로 abrupt 8회와 incipient 6회 밀었다. 예측기와 제어기는 i9-12900H 노트북에서 구동한다. 재학습은 없다."
+            },
+            {
+              "name": "복구 제어기",
+              "definition": "Agility의 기본 제어기로 낙상 방지 전략을 포함한다. 복구 제어기 설계는 범위 밖이다."
+            },
+            {
+              "name": "지표",
+              "definition": "예측 lead time과 실제 lead time, false positive rate, response time, recovery rate이다. Recovery rate는 시뮬레이션에서만 보고한다."
+            },
+            {
+              "name": "정답 기준",
+              "definition": "로봇의 무게중심이 초기 높이의 10퍼센트 아래로 내려가면 넘어진 것이다."
+            }
+          ],
+          "source": {
+            "section": "III-B, III-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "시뮬레이션: 오프라인과 온라인 비교"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션에서 nominal 알고리즘의 평균값",
+          "columns": [
+            "동작 방식",
+            "예측 lead time (s)",
+            "실제 lead time (s)",
+            "False positive rate",
+            "Response time (s)",
+            "Recovery rate"
+          ],
+          "rows": [
+            [
+              "오프라인",
+              "1.18",
+              "1.16",
+              "0.0",
+              "0.44",
+              "N/A"
+            ],
+            [
+              "온라인",
+              "1.14",
+              "1.17",
+              "0.0",
+              "0.42",
+              "0.97"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 5,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:평균 실제 lead time은 온라인에서 1.17 s이고 오프라인에서 1.16 s이며 둘 다 false positive가 없다==. 평균 예측 lead time과 실제 lead time의 차이는 온라인에서 0.03 s이고 오프라인에서 0.02 s이다. 저자들은 통신 지연 탓으로 보며 이 지연 때문에 루프가 가끔 40 Hz 밑으로 떨어진다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Unsafe 궤적에서 recovery rate는 0.97이다. Fig. 4는 전환한 경우와 전환하지 않은 경우의 한 사례를 보여 준다. ==caveat:예측기 없이 얻은 recovery rate는 보고되지 않아서== 이득은 이 사례로만 드러난다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "하드웨어"
+        },
+        {
+          "type": "text",
+          "md": "로봇에서는 abrupt 8회 중 4회와 incipient 6회 중 3회가 critical로 표시되며 Fig. 5가 그중 하나를 보여 준다. ==caveat:경보가 울릴 때마다 복구 제어기가 넘겨받기 때문에 경보 중 몇 건이 거짓이었는지 알 수 없다==. 힘 센서가 없어서 response time은 측정하지 못했다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "평균 예측 lead time은 1.04 s로 온라인 시뮬레이션보다 0.1 s 짧다. 저자들은 시험 횟수가 적은 탓으로 본다. 실행 시간은 0.0061 s로 샘플링 주기 0.025 s 안에 넉넉히 들어온다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Analysis of Nominal Fall Prediction Algorithm on Omnidirectional Faults",
+      "heading": "새로운 위치와 각도에서 밀면 무엇이 무너질까?",
+      "kind": "experiment",
+      "lead": "세 네트워크 모두 학습 분포 밖의 밀기에서 나빠지며 옆면 밀기에서 가장 심하다. 회귀기가 가장 크게 흔들리며 오차가 구분하려는 1초 범위보다 커진다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "테스트 데이터",
+              "definition": "16곳에서 시뮬레이션한 밀기로 위치마다 abrupt 궤적 100개와 incipient 궤적 100개를 쓰며 각도를 준 힘과 주지 않은 힘을 모두 쓴다."
+            },
+            {
+              "name": "밀기 세기",
+              "definition": "각도 없는 밀기가 궤적의 약 절반에서 낙상을 일으키도록 정했다."
+            },
+            {
+              "name": "밀기 각도",
+              "definition": "횡단면 기준 [-45°, 45°]에서 균일하게 뽑는다. 이 범위는 실제 로봇을 밀어서 찾았다."
+            },
+            {
+              "name": "배경 동작",
+              "definition": "무작위 충격 힘으로 로봇을 살짝 흔든다. Fault 중과 fault 후의 윈도우만 쓴다."
+            },
+            {
+              "name": "In-distribution",
+              "definition": "이전 논문의 테스트 세트로 nominal 학습 데이터와 비슷하다."
+            },
+            {
+              "name": "평가",
+              "definition": "오프라인에서 세 네트워크를 각각 따로 평가한다."
+            }
+          ],
+          "source": {
+            "section": "IV, IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "위치는 Fig. 6에 나와 있다. 저자들은 III장에서 온라인과 오프라인의 차이가 거의 없었으므로 여기서는 오프라인 결과로 충분하다고 주장한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "새로운 밀기에서 nominal 네트워크의 성능",
+          "columns": [
+            "네트워크와 지표",
+            "Non-angled",
+            "Angled",
+            "In-distribution"
+          ],
+          "rows": [
+            [
+              "Fault 분류기: false positive rate",
+              "0.08",
+              "0.08",
+              "0.0"
+            ],
+            [
+              "Fault 분류기: lead time (s)",
+              "1.35",
+              "1.43",
+              "1.52"
+            ],
+            [
+              "Fault 분류기: response time (s)",
+              "0.42",
+              "0.41",
+              "0.44"
+            ],
+            [
+              "구간 분류기: 정확도 [0, 1]",
+              "0.82",
+              "0.84",
+              "1.0"
+            ],
+            [
+              "구간 분류기: 정확도 (1, 2]",
+              "0.57",
+              "0.63",
+              "0.95"
+            ],
+            [
+              "구간 분류기: 정확도 (2, H]",
+              "0.61",
+              "0.55",
+              "0.74"
+            ],
+            [
+              "회귀기: 최대 오차 (s)",
+              "1.79",
+              "2.41",
+              "0.09"
+            ],
+            [
+              "회귀기: 평균 오차 (s)",
+              "0.23",
+              "0.25",
+              "0.01"
+            ],
+            [
+              "회귀기: 중앙값 오차 (s)",
+              "0.07",
+              "0.11",
+              "0.01"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II, III, IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Critical fault 분류기"
+        },
+        {
+          "type": "text",
+          "md": "Response time은 거의 변하지 않지만 거짓 경보가 나타난다. ==result:False positive rate는 옆면 밀기에서 평균 0.13이고 몸통 밀기에서는 0.02(non-angled)와 0.04(angled)이다==. 이는 주로 시상면을 다룬 학습 데이터와 들어맞는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "table": "II",
+              "page": 5
+            },
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Lead time 분류기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 정확도를 신체 부위별로 나눈다. 옆면 밀기가 이번에도 약점이다. 중간 구간의 최저값은 왼쪽을 각도 없이 미는 경우의 ~0.31이다(Fig. 7). 저자들은 좌우 차이를 생성 데이터의 무작위 힘 크기로 설명한다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Lead time 회귀기"
+        },
+        {
+          "type": "text",
+          "md": "==result:최대 오차가 in-distribution의 0.09 s에서 non-angled 밀기의 1.79 s와 angled 밀기의 2.41 s로 커진다==. 저자들은 [0, 1] 구간을 구분해야 하는 네트워크에 이런 오차는 받아들일 수 없다고 말한다. Fig. 8에서는 등을 각도 없이 미는 경우만 비교적 정확하게 유지된다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "table": "IV",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Robustifying Nominal Algorithm to Omnidirectional Faults",
+      "heading": "약간의 추가 데이터로 고칠 수 있을까?",
+      "kind": "experiment",
+      "lead": "몇 곳의 밀기로 fine-tuning하면 거짓 경보가 거의 사라지고 회귀기의 최악 오차가 1초 미만으로 줄어든다. 대가로 경고가 늦어지고 2초 넘게 남은 낙상의 정확도가 낮아진다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Nominal",
+              "definition": "이전 논문에서 학습한 그대로의 세 네트워크이다."
+            },
+            {
+              "name": "Fine-tuning한 분류기",
+              "definition": "두 분류기를 왼쪽과 오른쪽 옆면의 B 영역에 가한 non-angled abrupt 밀기 200회와 incipient 밀기 200회로 fine-tuning한다."
+            },
+            {
+              "name": "Fine-tuning한 회귀기",
+              "definition": "양옆의 B와 C 영역, 몸통 앞의 C 영역에 가한 angled abrupt 밀기 200회와 incipient 밀기 200회로 fine-tuning한다."
+            },
+            {
+              "name": "테스트 데이터와 지표",
+              "definition": "IV장과 같다. Non-angled, angled, in-distribution 밀기에 대해 네트워크별로 평가한다."
+            }
+          ],
+          "source": {
+            "section": "V-A, V-B, V-C",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "저자들은 다른 방향의 밀기가 원래 과제와 비슷하기 때문에 재학습 대신 fine-tuning을 택한다. 처음부터 학습한 모델도 비슷하게 동작했다고 말하지만 수치는 제시하지 않는다. B 영역은 옆면에서 밀 수 있는 영역의 중간 지점이라서 골랐다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            },
+            {
+              "section": "V-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Nominal → fine-tuning한 네트워크",
+          "columns": [
+            "네트워크와 지표",
+            "Non-angled",
+            "Angled",
+            "In-distribution"
+          ],
+          "rows": [
+            [
+              "Fault 분류기: false positive rate",
+              "0.08 → 0.0",
+              "0.08 → 0.003",
+              "0.0 → 0.0"
+            ],
+            [
+              "Fault 분류기: lead time (s)",
+              "1.35 → 1.18",
+              "1.43 → 1.26",
+              "1.52 → 1.18"
+            ],
+            [
+              "Fault 분류기: response time (s)",
+              "0.42 → 0.59",
+              "0.41 → 0.59",
+              "0.44 → 0.62"
+            ],
+            [
+              "구간 분류기: 정확도 [0, 1]",
+              "0.82 → 0.96",
+              "0.84 → 0.95",
+              "1.0 → 0.98"
+            ],
+            [
+              "구간 분류기: 정확도 (1, 2]",
+              "0.57 → 0.84",
+              "0.63 → 0.80",
+              "0.95 → 0.82"
+            ],
+            [
+              "구간 분류기: 정확도 (2, H]",
+              "0.61 → 0.30",
+              "0.55 → 0.27",
+              "0.74 → 0.44"
+            ],
+            [
+              "회귀기: 최대 오차 (s)",
+              "1.79 → 0.23",
+              "2.41 → 0.32",
+              "0.09 → 0.18"
+            ],
+            [
+              "회귀기: 평균 오차 (s)",
+              "0.23 → 0.03",
+              "0.25 → 0.03",
+              "0.01 → 0.04"
+            ],
+            [
+              "회귀기: 중앙값 오차 (s)",
+              "0.07 → 0.02",
+              "0.11 → 0.02",
+              "0.01 → 0.03"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II, III, IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Critical fault 분류기"
+        },
+        {
+          "type": "text",
+          "md": "==result:False positive는 non-angled 밀기에서 0.08에서 0.0으로, angled 밀기에서 0.003으로 떨어진다==. 이 네트워크에는 angled 밀기를 쓰지 않았는데도 그렇다. ==caveat:경고는 늦어진다. Response time이 약 0.4 s에서 0.59 s로 늘어난다==. Lead time은 요구되는 0.2 s를 크게 웃돈다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "II",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Lead time 분류기"
+        },
+        {
+          "type": "text",
+          "md": "낙상에 가까운 두 구간에서는 정확도가 좋아진다. ==caveat:2 s 넘게 남은 낙상에서는 0.30과 0.27로 떨어진다==. 저자들은 긴 lead time의 데이터가 적고 낙상이 가까워지면 예측을 다시 고칠 수 있다는 이유로 이를 받아들인다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "table": "III",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Lead time 회귀기"
+        },
+        {
+          "type": "text",
+          "md": "분류기에 쓴 옆면 데이터로는 여기서 충분하지 않았고 이 네트워크에는 더 많은 영역의 angled 밀기가 필요했다. ==result:평균 오차는 0.23 s(non-angled)와 0.25 s(angled)에서 0.03 s로 떨어진다==. 최대 오차 0.32 s는 unsafe 궤적의 1퍼센트에서만 나타난다. In-distribution 오차는 약간 늘어난다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "IV",
+              "page": 7
+            },
+            {
+              "section": "V-C",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "실시간 사용이 가능하고 약간의 추가 데이터로 적용 범위가 넓어진다",
+      "kind": "conclusion",
+      "lead": "저자들은 오프라인 시뮬레이션 결과가 온라인과 하드웨어 동작을 잘 가늠하게 해 준다고 결론짓는다. 또한 fine-tuning으로 예측기가 다양한 밀기에 적합해진다고 결론짓는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "주된 근거는 온라인과 오프라인 실행의 일치, 시뮬레이션의 0.97 recovery rate, 두 플랫폼에서 비슷한 실행 시간이다. ==caveat:Fine-tuning한 버전이 실시간 사용에 적합하다는 주장은 그 구성 요소의 오프라인 시험에 근거한다==. 구체적인 향후 연구는 언급하지 않는다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "데이터셋은 github.com/UMich-BipedLab/Digit_Fall_Prediction_Dataset에 공개되어 있다. 논문은 새 궤적으로 이를 확장하겠다고 밝힌다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 5
+            },
+            {
+              "section": "References",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "작은 1D CNN의 cascade는 휴머노이드 제어기와 나란히 구동할 만큼 가볍다. 25 ms 주기 안에서 예측 한 번에 약 5 ms가 걸린다.",
+    "한 방향의 밀기로 학습한 낙상 예측기는 다른 방향으로 일반화되지 않는다. 옆면 밀기는 거짓 경보를 늘리고 lead time 추정을 무너뜨린다.",
+    "분류기는 옆면마다 중간 위치 한 곳으로 fine-tuning하는 것으로 충분했지만 회귀기는 더 많은 영역의 angled 밀기가 필요했다.",
+    "거짓 경보를 줄이는 대가로 반응이 느려졌다. 남은 lead time이 복구 제어기에 필요한 시간에 맞는지 확인해야 한다.",
+    "Lead time 추정은 낙상 직전 1초에서 2초 사이에 가장 믿을 만하다."
+  ],
+  "limitations": [
+    {
+      "text": "하드웨어의 false positive rate와 response time은 측정하지 못했고 recovery rate는 시뮬레이션에서만 보고한다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 시험은 횟수가 적고 시뮬레이션만큼 넓은 범위의 critical fault를 다루지 않는다.",
+      "by": "author"
+    },
+    {
+      "text": "서 있기만 연구했고 intermittent fault는 여기서 시험하지 않았다. 그 감지는 abrupt와 incipient fault의 결과로 추론한다.",
+      "by": "author"
+    },
+    {
+      "text": "Fine-tuning한 네트워크는 오프라인에서 하나씩 시험했다. 온라인, 하드웨어, 전체 cascade 결과가 없고 옆면 밀기의 recovery rate도 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "다른 낙상 예측기나 단순 임계값과 비교하지 않았고 recovery rate에는 예측기 없이 얻은 기준값이 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "Fine-tuning 영역은 테스트 위치에도 포함된다. 논문은 테스트 궤적을 따로 분리했는지 밝히지 않으며 영역별 fine-tuning 결과도 제시하지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "III-C절은 하드웨어 시험을 13회로 보고하지만 abrupt fault 8회와 incipient fault 6회를 나열하며 합하면 14회이다.",
+    "III-C절은 알고리즘을 \"hardware to simulation\"으로 zero-shot 전이했다고 쓰지만 문맥상 반대 방향으로 보인다.",
+    "초록은 평균 false positive rate가 0.05 줄고 최대 lead time 오차가 1.19 s 줄었다고 한다. II표와 IV표는 각각 0.08과 0.077, 1.56 s와 2.09 s의 감소를 보여 준다. 초록의 평균 산출 방식은 설명되지 않는다.",
+    "초록의 \"maximum lead time error\" 0.03 s는 시험 전체의 최댓값이 아니라 시뮬레이션에서 평균 예측 lead time과 실제 lead time의 차이와 일치한다.",
+    "V-A절은 lead time이 2.54 s와 2.41 s에서 줄어든다고 쓰지만 II표는 nominal 모델에 대해 1.35 s와 1.43 s를 싣는다.",
+    "V-A절은 response time이 0.16 s와 0.17 s 늘어난다고 쓰지만 II표에서는 0.17 s와 0.18 s로 계산된다.",
+    "Angled fault에 대한 nominal 회귀기의 중앙값 오차는 IV표와 IV-D절에서 0.11 s이지만 V-C절에서는 0.08 s이다.",
+    "결론은 실행 시간 차이를 0.0061 s라고 하지만 이는 하드웨어 실행 시간이고 III-D절의 차이는 0.0016 s이다.",
+    "논문은 모든 지표에서 개선되었다고 주장하지만 II표와 III표에는 더 짧아진 lead time, 더 길어진 response time, (2, H] 구간의 낮아진 정확도가 나타난다.",
+    "마지막 lead time 구간은 본문에서 (2, H]로 쓰지만 III표와 Fig. 7에서는 [2, H)로 쓴다."
+  ]
+}

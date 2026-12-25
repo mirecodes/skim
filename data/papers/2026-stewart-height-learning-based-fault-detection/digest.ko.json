@@ -1,0 +1,564 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "작은 autoencoder가 ==new:실제 사족 로봇의 고유수용성 감각으로 정상 pronking을 학습하고 재구성 오차로 손실된 다리를 찾아낸다==. 오프라인 실험에서 ==result:손상된 샘플은 99.89%(left-front)와 96.86%(right-front)를 탐지하지만 정상 샘플은 84.39%와 82.48%만 정상으로 통과시킨다==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "외딴 곳에서 다리를 잃은 사족 로봇은 어느 다리가 없는지 알아야만 세 다리 보행으로 전환할 수 있다. 저자들의 이전 복구 보행은 손상된 다리를 이미 안다고 가정했다. 현장에서 모은 데이터에는 라벨도 없다.",
+    "proposal": "저자들은 다리 손실을 이상 탐지 문제로 다룬다. Autoencoder를 손상 없는 로봇의 보행 데이터만으로 학습시키고 재구성 오차가 임계값을 넘는 샘플을 손상으로 판정한다. 다리마다 별도의 모델을 사용한다.",
+    "validation": "데이터는 실제 Minitaur 로봇이 손상 없는 상태이거나 다리 하나가 없는 상태에서 기록한 170회의 pronking 시행이다. ==result:보고된 두 경우에서 손상된 샘플은 최소 96.86%를 탐지하고 정상 샘플은 최소 82.48%를 통과시킨다==. ==caveat:결과는 앞다리 두 개에 대한 오프라인 실험뿐이며 비교 기준 방법도 없다==."
+  },
+  "contributions": [
+    "단일 다리 손실을 탐지하는 오프라인 비지도 탐지기이며 ==new:로봇의 동역학 모델도 신경망 학습용 손상 라벨도 필요 없다==.",
+    "손상 없는 로봇과 네 다리 각각의 손실을 포함하는 실제 사족 로봇의 fore-aft pronking 시행 170회 데이터셋.",
+    "탐지된 상태가 일반 보행 또는 세 다리 보행을 선택하는 루프의 제안. 이 루프는 설명만 있고 검증되지 않았다."
+  ],
+  "terms": [
+    {
+      "term": "Autoencoder",
+      "definition": "입력을 좁은 층에 통과시켜 압축한 뒤 다시 복원하는 신경망이다. 학습 데이터와 비슷한 데이터는 잘 복원하고 낯선 데이터는 잘 복원하지 못한다."
+    },
+    {
+      "term": "Reconstruction loss",
+      "definition": "입력과 복원된 출력 사이의 평균 제곱 오차이다. 여기서는 이상 점수로 쓰인다."
+    },
+    {
+      "term": "Anomaly",
+      "definition": "재구성 손실이 임계값보다 높은 샘플이다. 이 논문에서는 다리 손상을 뜻한다."
+    },
+    {
+      "term": "Fore-aft pronking",
+      "definition": "로봇이 앞뒤로 이동하는 동안 다리들이 함께 지면을 박차는 보행이다(일반적인 정의이며 논문에는 정의가 없다). 손상된 로봇은 세 다리(tripedal) 버전을 사용한다."
+    },
+    {
+      "term": "Damage conditions",
+      "definition": "None(N), left-front(LF), right-front(RF), left-back(LB), right-back(RB) 다리 손실."
+    },
+    {
+      "term": "Anticipated and unanticipated faults",
+      "definition": "Anticipated fault는 주로 시뮬레이션에서 미리 예측하고 각각에 맞는 보행을 준비해 둔 고장이다. Unanticipated fault는 사전에 나열되지 않은 고장이다."
+    },
+    {
+      "term": "Minitaur",
+      "definition": "데이터 수집에 사용한 사족 로봇이다. 기록된 전류는 다리마다 있는 두 개의 힙 모터에서 나오며 α와 β라고 부른다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.14,
+        "y0": 0.674,
+        "x1": 0.465,
+        "y1": 0.889
+      },
+      "what": "고장 탐지와 보행 선택 사이의 제안된 루프.",
+      "howToRead": "맨 위에서 상태가 None인 지점부터 시작한다. 다이아몬드가 일반 보행 또는 tripedal 보행을 고르고 두 분기 모두 센서 측정값을 탐지기로 보내며 오른쪽 선이 다음 상태를 돌려준다.",
+      "finding": "탐지기의 출력이 로봇의 다음 가정 상태가 되고 이 상태가 보행을 선택한다. ==caveat:이 폐루프는 계획일 뿐이며 논문에서 실행되지 않았다==.",
+      "originalCaption": "Fig. 1: Flowchart of Proposed Fault Recovery Framework",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.52,
+        "y0": 0.724,
+        "x1": 0.902,
+        "y1": 0.882
+      },
+      "what": "pronking 중인 손상 없는 로봇의 센서 값과 그 재구성.",
+      "howToRead": "가로축은 샘플 번호이고 세로축은 스케일링된 센서 값이다. 캡션에 따르면 파란색이 실제 입력이고 빨간색이 재구성이다. 각 색에는 다리 위치, 다리 속도, 두 모터 전류의 네 개 선이 있다.",
+      "finding": "재구성은 보행의 큰 주기적 변동을 따라가지만 일부 채널은 거의 평평한 선으로 복원된다.",
+      "originalCaption": "Fig. 2: Actual input values (blue) Vs. Reconstructed input values (red) for the intact quadrupedal robot pronking",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.512,
+        "y0": 0.076,
+        "x1": 0.908,
+        "y1": 0.434
+      },
+      "what": "left-front 다리가 없을 때의 센서 값과 그 재구성.",
+      "howToRead": "축과 색은 Fig. 2와 같다. 패널 (a)는 전체 기록을 보여주고 패널 (b)는 그 일부 구간을 보여준다. 파란색과 빨간색이 벌어지는 지점을 살펴본다.",
+      "finding": "위쪽 파란색 채널이 빨간색 재구성보다 훨씬 위에 놓이는 경우가 많고 가장 아래 채널은 가깝게 따라간다. 이 불일치가 재구성 손실을 키운다.",
+      "originalCaption": "Fig. 5: Actual input values (blue) vs Reconstructed input values (red) for LF Limb Missing: (a) Plot of scaled sensor measurements over the number of samples; (b) A small time window of data from the original plot.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.457,
+        "x1": 0.478,
+        "y1": 0.887
+      },
+      "what": "정상 데이터와 손상 데이터의 재구성 손실 히스토그램과 판정 임계값.",
+      "howToRead": "파란색은 정상 데이터이고 주황색은 손상 데이터이며 빨간 점선은 임계값이다. 패널 (a)는 left-front 경우이고 패널 (b)는 right-front 경우이다. 선의 오른쪽에 있는 파란색은 오경보이고 왼쪽에 있는 주황색은 놓친 고장이다.",
+      "finding": "==result:손상된 샘플은 거의 전부 임계값 위에 있고 정상 샘플은 대부분 그 아래에 있다==. 정상 샘플의 긴 꼬리가 선을 넘어 오경보를 일으킨다.",
+      "originalCaption": "Fig. 8: Distribution of reconstruction loss for normal and anomalous data along with the threshold: (a) LF Limb Missing; (b) RF Limb Missing",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "로봇은 다리를 잃었다는 것을 어떻게 알아낼 수 있을까?",
+      "kind": "intro",
+      "lead": "외딴 위험 지역의 로봇은 복구 보행을 쓰기 전에 다리 손상을 먼저 파악해야 한다. 저자들은 정확한 로봇 모델도 라벨 데이터도 필요 없다는 이유로 비지도 딥러닝을 택한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇은 산불 진압, 기반 시설 점검, 방사선 감시, 재난 대응에서 사람을 대신할 수 있다. 같은 환경이 로봇을 손상시킬 수도 있다. 저자들은 이전 연구에서 손상된 사족 로봇을 위한 복구 보행을 설계했지만 로봇은 먼저 무엇이 고장 났는지 알아야 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "논문은 다리 로봇의 이전 연구를 고장 유형별로 나눈다.\n\n- **Unanticipated faults**는 대부분 모델 기반 최적화로 다루고 기계학습은 덜 쓴다. 저자들에 따르면 이 방법들은 로봇이나 다리의 매우 정확한 모델을 필요로 한다.\n- **Anticipated faults**는 대부분 시뮬레이션에서 다루며 진화 알고리즘이 예측된 고장마다 보행을 준비한다. 이 탐색은 느리고 계산 비용이 크다. 예외 하나는 meta-learning과 상황 임베딩을 결합한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들이 원하는 탐지기는 저렴하고 온라인으로 동작하며 전체 동역학 모델이 필요 없고 대량의 보행 데이터를 처리하며 unanticipated fault까지 다룬다. 이들의 기여는 ==new:실제 로봇 데이터로 단일 다리 고장을 탐지하고 위치까지 찾는 오프라인 비지도 방법==이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Learning Task",
+      "heading": "무엇을 어떤 데이터로 탐지해야 하는가?",
+      "kind": "background",
+      "lead": "과제는 고유수용성 보행 데이터로 다리가 없는지 판별해 제어기가 알맞은 보행을 고르게 하는 것이다. 데이터는 실제 pronking 시행 170회이며 다섯 가지 상태에 고르지 않게 나뉘어 있다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 1은 탐지기가 놓이는 위치를 보여준다. 로봇은 상태 None에서 시작해 정상적으로 걷는다. 센서 측정값은 탐지기로 가고 탐지기의 출력이 다음 상태를 정한다. 다리가 없다고 보고되면 제어기는 그 경우를 위해 만든 tripedal 보행으로 전환한다.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "데이터셋 구축"
+        },
+        {
+          "type": "text",
+          "md": "각 데이터 포인트는 다양한 속도로 1m 또는 2m를 움직인 fore-aft pronking 한 번의 시행이다. 다리마다 다리 번호, 시간, 몸체 좌표계의 다리 위치와 속도, 힙 모터 α와 β의 전류가 들어 있다. 샘플링 주파수는 60 Hz이다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "손상 상태별 데이터셋",
+          "columns": [
+            "Condition",
+            "Number of points (trials)",
+            "Size",
+            "Average time per trial"
+          ],
+          "rows": [
+            [
+              "None",
+              "70",
+              "36 MB",
+              "약 90s"
+            ],
+            [
+              "LF",
+              "30",
+              "8 MB",
+              "약 60s"
+            ],
+            [
+              "RF",
+              "15",
+              "8 MB",
+              "약 120s"
+            ],
+            [
+              "LB",
+              "24",
+              "29 MB",
+              "약 90s"
+            ],
+            [
+              "RB",
+              "31",
+              "32 MB",
+              "약 90s"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "시행마다 길이가 다른 이유는 고정 각도 스테핑 정책과 Raibert 스테핑 정책이라는 두 실험 시리즈에서 왔기 때문이다. 데이터를 현장 조건에 더 가깝게 만들기 위해 예비 1m 주행도 포함된다. 저자들은 움직임이 없는 구간을 걸러냈다고 밝힌다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "문제 정의"
+        },
+        {
+          "type": "text",
+          "md": "현장 데이터는 로봇이 수집과 처리를 동시에 하므로 라벨 없이 들어온다. 그래서 저자들은 다리 손실을 이상 탐지로 정식화한다. 정상 보행 데이터가 어떤 모습인지 학습한 뒤 크게 벗어나는 것을 표시한다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methods",
+      "heading": "오차로 손상을 알리는 작은 autoencoder",
+      "kind": "method",
+      "lead": "Autoencoder는 센서 데이터를 압축하고 복원하며 그 재구성 오차가 샘플이 얼마나 이례적인지 나타낸다. 오차가 낮으면 규칙적인 거동이고 오차가 높으면 고장이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "**입력.** 그림에는 샘플마다 스케일링된 측정값 네 개가 나온다. 다리 위치, 다리 속도, 모터 α 전류, 모터 β 전류이다. 여러 시간 단계를 쌓아 하나의 입력으로 쓰는지는 논문에 나와 있지 않다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**처리.** 네트워크는 매우 작으며 모든 층에 ReLU 활성화를 쓴다.\n\n- 인코더는 뉴런이 8개, 4개, 2개인 세 층으로 이루어진다. 마지막 층이 bottleneck이다.\n- 디코더는 뉴런이 4개, 8개, 4개인 세 층으로 이루어진다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**출력.** 네트워크는 입력과 재구성 사이의 평균 제곱 오차를 최소화하도록 학습한다. 같은 오차를 이상 점수로 쓰므로 학습에 손상 사례가 필요 없다. 옵티마이저, 학습률, 배치 크기는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "오차가 손상된 보행과 정상 보행을 가르는가?",
+      "kind": "experiment",
+      "lead": "앞다리 두 개에서는 손상된 샘플 거의 전부가 임계값을 넘는다. 대가로 정상 샘플의 15% 넘게도 함께 표시되며 저자들은 이 절충을 의도적으로 받아들인다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "비교 모델",
+              "definition": "left-front(LF) 다리용과 right-front(RF) 다리용으로 각각 하나씩인 두 개의 개별 autoencoder 모델. 다른 방법과는 비교하지 않는다."
+            },
+            {
+              "name": "데이터 분할",
+              "definition": "손상 없는 데이터는 학습, 검증, 테스트 세트로 60:20:20 비율로 나눈다. 손상된 데이터는 검증과 테스트에만 쓴다. 분할이 시행 단위인지 샘플 단위인지는 보고되지 않았다."
+            },
+            {
+              "name": "전처리",
+              "definition": "각 입력 특징을 scikit-learn min-max scaler로 0에서 1 범위로 스케일링한다."
+            },
+            {
+              "name": "지표",
+              "definition": "정상으로 판정된 정상 샘플의 비율과 이상으로 판정된 손상 샘플의 비율."
+            },
+            {
+              "name": "정답",
+              "definition": "기록된 각 시행에서 로봇의 알려진 상태. 손상 없음 또는 특정 다리가 없음."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "판정 임계값은 학습 데이터의 재구성 오차에서 구한다. 승수는 여러 값을 시도해 찾는다. 저자들은 손상된 샘플을 찾는 것이 정상 샘플을 통과시키는 것보다 중요하다고 평가한다. ==caveat:선택된 승수 값은 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{threshold}=\\mu_{\\text{training loss}}+x\\,\\sigma_{\\text{training loss}}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\mu_{\\text{training loss}}",
+              "meaning": "학습 데이터에서 재구성 오차의 평균"
+            },
+            {
+              "symbol": "\\sigma_{\\text{training loss}}",
+              "meaning": "학습 데이터에서 재구성 오차의 표준편차"
+            },
+            {
+              "symbol": "x",
+              "meaning": "상수 승수이며 오탐과 미탐의 균형을 맞추도록 실험으로 조정한다"
+            }
+          ],
+          "purpose": "판정 한계를 정한다. 재구성 손실이 이보다 높은 샘플은 이상으로 판정한다."
+        },
+        {
+          "type": "text",
+          "md": "손상 없는 로봇에서는 재구성이 Fig. 2처럼 주기적인 보행 신호를 따라간다. 그래서 대부분의 재구성 손실이 낮다. 히스토그램은 ~0.02에서 정점을 이루고 ~0.28까지 꼬리가 이어진다(Fig. 3).",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "IV",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "학습 손실과 검증 손실은 처음 몇 epoch 안에 떨어진 뒤 두 모델 모두에서 평평하게 유지된다(Fig. 4). 다리가 없으면 Fig. 5가 left-front 다리에서 보여주듯 일부 채널이 더 이상 잘 복원되지 않는다. 논문의 Fig. 6은 right-front 다리에 대해 같은 모습을 보여준다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "4",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "IV",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "올바르게 분류된 샘플의 비율",
+          "columns": [
+            "Model",
+            "Normal samples flagged as normal",
+            "Damaged samples flagged as anomalous"
+          ],
+          "rows": [
+            [
+              "LF limb missing",
+              "84.39%",
+              "99.89%"
+            ],
+            [
+              "RF limb missing",
+              "82.48%",
+              "96.86%"
+            ],
+            [
+              "LB limb missing",
+              "보고 없음",
+              "보고 없음"
+            ],
+            [
+              "RB limb missing",
+              "보고 없음",
+              "보고 없음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8이 이 수치를 설명한다. ==result:손상된 샘플은 임계값 위에 몰려 있고 정상 샘플은 임계값보다 한참 아래에서 정점을 이룬다==. 임계값은 LF에서 ~0.10이고 RF에서 ~0.11이다(Fig. 8). ==caveat:정상 샘플의 꼬리가 임계값을 넘어 LF 15.61%와 RF 17.52%가 오경보이다==. 이 두 값은 100%에서 인쇄된 비율을 뺀 것이다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "8",
+              "page": 5
+            },
+            {
+              "section": "IV",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Discussion and Conclusion",
+      "heading": "유망한 다리별 모델이지만 아직 하나의 시스템은 아니다",
+      "kind": "conclusion",
+      "lead": "저자들은 이 결과를 autoencoder가 특정 다리의 손상을 알아낼 수 있다는 예비 증거로 본다. 모델을 결합하고 복구 보행과 연결하는 일은 이후로 남겨 둔다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 autoencoder가 같은 다리의 정상 데이터와 보행 데이터를 비교해 2분 이내에 특정 다리의 손상을 예측한다고 보고한다. ==caveat:이 시간에 무엇이 포함되는지는 논문에 나와 있지 않다==.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "열린 질문은 개별 모델들을 하나의 앙상블로 묶으면 각각을 따로 쓸 때보다 나을지이다. 저자들은 특히 보행 데이터가 더 많으면 나을 것으로 기대하지만 시험하지는 않는다. 향후 과제는 탐지기를 복구 보행과 결합하는 것이다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "손상 없는 보행으로 학습한 autoencoder의 재구성 오차는 기록된 데이터에서 앞다리 손실과 정상 pronking을 구분한다.",
+    "네트워크는 매우 작고(8-4-2 인코더, 4-8-4 디코더) 다리 위치, 다리 속도, 두 모터 전류만 사용한다.",
+    "임계값은 오경보를 피하는 것보다 고장을 잡는 쪽을 택한다. 정상 샘플의 15% 넘게가 표시되므로 제어기가 보행을 바꾸기 전에 시간에 대한 필터링이 필요하다.",
+    "다리마다 모델 하나를 쓰면 다중 클래스 분류기 없이 고장 위치를 얻지만 서로 충돌하는 출력을 어떻게 해소할지는 열려 있다."
+  ],
+  "limitations": [
+    {
+      "text": "탐지기는 오프라인으로 동작하며 복구 보행과 통합되지 않았다. 저자들도 이를 향후 과제로 밝힌다.",
+      "by": "author"
+    },
+    {
+      "text": "모델은 다리마다 따로 있다. 결합 모델이 더 낫거나 더 나쁘거나 같은지는 알 수 없다.",
+      "by": "author"
+    },
+    {
+      "text": "결과는 앞다리 두 개에 대해서만 주어지지만 left-back 24회와 right-back 31회의 시행이 기록되어 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "비교 기준이 없다. 모터 전류나 다리 위치에 대한 단순한 임계값만으로도 없어진 다리를 탐지할 수 있을지 모른다.",
+      "by": "reading"
+    },
+    {
+      "text": "손상된 데이터는 tripedal 보행에서 나왔으므로 탐지기가 손상이 아니라 보행의 변화에 반응했을 수 있다. 정상 pronking 중에 다리를 잃는 순간은 시험하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "점수는 시행 단위가 아니라 샘플 단위이며 한 가지 보행에서의 완전한 다리 손실에 대해서만 나온다. 부분 손상, 다른 보행, 거친 지형은 다루지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section II-A는 정상 보행 데이터만 학습 입력으로 쓴다고 하면서 같은 문장에서 모델을 정상 데이터와 고장 데이터 둘 다로 학습한다고 말한다. Section IV는 학습에 손상 없는 데이터만 쓴다고 한다.",
+    "본문은 정상/손상 샘플에 대해 84.39% / 99.89%(LF)와 82.48% / 96.86%(RF)를 제시하지만 Fig. 8 안에 인쇄된 비율은 0.812 / 0.991(LF)과 0.812 / 0.997(RF)로 시작한다. 논문은 이 차이를 설명하지 않는다.",
+    "Section IV는 원래 입력을 빨간색으로 재구성을 파란색으로 설명한다. Fig. 2, 5, 6의 캡션은 그 반대로 말한다.",
+    "Section II-A는 시행 시간을 90-120초로 제시하지만 Table I은 LF 상태에 ∼60s를 적는다.",
+    "Section II-A는 움직임이 없는 데이터를 걸러냈다고 하지만 Fig. 2, 5, 6에는 거의 일정한 구간이 길게 나타난다.",
+    "Section IV는 먼저 임계값을 정상 데이터와 고장 데이터의 오차에 근거한다고 했다가 정상 데이터뿐인 학습 데이터만으로 계산한다고 한다.",
+    "Section I의 개요는 결과를 Section III에 논의를 Section IV에 둔다고 하지만 실제로는 Section IV와 V에 있다."
+  ]
+}

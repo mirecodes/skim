@@ -1,0 +1,847 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "One reinforcement learning policy ==new:uses the arm of a legged manipulator both to soften a fall and to push the robot back up==, trained with a privileged critic and task rewards that are active only in the last 2 s. In simulation ==result:it recovers from 98.9% of falls, against 95.2% for a policy that keeps the arm frozen==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A fall easily damages the arm and payload of a legged manipulator. Earlier fall controllers assume inelastic contact, falls in one plane or light, fast limbs. Learned recovery controllers need long tuning to balance smooth motion against finishing the task.",
+    "proposal": "The authors train a single policy for falling and recovery with PPO in Isaac Gym. The critic sees the remaining time and privileged state, while the actor stays time-invariant. Rewards for standing count only at the end of the episode, and penalties on impact and effort count while the policy is in control.",
+    "validation": "The policy is compared in 2560 simulated episodes with freezing and damping the drives, and with a learned policy without the arm. ==result:Base impulse and base acceleration are lower than with both emergency controllers==. ==caveat:Hardware tests on the ALMA robot are shown as examples, without measured numbers==."
+  },
+  "contributions": [
+    "A single policy for heavy legged manipulators that ==new:adapts its contacts with arm and legs during the fall and the recovery==, without a predefined contact sequence or fall direction.",
+    "A finite-horizon formulation with ==new:time-varying task rewards== and a time-invariant actor, which reduces the tuning between smoothness and recovery time.",
+    "A comparison with two deployed emergency controllers, freezing and damping, on base impulse, base acceleration and joint internal force.",
+    "An ablation of what the actor and the critic observe.",
+    "Adaptation of the same pipeline to two other tasks, lying down to rest and self-righting, also shown on hardware."
+  ],
+  "terms": [
+    {
+      "term": "ALMA",
+      "definition": "The test robot: a quadruped with an arm on its base, approximately 58 kg."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "A training setup where the critic receives information that exists only in simulation, while the actor receives only what the real robot can measure."
+    },
+    {
+      "term": "Time-invariant policy",
+      "definition": "A policy that does not know how much time is left in the episode, so the same state always leads to the same action distribution."
+    },
+    {
+      "term": "Freezing",
+      "definition": "Baseline emergency controller that freezes the drives, with the settings originally deployed on the robot."
+    },
+    {
+      "term": "Damping",
+      "definition": "Baseline emergency controller that damps the drives, with the settings originally deployed on the robot."
+    },
+    {
+      "term": "Tugged-arm policy",
+      "definition": "Learned baseline trained with the same rewards and MDP. The arm is frozen in a tucked pose and only the legs act."
+    },
+    {
+      "term": "Body yank",
+      "definition": "Change of the net force on a body between two time steps. Penalizing it discourages sudden impacts."
+    },
+    {
+      "term": "Value error",
+      "definition": "Mean squared error between the critic's value estimate and the discounted episode return. A low value means a better baseline for the PPO update."
+    },
+    {
+      "term": "Drive names",
+      "definition": "In Fig. 7, LF, LH, RF and RH are the left/right front/hind legs. HAA is hip abduction. HFE and KFE are not spelled out in the paper; by convention they are hip flexion and knee flexion."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.06,
+        "x1": 0.915,
+        "y1": 0.26
+      },
+      "what": "The training pipeline with its asymmetric actor and critic.",
+      "howToRead": "Start at the environment on the left. Blue observations go to the actor after noise is added; the critic also receives the yellow, simulation-only group. The actor's action becomes a joint target that returns to the environment.",
+      "finding": "Remaining time, foot contacts and MDP information reach only the critic, so the actor can run on the robot.",
+      "originalCaption": "Fig. 2: Overview of the training pipeline. The actor observes minimal observation required for completing the fall recovery, and the critic has access to privileged information that improves the value function estimation. The actor's output is converted to the joint position targets for the robot's joint PD controller.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.484,
+        "y1": 0.1455
+      },
+      "what": "Examples of starting states in simulation, and the default joint configuration.",
+      "howToRead": "Panels (a) to (c) show states in which the policy may take over. Panel (d) is the pose around which the policy's actions are defined.",
+      "finding": "The starting states range from tripping to a robot that has already fallen completely.",
+      "originalCaption": "Fig. 3: 3a-3c Possible initial conditions for the policy training. Our pipeline expects the task controllers to detect and report the fall, and the policy is trained to reduce the damage after switching the controller. 3d The default joint configuration for the policy training.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.238,
+        "x1": 0.485,
+        "y1": 0.3615
+      },
+      "what": "Base impulse and base acceleration for the policy and the two emergency controllers.",
+      "howToRead": "Left: distribution of base contact impulse over all time steps, without steps below 0.05 Ns; a smaller area means fewer impacts. Right: base acceleration over time, solid for the mean and dashed for the 95th percentile. Blue is the policy, orange freezing, green damping.",
+      "finding": "==result:The policy has the fewest impacts and a lower peak of the 95th percentile acceleration than both baselines==.",
+      "originalCaption": "Fig. 5: Left: Distribution of contact impulse on the base over all time steps. Time steps with base contact impulse below 0.05 Ns are not included. Right: Base acceleration during the fall.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.423,
+        "x1": 0.475,
+        "y1": 0.5415
+      },
+      "what": "Peak internal force in the joints during the fall.",
+      "howToRead": "Left: distribution of the peak force over all time steps. Right: 95th percentile over time. Blue is the policy, orange freezing, green damping. Compare blue with green, since orange is clearly the worst.",
+      "finding": "The policy is far below freezing, but ==caveat:only marginally better than damping==: the distributions nearly overlap, and the 95th percentile is lower only after ~0.4 s (Fig. 6).",
+      "originalCaption": "Fig. 6: Left: Distribution of peak joint internal force on the base over all time steps. Right: 95th percentile of joint internal force during the fall.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.907,
+        "y1": 0.2075
+      },
+      "what": "Twelve frames of ALMA recovering on hardware after a failed first attempt.",
+      "howToRead": "Read (a) to (l) in order. The failed jump is in (b) and (c), the arm support in (d) to (g), and the return to stance in (h) to (l).",
+      "finding": "After losing balance, the robot catches itself with the arm and the right front knee, then pushes up with the arm.",
+      "originalCaption": "Fig. 4: ALMA robot adapting the fall recovery strategy after an unsuccessful quick recovery attempt.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.902,
+        "y1": 0.198
+      },
+      "what": "Mean torque of every drive with and without use of the arm.",
+      "howToRead": "Each pair of bars is one drive: blue is the arm-assisted policy, orange the tugged-arm policy. The six groups on the right are arm drives and have only blue bars.",
+      "finding": "The largest savings are in the knees of the left hind and right front legs, which carry the most load.",
+      "originalCaption": "Fig. 7: The mean drive torques of the policy with and without using the arm. Both policies converged to a non-symmetric strategy of using higher torques in the Left-Hind and Right-Front legs. However, the mean torques for these two legs are lower for the policy that uses the arm.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.254,
+        "x1": 0.482,
+        "y1": 0.339
+      },
+      "what": "Distribution of base height over time for three trained policies.",
+      "howToRead": "Horizontal axis is time, vertical axis is base height, and lighter pixels mean more episodes. Compare how early the bright line at standing height appears in (a) time-variant, (b) time-invariant and (c) time-invariant with task rewards times three.",
+      "finding": "==result:The time-invariant policy stands up early, while the time-variant one waits halfway until late in the episode==.",
+      "originalCaption": "Fig. 8: The recovery profile (indicated with the distribution of base height) of the time-variant (8a) and time-invariant policy (8b) for the finite-horizon MDP. While both policies complete fall recovery within the specified time horizon, the time-invariant policy shows a more uniform behavior. Fig. 8c shows the recovery profile with the task rewards increased by three times. Its similarity to Fig. 8b indicates the robustness of the time-based reward scheme against reward scaling.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Can the arm protect the robot in a fall instead of being its weak point?",
+      "kind": "intro",
+      "lead": "Falls keep legged manipulators out of the field because arm and payload break easily. The paper trains one policy that uses the arm to reduce the damage and to help the robot stand up again.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Falling and getting up both involve many contact changes, which are hard to plan. Planned contact sequences can lower impact, but they often assume inelastic contact without sliding, or a fall in the sagittal or frontal plane. Some also assume limbs fast enough to follow the plan, which does not hold for robots with heavy legs and strict joint speed limits.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned recovery also depends on accurate state and contact estimates, which are uncertain after a fall. Reinforcement learning avoids many of these simplifications. The authors extend their group's earlier learned recovery work by ==new:adding the arm and covering the fall as well as the recovery in one policy==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do existing fall and recovery controllers assume?",
+      "kind": "related",
+      "lead": "Fall damage reduction has been studied mostly for humanoids and under strong contact assumptions. Learned recovery drops those assumptions but still needs laborious reward tuning.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Fall damage reduction"
+        },
+        {
+          "type": "text",
+          "md": "Work on humanoids minimizes momentum change, impact force, acceleration or a mix of them.\n\n- **Fixed contact sequences**, such as the ukemi motion or the tripod fall, reduce what has to be planned.\n- **Adaptive sequences** choose the next contact body with an MDP or a mixture of experts, but restrict the fall to the sagittal plane.\n- **Later methods** drop the plane restriction and still assume inelastic contact.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Small humanoids can stop a fall with a fully stretched arm. For a robot of approximately 58 kg such as ALMA this is undesirable, because the singular pose puts high stress on the drives at impact.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Fall recovery"
+        },
+        {
+          "type": "text",
+          "md": "Optimization-based recovery relies on predefined sequences, state transitions or simplified models that are specific to one robot. Learned recovery on ANYmal treated self-righting as an infinite-horizon problem. Its open problem is the balance between behavior and task rewards. The authors address it with ==new:time-varying rewards that loosen the motion constraints before the desired recovery time==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "How does one policy learn to fall softly and stand up in a fixed time?",
+      "kind": "method",
+      "lead": "The task is a finite-horizon MDP that starts from random falls and rewards standing only in the last 2 s. A privileged critic handles the time dependence, so the deployed actor needs only the robot's own state.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the training loop. The policy outputs joint targets, the simulator returns observations and rewards, and PPO updates actor and critic.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Input: random falls"
+        },
+        {
+          "type": "text",
+          "md": "The method does not detect falls. The controller in use, for example for walking or throwing, must report the fall and hand over. To imitate this, each episode starts from random base and joint states with the actuators switched off for 0.04 s to 1.50 s. The upper limit covers late detection, when the robot has already fallen completely. Fig. 3 shows examples. Episodes end only at the time horizon, whose length is not reported.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Observations of actor and critic"
+        },
+        {
+          "type": "text",
+          "md": "- **Actor:** base orientation, base angular velocity and joint states, with Gaussian noise. Fig. 2 also lists the previous action. Base linear velocity is left out because its estimate is unreliable after a fall.\n- **Critic:** the same values without noise, plus remaining episode time, foot contacts, a flag for active actuators and the time until they become active.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The value of a state depends on the time left, because the task rewards come late. Only the critic needs to know this. The hidden time constrains the form of the policy, not the finite-horizon problem being optimized.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Output: joint position targets"
+        },
+        {
+          "type": "equation",
+          "tex": "q^{\\mathrm{target}} = s\\,a + \\tilde{q}",
+          "symbols": [
+            {
+              "symbol": "q^{\\mathrm{target}}",
+              "meaning": "joint position target sent to the PD controller of the drives (symbol added here; the paper gives only the right side)"
+            },
+            {
+              "symbol": "s",
+              "meaning": "action scaling factor"
+            },
+            {
+              "symbol": "a",
+              "meaning": "action output of the policy"
+            },
+            {
+              "symbol": "\\tilde{q}",
+              "meaning": "default joint position, shown in Fig. 3d"
+            }
+          ],
+          "purpose": "Turns the policy output into drive commands. Default pose and scale are chosen so that random actions can sometimes flip the robot after a sideways fall, which helps early exploration."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Rewards: when to stand, and how to move"
+        },
+        {
+          "type": "text",
+          "md": "Three task rewards ask for the default stance and are active only in the last 2.0 s of the episode. The other terms penalize impact, effort and jerky motion, and do not change with time. All rewards are zero while the actuators are disabled, since the policy has no influence then.",
+          "sources": [
+            {
+              "section": "III-D",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\mathrm{joint}}=e^{-\\frac{\\sum_j (q_j^*-q_j[t])^2}{\\sigma_p N_j}},\\qquad r_{\\mathrm{height}}=e^{-\\frac{\\max(h^*-h_b[t],0)^2}{\\sigma_h}},\\qquad r_{\\mathrm{orient}}=-g_b\\cdot e_z",
+          "number": "Table I",
+          "symbols": [
+            {
+              "symbol": "q_j^*,\\,q_j[t]",
+              "meaning": "default stance position and current position of joint j"
+            },
+            {
+              "symbol": "N_j",
+              "meaning": "number of joints (not defined explicitly in the paper)"
+            },
+            {
+              "symbol": "h^*,\\,h_b[t]",
+              "meaning": "target and current base height; the maximum reward is reached at 0.5 m or higher"
+            },
+            {
+              "symbol": "\\sigma_p,\\,\\sigma_h",
+              "meaning": "sensitivity factors; values not reported"
+            },
+            {
+              "symbol": "g_b",
+              "meaning": "gravity vector projected into the base frame"
+            },
+            {
+              "symbol": "e_z",
+              "meaning": "vertical unit vector (not defined explicitly in the paper)"
+            }
+          ],
+          "purpose": "Task rewards for joint pose, base height and upright orientation. Each is zero before the last 2 s, so the policy is free in how it gets up."
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\mathrm{coll}}=\\sum_{b\\in\\mathcal{B}}\\lVert\\lambda_b[t]\\rVert^2,\\qquad r_{\\mathrm{mom}}=\\sum_{b\\in\\mathcal{B}}\\lVert m_b a_b[t]\\rVert,\\qquad r_{\\mathrm{yank}}=\\sum_{b\\in\\mathcal{B}}\\lVert F_b[t]-F_b[t-1]\\rVert^2",
+          "number": "Table I",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{B}",
+              "meaning": "selected links: shanks, thighs, base and all arm links"
+            },
+            {
+              "symbol": "\\lambda_b",
+              "meaning": "contact force on body b"
+            },
+            {
+              "symbol": "m_b,\\,a_b",
+              "meaning": "mass and acceleration of body b"
+            },
+            {
+              "symbol": "F_b",
+              "meaning": "net force on body b"
+            }
+          ],
+          "purpose": "Penalties for fall damage: body collision, momentum change and sudden force change. They carry negative scales."
+        },
+        {
+          "type": "results",
+          "title": "Reward terms and scales",
+          "columns": [
+            "Term",
+            "Active",
+            "Scale"
+          ],
+          "rows": [
+            [
+              "Stand joint position",
+              "last 2 s",
+              "350"
+            ],
+            [
+              "Base height",
+              "last 2 s",
+              "600"
+            ],
+            [
+              "Base orientation",
+              "last 2 s",
+              "120"
+            ],
+            [
+              "Body collision",
+              "always",
+              "-0.2"
+            ],
+            [
+              "Momentum change",
+              "always",
+              "-5e-3"
+            ],
+            [
+              "Body yank",
+              "always",
+              "-5e-2"
+            ],
+            [
+              "Action rate",
+              "always",
+              "-3e-3"
+            ],
+            [
+              "Joint velocity",
+              "always",
+              "-5e-4"
+            ],
+            [
+              "Torques",
+              "always",
+              "-4e-7"
+            ],
+            [
+              "Joint acceleration",
+              "always",
+              "-1e-8"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Transfer to the robot"
+        },
+        {
+          "type": "text",
+          "md": "Isaac Gym simulates at 200 Hz and the policy runs at 100 Hz. Four measures support the transfer:\n\n- An actuator model for the leg drives. The arm drives get random friction and torque delays instead.\n- Uneven terrain, which varies the contact normals and encourages foot clearance.\n- Gaussian noise on the actor's observations.\n- Extra base mass drawn from Uniform(−5, 5) kg, and random friction between bodies and ground.",
+          "sources": [
+            {
+              "section": "III-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "Does it fall softer, recover more often, and why does the critic matter?",
+      "kind": "experiment",
+      "lead": "The policy lowers base impulse and base acceleration compared with both emergency controllers and recovers in 98.9% of simulated falls. Training works only when the critic has privileged information, and hiding the time from the actor gives steadier recoveries.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "The arm-assisted, time-invariant policy with a privileged critic."
+            },
+            {
+              "name": "Freezing, damping",
+              "definition": "Two emergency controllers with their originally deployed settings. Used as baselines for fall damage."
+            },
+            {
+              "name": "Tugged-arm policy",
+              "definition": "A learned policy with the same rewards and MDP whose arm stays frozen. Used as the baseline for recovery."
+            },
+            {
+              "name": "Scenario",
+              "definition": "2560 simulated episodes with random initial fall configuration and base mass."
+            },
+            {
+              "name": "Damage metrics",
+              "definition": "Contact impulse on the base, mean and 95th percentile base acceleration, and peak joint internal force."
+            },
+            {
+              "name": "Recovery success",
+              "definition": "At the end of the episode the base is above 0.5 m and the maximum joint velocity is below 0.01 rad/s."
+            },
+            {
+              "name": "Ablation metrics",
+              "definition": "Episode return and value error, mean of three random seeds after 20000 iterations (3.93 × 10^9 environment steps)."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "All numbers come from the simulator. No measured hardware values are reported."
+            }
+          ],
+          "source": {
+            "section": "IV-A to IV-C",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Fall damage reduction"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 compares the load on the base. ==result:The policy produces fewer base impulses above 0.05 Ns than freezing or damping==. Damping shows two peaks, one for falling straight down and one for falling sideways. Freezing has a long flat tail, so very hard impacts remain possible.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The 95th percentile of base acceleration peaks at ~36 m/s² for the policy, against ~55 m/s² for both baselines (Fig. 5). ==caveat:The paper prints no numbers for any of the damage metrics==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "For the joints the picture is weaker, as Fig. 6 shows. ==result:Peak internal force is significantly lower than with freezing==, ==caveat:but only marginally lower than with damping==. The authors conclude that the base is protected without extra load on the joints.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Fall recovery"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows a recovery on the real robot. It first tried to jump up with its right legs and lost balance. It then caught itself with the arm and the right front knee, pushed up with the arm and returned to stance. ==new:This change of strategy is not scripted==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Recovery with and without the arm, 2560 simulated episodes each",
+          "columns": [
+            "Policy",
+            "Success rate",
+            "Average leg torque"
+          ],
+          "rows": [
+            [
+              "Arm-assisted (proposed)",
+              "98.9%",
+              "9.17% lower than tugged-arm"
+            ],
+            [
+              "Tugged-arm",
+              "95.2%",
+              "reference"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Using the arm raises the recovery success rate from 95.2% to 98.9%==. Without it the legs must do more work to flip the robot after a sideways fall. Fig. 7 shows that both policies load the left hind and right front legs most, and that the arm relieves these two. ==caveat:The 9.17% covers the leg drives only==; the arm drives add torque of their own, up to ~9 Nm in one elbow drive (Fig. 7).",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Ablation of the observations"
+        },
+        {
+          "type": "results",
+          "title": "What actor and critic observe",
+          "columns": [
+            "Configuration",
+            "Actor sees",
+            "Critic sees",
+            "Episode return",
+            "Value error"
+          ],
+          "rows": [
+            [
+              "1. No privileged critic",
+              "state",
+              "state",
+              "-3.88",
+              "0.0902"
+            ],
+            [
+              "2. Proposed",
+              "state",
+              "state, privileged, MDP",
+              "12.9",
+              "0.00379"
+            ],
+            [
+              "3. Time-variant actor",
+              "state, episode length",
+              "state, privileged, MDP",
+              "12.9",
+              "0.00411"
+            ],
+            [
+              "4. Privileged actor",
+              "state, privileged, MDP",
+              "state, privileged, MDP",
+              "13.3",
+              "0.00336"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "**Privileged critic.** ==result:Without privileged information in the critic the task is not learned: return −3.88 against 12.9==. The authors suspect that a critic without the time cannot represent a value that changes with time, which makes the policy updates noisy.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Time in the actor.** Returns are equal, but behavior differs, as Fig. 8 shows. An actor that knows the time stands halfway, rests on its hip joint limits and rises just before the task rewards start. After a failed attempt it may stop trying. ==result:The time-invariant actor moves consistently and always tries again, unlike the time-variant one==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "**Privileged actor.** The proposed setup loses 3.0% of mean return against an actor with full information. That actor cannot run on the robot and would need an extra distillation step.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Reward scaling and other tasks"
+        },
+        {
+          "type": "text",
+          "md": "Training with task rewards three times larger gives a similar recovery profile, as the last panel of Fig. 8 shows. In both cases the robot is up before the task rewards start, so the rest of the training goes into smoother motion. ==caveat:Only this one change of scale was tested==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The pipeline transfers to two other tasks by changing the initial phase, the duration, the target pose and the reward scales:\n\n- **Resting:** the drives stay on at the start and the robot is first brought to a random stance. Rewards favor low joint velocity over low torque.\n- **Self-righting:** the initial phase is 2.0 s, so the robot always falls completely. The target is the default resting pose.\n\nBoth were run on hardware and appear in the video. Success rates are not reported.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "The arm helps in falling and in getting up, but damage is not yet handled",
+      "kind": "conclusion",
+      "lead": "A time-invariant policy with a privileged critic and time-based rewards reduces fall damage and recovers reliably in simulation, and it runs on ALMA. It does not adapt when the fall has broken something.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The training environment avoids base contact with the ground but does not model damage such as failed drives. The authors plan policy architectures that adapt quickly to such cases.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "When rewards depend on time, give the time to the critic and keep it from the actor. The return is the same and the behavior is steadier.",
+    "Task rewards that count only at the end of an episode leave the policy free in how it recovers and reduce reward tuning.",
+    "Switching the actuators off for a random time is a simple way to simulate late fall detection.",
+    "The clear gain in fall damage is at the base. For joint forces, plain damping is almost as good.",
+    "Equal returns can hide different behavior, so look at the motion profile as well."
+  ],
+  "limitations": [
+    {
+      "text": "The policy does not adapt to damage from the fall, such as drives that stop working.",
+      "by": "author"
+    },
+    {
+      "text": "The policy does not detect falls. It relies on the task controller to report one and hand over.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware tests are shown only as image sequences and video. Trial counts, success rates and measured impacts are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The damage results appear only as plots without printed values, so the size of the improvement can only be estimated.",
+      "by": "reading"
+    },
+    {
+      "text": "The damage baselines are two simple emergency controllers. No planned or learned fall controller is compared, and the tugged-arm policy is not evaluated on damage.",
+      "by": "reading"
+    },
+    {
+      "text": "The torque saving counts only the legs. The arm drives add torque that the 9.17% leaves out.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The abstract and conclusion list lower peak joint internal force as an improvement over the baselines, while Section IV-A calls the gain over damping marginal.",
+    "Section IV-A says the policy improves over \"the damping controller and our fall-recovery controller\", although the proposed policy is itself the fall-recovery controller and Fig. 6 shows no fourth method.",
+    "The caption of Fig. 6 speaks of joint internal force \"on the base\", while the text describes forces across all joints.",
+    "Fig. 2 lists the previous action as an observation, but the actor observations in Section III-B do not mention it.",
+    "Section III-D says the behavior rewards are active throughout the episode, but later states that they are zero while the actuators are disabled."
+  ]
+}

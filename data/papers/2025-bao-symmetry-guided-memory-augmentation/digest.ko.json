@@ -1,0 +1,938 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "SGMA는 수집한 다리 로봇의 궤적을 좌우 대칭으로 변환하고 ==new:변환한 관측을 정책의 순환 메모리에 다시 통과시켜== 다른 다리의 관절 고장과 다른 몸체 위치의 페이로드를 시뮬레이션 없이 학습한다. 시뮬레이션하지 않은 이 과제들에서 ==result:정규화 반환값 0.86~0.99를 달성하며 증강이 없으면 ~0.28 (Fig. 6) 이하에 그친다==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "보행 정책은 보통 시뮬레이션에서 관절 고장, 페이로드, 지형을 무작위화해 강건하게 만든다. 이 변형 중 상당수는 서로 거울상이어서 상호작용의 일부가 중복된다. 메모리가 없는 정책에 데이터를 대칭 변환해 쓰면 대가가 따른다. 정책이 어떤 변형을 마주했는지 구분하지 못해 지나치게 조심스러워진다.",
+    "proposal": "로봇은 예를 들어 왼쪽 앞다리 고장 같은 직접 과제에서만 학습한다. 대칭 변환은 이 궤적을 다른 다리의 데이터로 바꾼다. ==new:변환한 관측도 RNN을 통과하므로 대칭 변환된 각 궤적이 자체적으로 일관된 은닉 상태를 갖는다==.",
+    "validation": "ANYmal D와 Unitree G1을 대상으로 한 시뮬레이션 실험 8개에서 정책 변형 6가지를 시드 5개씩으로 비교한다. ==result:SGMA는 메모리를 사용한 무작위화보다 일찍 수렴하며 비슷하거나 더 높은 반환값에 도달한다==. ==caveat:ANYmal D 하드웨어 시험은 정성적이며 시행 횟수와 성공률이 없다==."
+  },
+  "contributions": [
+    "SGMA. ==new:대칭 기반 데이터 증강과 같은 방식으로 증강되는 순환 메모리를 결합한다==.",
+    "부분 관측 상황에서도 정책이 적응하면서 중복된 상호작용을 줄일 수 있다는 증거.",
+    "시뮬레이션의 사족보행 로봇과 휴머노이드 그리고 관절 고장을 겪는 실제 ANYmal D에서 수행한 시험."
+  ],
+  "terms": [
+    {
+      "term": "직접 과제 (Direct task)",
+      "definition": "학습 중 로봇이 시뮬레이션에서 실제로 마주하는 변형이다. 예를 들어 왼쪽 앞다리의 관절 고장이 있다."
+    },
+    {
+      "term": "증강 과제 (Augmented task)",
+      "definition": "직접 과제의 대칭 대응물이다. SGMA에서는 변환된 데이터로만 존재하며 시뮬레이션 상호작용은 없다."
+    },
+    {
+      "term": "SGMA",
+      "definition": "Symmetry-Guided Memory Augmentation: 관측, 행동, RNN 은닉 상태에 적용하는 대칭 데이터 증강이다."
+    },
+    {
+      "term": "SGA-MLP",
+      "definition": "메모리가 없는 피드포워드 정책에 같은 대칭 증강을 적용한 방법이다."
+    },
+    {
+      "term": "Rand",
+      "definition": "직접 과제와 증강 과제의 모든 변형을 시뮬레이션해 학습한 정책이다."
+    },
+    {
+      "term": "NoAug",
+      "definition": "증강 없이 직접 과제만으로 학습한 정책이다."
+    },
+    {
+      "term": "잠재 임베딩 z (Latent embedding z)",
+      "definition": "RNN 은닉 상태에서 계산한 벡터이다. 정책의 조건으로 쓰이며 어느 관절이 고장 났는지와 같은 숨은 과제 문맥을 나타낸다."
+    },
+    {
+      "term": "K4 및 C2 군 (K4 and C2 groups)",
+      "definition": "K4는 사족보행 로봇의 근사 대칭으로 좌우 반사, 앞뒤 반사, 180도 회전으로 이루어진다. C2는 휴머노이드의 좌우 반사이다."
+    },
+    {
+      "term": "HAA, HFE, KFE",
+      "definition": "ANYmal 다리의 세 관절로 고관절 내전/외전, 고관절 굴곡/신전, 무릎 굴곡/신전이다."
+    },
+    {
+      "term": "LF, RF, LH, RH",
+      "definition": "왼쪽 앞다리, 오른쪽 앞다리, 왼쪽 뒷다리, 오른쪽 뒷다리이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.128,
+        "y0": 0.062,
+        "x1": 0.873,
+        "y1": 0.246
+      },
+      "what": "정책 업데이트 두 번에 걸쳐 관측, 행동, 메모리 상태가 어떻게 증강되는지 보여준다.",
+      "howToRead": "아래에서 위로 읽는다. 노란색은 원본 데이터, 주황색은 변환된 데이터, 진한 빨간색은 RNN 은닉 상태, 연한 빨간색은 잠재 임베딩이다. 점선 원 두 개는 업데이트 k-1의 마지막 은닉 상태와 업데이트 k의 첫 은닉 상태이다.",
+      "finding": "대칭 변환된 궤적의 은닉 상태는 ==new:RNN이 다시 계산하며 정책 업데이트 사이로 이어진다==.",
+      "originalCaption": "Fig. 3: Symmetry-Guided Memory Augmentation. A transformation g = (go, ga) ∈ G is applied to observations ot and actions at to generate augmented inputs (ogt, agt). The sequence of augmented observations is passed through the RNN, producing hidden states (hgt) that encode task context for the augmented trajectory. At each policy update k, the initial hidden state hg,k0 is initialized from the final hidden state hg,k−1T of the previous update, ensuring continuity and stable context retention.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.098,
+        "y0": 0.066,
+        "x1": 0.905,
+        "y1": 0.24
+      },
+      "what": "두 실험에서 SGMA와 Rand-Memory의 학습 곡선이다.",
+      "howToRead": "가로축은 학습 반복 횟수이고 세로축은 평균 반환값이다. 진한 빨간색은 SGMA이고 연한 빨간색은 Rand-Memory이며 음영은 최솟값에서 최댓값까지의 범위이다. 왼쪽 두 그래프는 ANYmal 위치 추종이고 오른쪽 두 그래프는 G1 속도 추종이며 모두 관절 고장 조건이다.",
+      "finding": "두 실험 모두에서 ==result:SGMA는 직접 과제와 증강 과제 모두에서 Rand-Memory보다 훨씬 일찍 상승한다==.",
+      "originalCaption": "Fig. 4: Normalized mean episodic returns of SGMA and Rand-Memory policies on direct and augmented tasks, with error bars indicating minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.306,
+        "x1": 0.48,
+        "y1": 0.451
+      },
+      "what": "메모리가 있는 정책과 없는 정책에서 증강의 유무에 따른 학습 곡선이다.",
+      "howToRead": "회색 곡선은 MLP 정책이고 빨간 곡선은 메모리가 있는 정책이다. 색이 진할수록 증강을 사용한 것이다. 왼쪽 그래프는 직접 과제이고 오른쪽 그래프는 증강 과제이다.",
+      "finding": "직접 과제에서 MLP는 증강을 추가하면 반환값을 잃지만 SGMA는 그렇지 않다. 증강이 없으면 두 구조 모두 증강 과제에서 실패한다.",
+      "originalCaption": "Fig. 5: Normalized mean episodic returns of policies trained with and without augmentation in quadruped position tracking under joint failure. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.092,
+        "y0": 0.066,
+        "x1": 0.912,
+        "y1": 0.412
+      },
+      "what": "실험 8개 전체에서 여섯 가지 변형의 최종 정규화 반환값이다.",
+      "howToRead": "위쪽 행은 ANYmal이고 아래쪽 행은 G1이다. 각 그래프의 왼쪽은 직접 과제이고 오른쪽은 증강 과제이다. 회색 막대는 MLP 정책이고 빨간 막대는 메모리가 있는 정책이다. 값이 적혀 있는 것은 SGMA 막대뿐이다.",
+      "finding": "SGMA는 두 과제 그룹 모두에서 높은 값을 유지한다. ==caveat:G1에서는 실험 네 개 중 세 개에서 SGA-MLP가 거의 비슷한 성능을 낸다==.",
+      "originalCaption": "Fig. 6: Normalized mean episodic returns across all direct and augmented tasks. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.48,
+        "x1": 0.907,
+        "y1": 0.619
+      },
+      "what": "각 다리의 고장에 대한 잠재 임베딩의 PCA 투영이다.",
+      "howToRead": "고장 난 관절 종류마다 그래프가 하나이고 다리마다 색조가 하나이다. 분홍색은 직접 학습한 왼쪽 앞다리이고 나머지 색조는 증강된 세 다리이다. 다리들이 별도의 무리를 이루는지와 배치가 대칭인지를 확인한다.",
+      "finding": "HAA 고장에서는 네 다리가 뚜렷이 분리된다. KFE 고장에서는 다리들이 쌍으로 겹친다.",
+      "originalCaption": "Fig. 7: PCA visualization of latent task embeddings z (LF, in red) and zg (RF, LH, RH, in blue) for joint failures across HAA, HFE, and KFE joints. Distinct clustering indicates that the learned latent space effectively captures task-specific structure.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.09,
+        "y0": 0.7,
+        "x1": 0.488,
+        "y1": 0.846
+      },
+      "what": "여섯 가지 변형의 발 체공 시간과 접촉 빈도이다.",
+      "howToRead": "회색 막대는 직접 과제이고 빨간 막대는 증강 과제이다. 체공 시간이 길고 접촉이 적으면 보폭이 큰 것이고 체공 시간이 짧고 접촉이 많으면 조심스럽게 끄는 걸음이다.",
+      "finding": "SGMA와 Rand-Memory는 두 과제 그룹 모두에서 긴 체공 시간을 유지하는 반면 Rand-MLP와 SGA-MLP는 짧고 잦은 걸음을 걷는다.",
+      "originalCaption": "Fig. 8: Motion analysis. Normalized episodic foot air time and contact frequency for different policies in quadruped position tracking under directly seen and augmented joint failures. Error bars indicate minimum and maximum values.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F10",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.368,
+        "x1": 0.482,
+        "y1": 0.731
+      },
+      "what": "왼쪽 앞다리 HAA 관절이 고장 난 상태로 목표 지점까지 걷는 ANYmal D이다.",
+      "howToRead": "노란 화살표는 이동 방향을 나타내고 점선 원은 고장 난 관절을 표시한다. 위쪽 사진 두 장은 SGMA이고 아래쪽 한 장은 SGA-MLP이다.",
+      "finding": "SGMA는 여러 목표 지점에 도달하지만 SGA-MLP 로봇은 같은 고장 조건에서 균형을 잃는다.",
+      "originalCaption": "Fig. 10: Hardware experiments on ANYmal D. Quadruped position tracking performance under an LF HAA joint failure, a scenario explicitly included during training.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "거울상인 변형이 많은데 왜 모두 시뮬레이션하는가?",
+      "kind": "intro",
+      "lead": "모든 과제 변형을 무작위화하면 대칭으로 공짜로 얻을 수 있는 경우에 상호작용을 낭비한다. 논문은 기존 데이터로 그런 경우를 만들고 메모리로 정책이 여전히 그것들을 구분하게 하자고 제안한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다리 로봇의 강화학습은 보통 수백만 번의 상호작용이 필요하다. 강건해지려면 정책이 무작위 페이로드, 지형, 관절 고장에 노출되어야 한다. 왼쪽의 고장과 오른쪽의 같은 고장은 로봇의 대칭으로 서로 연결되므로 이 가운데 상당 부분은 중복이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "SGMA는 관측과 행동을 대칭 변환해 부족한 경험을 만든다. ==new:이 대칭 변환을 정책의 은닉 메모리 상태까지 확장하여== 에이전트가 과제 문맥을 유지하고 모든 상황에 하나의 조심스러운 전략으로 물러나지 않게 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "대칭과 메모리는 이전에도 쓰였지만 따로 쓰였다",
+      "kind": "related",
+      "lead": "기존 연구는 물리적 구조, 대칭 증강, 문맥 추론을 이용해 더 빨리 학습하거나 더 잘 적응했다. SGMA는 뒤의 두 가지를 결합한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "논문은 세 갈래의 연구 사이에 자신을 위치시킨다.\n\n- **보행의 구조:** 발 디딤 동역학, 중앙 패턴 생성기, 주파수 영역 동작 모델, 반구조적 동역학은 모두 탐색을 줄인다.\n- **대칭 인식 증강:** 대칭 변환한 경험은 탐색을 이끌고 보행에서 대칭적인 행동을 촉진한다. 매니퓰레이션에서는 Hindsight Experience Replay와 결합된 적이 있다.\n- **문맥 추론:** 교사-학생 방식은 특권 정보를 증류하고 순환 정책은 상호작용 이력에서 숨은 문맥을 추론한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 대칭을 특정한 목적에 사용한다. 중복된 환경 상호작용의 필요를 없애는 것이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Preliminaries",
+      "heading": "대칭 변환한 궤적은 언제 유효한 경험인가?",
+      "kind": "background",
+      "lead": "변환 아래에서 동역학과 보상이 변하지 않으면 대칭 변환한 궤적은 유효하다. 그러면 대칭 과제의 최적 정책은 대칭 변환한 최적 정책이다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "부분 관측 문제"
+        },
+        {
+          "type": "text",
+          "md": "이 과제는 부분 관측 마르코프 결정 과정이다. 상태의 숨은 부분은 미지의 페이로드와 같은 문맥이며 에피소드 동안 고정된다. 정책은 부분 관측에서 기대 할인 반환값을 최대화한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "대칭 과제"
+        },
+        {
+          "type": "text",
+          "md": "변환 g가 한 과제의 상태와 행동을 다른 과제의 상태와 행동으로 대응시키고 동역학과 보상을 바꾸지 않으면 두 과제는 대칭이다. 예를 들어 왼쪽 앞 무릎이 고장 난 사족보행 로봇은 오른쪽 앞 무릎이 고장 난 로봇의 거울상이다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{T'}(g\\cdot s'\\mid g\\cdot s,\\,g\\cdot a)=p_T(s'\\mid s,a),\\qquad r_{T'}(g\\cdot s,\\,g\\cdot a)=r_T(s,a)",
+          "symbols": [
+            {
+              "symbol": "T,\\,T'",
+              "meaning": "원래 과제와 그 대칭 대응 과제"
+            },
+            {
+              "symbol": "g",
+              "meaning": "대칭군 G의 변환으로 상태와 행동에 작용한다"
+            },
+            {
+              "symbol": "p_T,\\,p_{T'}",
+              "meaning": "각 과제의 전이 동역학"
+            },
+            {
+              "symbol": "r_T,\\,r_{T'}",
+              "meaning": "각 과제의 보상 함수"
+            },
+            {
+              "symbol": "s,\\,s',\\,a",
+              "meaning": "상태, 다음 상태, 행동"
+            }
+          ],
+          "purpose": "데이터를 재사용하기 위한 조건을 나타낸다. 동역학과 보상이 g 아래에서 불변이어야 한다. 이는 최적 정책이 등변임을 함의하며 상태를 대칭 변환하면 최적 행동도 대칭 변환된다."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Approach",
+      "heading": "데이터를 대칭 변환하고 그다음 메모리를 대칭 변환한다",
+      "kind": "method",
+      "lead": "직접 과제의 각 궤적을 대칭 과제의 궤적으로 변환하고 둘 다 같은 PPO 업데이트에 투입한다. 정책이 대칭 변환된 각 과제에 맞는 문맥을 받도록 RNN을 변환된 관측 위에서 실행한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "입력: 직접 과제의 궤적"
+        },
+        {
+          "type": "text",
+          "md": "에이전트는 직접 과제하고만 상호작용한다. 그다음 각 궤적을 요소별로 변환해 증강 과제를 나타낸다. 보상은 불변이므로 그대로 복사한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 2
+            },
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau^{g}=\\{(g_o\\cdot o_t,\\;g_a\\cdot a_t,\\;g_o\\cdot o_{t+1},\\;r_t)\\}_{t=0}^{N}",
+          "symbols": [
+            {
+              "symbol": "\\tau^{g}",
+              "meaning": "증강 과제를 위해 변환한 궤적"
+            },
+            {
+              "symbol": "g_o",
+              "meaning": "관측의 변환"
+            },
+            {
+              "symbol": "g_a",
+              "meaning": "행동의 변환"
+            },
+            {
+              "symbol": "o_t,\\,a_t,\\,r_t",
+              "meaning": "스텝 t의 관측, 행동, 보상"
+            },
+            {
+              "symbol": "N",
+              "meaning": "궤적의 마지막 시간 인덱스"
+            }
+          ],
+          "purpose": "기록된 궤적에서 시뮬레이터를 돌리지 않고 대칭 과제의 경험을 만든다."
+        },
+        {
+          "type": "text",
+          "md": "사족보행 로봇은 반사 두 가지와 180도 회전으로 이루어진 K4 군을 사용한다. 휴머노이드는 좌우 반사(C2)만 사용한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "처리: 모든 과제를 위한 PPO 배치 하나"
+        },
+        {
+          "type": "text",
+          "md": "모든 미니배치는 원본 궤적과 그 변환 사본 전부를 담으므로 직접 과제와 증강 과제 사이의 학습이 균형을 이룬다. 원본 궤적의 전이 우도와 어드밴티지 추정값은 사본에 재사용한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "D_b=\\{\\tau_i\\}_{i=1}^{N_b}\\;\\cup\\;\\bigcup_{g\\in G}\\{\\tau_i^{g}\\}_{i=1}^{N_b}",
+          "symbols": [
+            {
+              "symbol": "D_b",
+              "meaning": "경사 하강 한 스텝을 위한 미니배치"
+            },
+            {
+              "symbol": "\\tau_i",
+              "meaning": "원본 궤적 i"
+            },
+            {
+              "symbol": "\\tau_i^{g}",
+              "meaning": "같은 궤적을 g로 변환한 것"
+            },
+            {
+              "symbol": "N_b",
+              "meaning": "배치에 든 원본 궤적의 수"
+            },
+            {
+              "symbol": "G",
+              "meaning": "로봇의 대칭군"
+            }
+          ],
+          "purpose": "모든 변형이 동등하게 표현되는 학습 배치를 정의한다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "메모리: 대칭 변환한 궤적의 은닉 상태"
+        },
+        {
+          "type": "text",
+          "md": "증강은 과제의 범위를 넓히지만 고장 난 관절이나 페이로드는 여전히 숨겨져 있다. 이를 추론하지 못하는 정책은 보수적으로 변하기 쉽다. 그래서 RNN이 암묵적 과제 인코더로 작동한다. 관측으로 은닉 상태를 갱신하고 정책의 조건이 되는 잠재 임베딩 z를 출력한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 핵심 단계를 보여준다. ==new:변환한 관측 시퀀스를 RNN에 통과시켜 대칭 변환된 과제에 속하는 은닉 상태를 얻는다==. 한 정책 업데이트의 마지막 은닉 상태가 다음 업데이트의 시작이 된다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "h^{g,k}_{0}=h^{g,k-1}_{T}",
+          "symbols": [
+            {
+              "symbol": "h^{g,k}_{0}",
+              "meaning": "정책 업데이트 k에서 g로 변환한 궤적의 초기 은닉 상태"
+            },
+            {
+              "symbol": "h^{g,k-1}_{T}",
+              "meaning": "이전 업데이트의 마지막 은닉 상태"
+            },
+            {
+              "symbol": "T",
+              "meaning": "시퀀스의 마지막 시간 스텝"
+            }
+          ],
+          "purpose": "정책 업데이트 사이에서 대칭 변환한 궤적의 메모리를 연속적으로 유지한다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "출력: 문맥에 조건화된 정책"
+        },
+        {
+          "type": "text",
+          "md": "결과물은 직접 과제와 증강 과제를 모두 다루는 정책 하나이다. 이 정책은 현재 관측과 임베딩 z를 읽으며 어느 관절이 고장 났는지 또는 페이로드가 어디에 있는지는 전달받지 않는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "대칭 변환한 메모리가 시뮬레이션한 변형을 대체하는가?",
+      "kind": "experiment",
+      "lead": "SGMA는 직접 과제만 시뮬레이션하면서도 메모리를 사용한 무작위화와 같은 반환값에 도달하며 더 빨리 학습한다. 메모리는 사족보행 로봇에서 뚜렷이 중요하지만 휴머노이드에서는 훨씬 덜 중요하다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "설정"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "SGMA",
+              "definition": "제안 방법이다. 직접 과제만 시뮬레이션하며 대칭 증강과 메모리를 사용한다."
+            },
+            {
+              "name": "SGA-MLP",
+              "definition": "같은 증강을 쓰되 이전 대칭 연구처럼 메모리가 없는 피드포워드 정책을 사용한다."
+            },
+            {
+              "name": "Rand-Memory, Rand-MLP",
+              "definition": "학습 중 직접 변형과 증강 변형을 모두 시뮬레이션한다."
+            },
+            {
+              "name": "NoAug-Memory, NoAug-MLP",
+              "definition": "증강 없이 직접 과제만으로 학습한다."
+            },
+            {
+              "name": "실험",
+              "definition": "Isaac Lab에서 8개를 수행한다. 로봇 두 종류(ANYmal D, Unitree G1), 과제 두 종류(위치 추종, 속도 추종), 변형 두 종류(관절 고장, 페이로드)이다."
+            },
+            {
+              "name": "ANYmal D 변형",
+              "definition": "직접: 왼쪽 앞다리 관절(HAA, HFE 또는 KFE)의 고장 또는 왼쪽 앞 몸체 부위의 30–40 kg. 증강: 다른 다리의 고장 또는 다른 몸체 부위에 같은 범위의 페이로드."
+            },
+            {
+              "name": "G1 변형",
+              "definition": "직접: 왼쪽 고관절(pitch, roll 또는 yaw)의 고장 또는 왼쪽 어깨의 40–50 kg. 증강: 오른쪽 고관절의 고장 또는 오른쪽 어깨에 같은 범위의 페이로드."
+            },
+            {
+              "name": "지표",
+              "definition": "정규화 평균 에피소드 반환값이며 행동 분석에는 발 체공 시간과 접촉 빈도를 쓴다. 오차 막대는 최솟값과 최댓값이다. 정규화 방법은 보고되지 않았다."
+            },
+            {
+              "name": "시드",
+              "definition": "방법당 무작위 시드 5개."
+            },
+            {
+              "name": "정답 기준",
+              "definition": "해당 없음. 정책은 시뮬레이터 반환값으로 평가한다. 하드웨어 시험에는 수치 지표가 없다."
+            }
+          ],
+          "source": {
+            "section": "V-A",
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "학습 속도"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 SGMA와 Rand-Memory를 비교한다. ANYmal 위치 추종에서 ==result:SGMA는 약 500회 반복 후(Fig. 4) 반환값 10에 도달하고 Rand-Memory는 약 3000회 후(Fig. 4) 도달한다==. G1 속도 과제에서도 같은 양상이 나타난다. ==caveat:논문은 수렴 수치를 제시하지 않으며 실제 소요 시간도 보고하지 않는다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "메모리가 더하는 것"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 관절 고장 상황의 ANYmal 위치 추종에서 증강의 효과와 메모리의 효과를 분리한다. 증강은 MLP가 증강 과제에서 작동하게 하지만 직접 과제의 반환값을 ~14에서 ~11로 낮춘다 (Fig. 5). ==result:SGMA는 이런 상충을 피하며 직접 과제에서 NoAug-Memory와 같은 수준을 유지한다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "실험 8개 전체"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 최종 반환값을 보여준다. 논문은 SGMA의 값만 제시하며 표에서 물결표가 붙은 항목은 이 그림에서 추정한 값이다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "정규화 평균 반환값 (Fig. 6), 주로 증강 과제",
+          "columns": [
+            "실험",
+            "SGMA 직접",
+            "SGMA 증강",
+            "Rand-Memory 증강",
+            "SGA-MLP 증강",
+            "NoAug-Memory 증강"
+          ],
+          "rows": [
+            [
+              "ANYmal 위치, 관절",
+              "0.97",
+              "0.90",
+              "~0.91",
+              "~0.89",
+              "~0.14"
+            ],
+            [
+              "ANYmal 위치, 페이로드",
+              "0.94",
+              "0.86",
+              "~0.88",
+              "~0.70",
+              "~0.28"
+            ],
+            [
+              "ANYmal 속도, 페이로드",
+              "0.99",
+              "0.96",
+              "~0.92",
+              "~0.89",
+              "~0.10"
+            ],
+            [
+              "ANYmal 속도, 관절",
+              "0.99",
+              "0.99",
+              "~0.95",
+              "~0.88",
+              "~0.05"
+            ],
+            [
+              "G1 위치, 관절",
+              "0.97",
+              "0.95",
+              "~0.93",
+              "~0.96",
+              "~0.02"
+            ],
+            [
+              "G1 위치, 페이로드",
+              "0.98",
+              "0.94",
+              "~0.91",
+              "~0.94",
+              "~0.01"
+            ],
+            [
+              "G1 속도, 페이로드",
+              "0.98",
+              "0.95",
+              "~0.96",
+              "~0.97",
+              "~0.00"
+            ],
+            [
+              "G1 속도, 관절",
+              "0.99",
+              "0.99",
+              "~0.95",
+              "~0.89",
+              "~0.00"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 6,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "6",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:SGMA는 증강 과제를 한 번도 시뮬레이션하지 않았는데도 그 과제에서 Rand-Memory와 비슷한 성능을 낸다==. 증강이 없는 정책은 거기서 거의 항상 실패한다. SGA-MLP 대비 이득은 ANYmal 페이로드 과제에서 가장 크다. ==caveat:G1에서는 실험 네 개 중 세 개에서 메모리가 없는 정책도 똑같이 잘 해낸다==. 이는 사족보행 로봇에서 과제 다양성이 더 크다는 저자들의 언급과 들어맞는다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "6",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "메모리가 인코딩하는 것"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 ANYmal 관절 고장의 임베딩 z를 두 개의 주성분으로 투영한다. 서로 다른 다리의 고장은 로봇 자신의 대칭과 닮은 대칭적 배치를 이룬다. ==caveat:HAA 고장에서는 분리가 뚜렷하지만 KFE 고장에서는 약하며 다리들이 쌍으로 겹친다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "로봇이 걷는 방식"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 8은 MLP 정책의 낮은 반환값을 설명한다. 직접 과제에서 ==result:SGMA의 정규화 체공 시간은 ~0.92 (Fig. 8)이고 SGA-MLP는 ~0.43 (Fig. 8)이다==. Rand-MLP와 SGA-MLP는 직접 과제와 증강 과제 모두에서 지면에도 더 자주 닿는다. 저자들은 이를 고장 난 관절에 적응하지 못한 조심스러운 보행으로 해석한다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "text",
+          "md": "왼쪽 앞다리 KFE 관절이 고장 난 시뮬레이션 롤아웃도 이와 일치한다. Rand-MLP와 SGA-MLP는 작은 걸음으로 앞으로 걷고 자주 비틀거리거나 밀려난다. NoAug 정책 두 가지는 목표를 향해 옆으로 돌아서 손상된 다리를 끈다. SGMA와 Rand-Memory도 몸체의 방향을 바꾸어 관절을 보상한다.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "하드웨어"
+        },
+        {
+          "type": "text",
+          "md": "관절 고장 상황의 위치 추종을 위한 ANYmal D 정책은 추가 학습 없이 이식한다. 학습에는 노이즈 범위 [0.0, 0.05]의 지형 무작위화를 더했으며 단위는 보고되지 않았다. ==result:로봇은 RH HAA 관절이 고장 난 상태에서 여러 목표를 추종했으며 이 경우는 대칭 변환한 데이터로만 존재했다==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 10은 직접 학습한 LF HAA 고장을 보여준다. SGMA는 목표에 도달하는 반면 같은 지형에서 학습한 SGA-MLP는 자주 균형을 잃는다. ==caveat:시행 횟수, 성공률, 추종 오차는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "10",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Limitations",
+      "heading": "대칭이 알려져 있고 성립하는 경우에만 작동한다",
+      "kind": "conclusion",
+      "lead": "이 방법은 과제 구조에 대한 사전 지식이 필요하다. 대칭 가정이 타당하고 잘 이해된 영역으로 한정된다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 이 의존성을 유용한 귀납 편향의 대가로 받아들인다. ==caveat:직접 과제의 대칭 사본이 아닌 변형은 다루지 못한다==. 저자들은 구조가 덜한 환경을 위한 더 유연한 증강을 계획하고 있다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 6
+            },
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion",
+      "heading": "메모리를 갖춘 대칭 변환 경험이 무작위화를 대신할 수 있다",
+      "kind": "conclusion",
+      "lead": "SGMA는 시뮬레이션하는 변형을 줄이면서도 본 과제와 증강 과제에서 무작위화와 같은 수준을 낸다. 저자들은 메모리가 필수라고 보는데 정책이 모든 과제를 평균 내는 대신 과제를 추론하게 하기 때문이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "결론은 시뮬레이션 연구와 실제 사족보행 로봇 한 대로의 이식에 근거한다. 이 로봇은 보고된 사례에서 학습 중 본 관절 고장 하나와 증강된 관절 고장 하나를 처리했다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 7
+            },
+            {
+              "section": "V-D",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "학습을 재현하려면 어떤 설정이 필요한가?",
+      "kind": "appendix",
+      "lead": "모든 실험은 병렬 환경 4096개와 단일 층 LSTM을 사용하는 PPO를 쓴다. 로봇과 과제에 따라 달라지는 것은 롤아웃 길이, 엔트로피 계수, 네트워크 크기뿐이다.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "실험마다 다른 설정",
+          "columns": [
+            "설정",
+            "ANYmal 위치",
+            "G1 위치",
+            "ANYmal 속도",
+            "G1 속도"
+          ],
+          "rows": [
+            [
+              "환경당 스텝 수",
+              "48",
+              "48",
+              "24",
+              "24"
+            ],
+            [
+              "엔트로피 계수",
+              "0.005",
+              "0.003",
+              "0.005",
+              "0.008"
+            ],
+            [
+              "정책 및 크리틱 MLP 층",
+              "128, 128, 128",
+              "256, 128, 128",
+              "128, 128, 128",
+              "256, 128, 128"
+            ],
+            [
+              "LSTM 은닉 크기",
+              "256",
+              "256",
+              "256",
+              "512"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "공통 설정: 업데이트당 5 에폭, 에폭당 미니배치 4개, 할인율 0.99, GAE 파라미터 0.95, 가치 손실 계수 1.0, 클리핑 0.20, 최대 기울기 노름 1.0, 초기 학습률 0.001, 목표 KL 0.01, Adam과 ELU 활성화 함수. 보상과 관측은 논문에 나와 있지 않으며 논문은 자세한 내용을 프로젝트 페이지로 안내한다.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 8
+            },
+            {
+              "section": "Appendix",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "어떤 변형이 다른 변형의 거울상이면 하나만 시뮬레이션하고 나머지는 데이터를 변환해 만든다.",
+    "메모리가 없는 정책을 증강하면 어떤 변형을 마주했는지 구분하지 못하므로 이미 잘 다루던 과제에서 성능이 떨어질 수 있다.",
+    "순환 정책에서는 대칭 변환한 관측에서 은닉 상태를 다시 계산하고 업데이트 사이로 이어준다.",
+    "구분해야 할 숨은 변형이 많을 때 메모리가 효과를 낸다. G1처럼 좌우 대칭뿐이면 단순한 MLP로도 충분한 경우가 많았다.",
+    "체공 시간과 접촉 빈도는 반환값만으로는 설명되지 않는 지나치게 조심스러운 보행을 드러낸다."
+  ],
+  "limitations": [
+    {
+      "text": "이 방법은 과제 구조에 대한 사전 지식에 의존하며 대칭이 타당하고 잘 이해된 경우에만 적용된다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 증거는 정성적이다. 로봇 한 대에 보고된 사례의 고장은 두 가지이며 시행 횟수, 성공률, 추종 오차가 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "효율성 주장은 실험 8개 중 2개의 학습 곡선으로 뒷받침된다. 기준값에 도달하기까지의 샘플 수는 제시되지 않았고 더 큰 배치와 RNN 연산에 드는 추가 계산량도 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "G1에서는 실험 네 개 중 세 개에서 SGA-MLP가 SGMA와 거의 비슷한 성능을 내므로 메모리의 필요성은 주로 사족보행 로봇의 결과가 뒷받침한다.",
+      "by": "reading"
+    },
+    {
+      "text": "대칭 변환한 은닉 상태를 초기화하는 것과 같은 메모리 증강 자체의 절제 실험이 없고 교사-학생 적응 방식과의 비교도 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "정규화 반환값은 실패 양상을 가린다. 시뮬레이션에서조차 넘어짐, 목표 성공, 추종 오차가 제시되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section V-B는 직접 과제에서 SGMA가 \"NoAug-Rand\"와 비슷하다고 말하지만 그런 변형은 없다. NoAug-Memory를 뜻했을 가능성이 높다.",
+    "Fig. 7의 캡션은 증강된 다리가 파란색으로 표시된다고 하지만 그림에는 대부분 회색 계열이 쓰였다. 캡션은 뚜렷한 군집을 주장하지만 KFE 그래프에서는 다리들이 쌍으로 겹친다.",
+    "Section V-D는 정의 없이 \"ID joint failure\"를 사용한다. 문맥상 학습 중 본 고장을 뜻한다.",
+    "궤적의 마지막 시간 인덱스가 Section IV-A에서는 N이고 Section IV-B에서는 T이다."
+  ]
+}

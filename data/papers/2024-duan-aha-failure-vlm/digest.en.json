@@ -1,0 +1,1074 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "AHA is a vision-language model fine-tuned on 49k simulated failures to ==new:say whether a manipulation sub-task failed and explain why in free text==. ==result:It beats the second-best model, GPT-4o with five in-context examples, by 10.3%== averaged over four metrics and three datasets.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Vision-language and language models now write rewards, plans and trajectories for robots, but they are poor at noticing that an execution failed and at saying why. Earlier detectors mostly return only success or failure, which gives a planner or reward designer little to act on.",
+    "proposal": "The authors perturb successful simulated demonstrations to create labeled failures, then instruction-tune a LLaVA-style 13B model on them. ==new:The model answers yes or no for a sub-task and adds a language explanation of the failure==.",
+    "validation": "AHA is compared with six baselines on unseen RLBench tasks, a ManiSkill set and real UR5 failures, then plugged into three robot systems. ==result:Downstream task success is 21.4% higher on average than with GPT-4 models==. ==caveat:The downstream tests all run in simulation==."
+  },
+  "contributions": [
+    "FailGen, an environment wrapper that ==new:turns successful simulated demonstrations into labeled failures automatically==.",
+    "The AHA dataset: 49k failure image-text pairs from 79 RLBench tasks, which the authors call the first large-scale robot failure dataset.",
+    "AHA, an open-source VLM that ==new:explains manipulation failures in free-form language== instead of only classifying success.",
+    "Integration of AHA as the failure-feedback module in reward generation, task and motion planning, and sub-task verification."
+  ],
+  "terms": [
+    {
+      "term": "VLM",
+      "definition": "Vision-language model. It takes images and text and produces text."
+    },
+    {
+      "term": "Keyframe",
+      "definition": "A key gripper pose or action in a demonstration. Two consecutive keyframes define one sub-task."
+    },
+    {
+      "term": "FailGen",
+      "definition": "The authors' wrapper around a simulator. It perturbs, swaps or reorders keyframes so that a successful demonstration fails in a known way."
+    },
+    {
+      "term": "Instruction-tuning",
+      "definition": "Fine-tuning a pre-trained model on question-answer pairs so that it follows a given kind of request."
+    },
+    {
+      "term": "Co-finetuning",
+      "definition": "Mixing general VQA and object detection data with the robot data, so the model keeps its earlier knowledge."
+    },
+    {
+      "term": "GPT-4o-ICL",
+      "definition": "GPT-4o prompted with five input-output examples from each evaluation dataset (in-context learning)."
+    },
+    {
+      "term": "ROUGE-L",
+      "definition": "Text similarity based on the longest common subsequence of words between prediction and reference."
+    },
+    {
+      "term": "LLM Fuzzy Match",
+      "definition": "A score in which another language model, claude-3-sonnet, judges how close the predicted explanation is in meaning to the reference."
+    },
+    {
+      "term": "Eureka",
+      "definition": "A method in which a language model writes reward functions for reinforcement learning and revises them from training feedback."
+    },
+    {
+      "term": "PRoC3S",
+      "definition": "A task and motion planning (TAMP) system. A language model writes a program that generates plans, and a simulator checks sampled plans before execution."
+    },
+    {
+      "term": "Manipulate-Anything",
+      "definition": "A zero-shot framework that uses VLMs to generate robot demonstrations and verifies each sub-task before moving on."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 3,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.487
+      },
+      "what": "The three robot systems that receive failure explanations from AHA.",
+      "howToRead": "Each rounded box is one system. Follow the green arrows clockwise: the task, a failed attempt, AHA's explanation in the green bubble, and the corrected attempt.",
+      "finding": "The same kind of explanation corrects a different thing in each system: the detected object, the reward function or the task plan.",
+      "originalCaption": "Figure 1: AHA is a Vision-Language Model designed to detect and reason about failures in robotic manipulation. As an instruction-tuned VLM, it can enhance task performance in robotic applications that utilize VLMs for reward generation, task planning, or sub-task verification. By incorporating AHA into the reasoning pipeline, these applications can achieve accelerated and improved performance.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.416
+      },
+      "what": "The data generation pipeline (top) and the instruction-tuning pipeline (bottom).",
+      "howToRead": "Read the top row left to right: a successful task, a sweep over failure configurations, rendered failures, and automatic question-answer labels. In the bottom row, flames mark fine-tuned parts and snowflakes mark frozen ones.",
+      "finding": "Labels come directly from the injected failure, so no manual annotation is needed. Only the projection layers and the language model are trained.",
+      "originalCaption": "Figure 2: Overview of AHA Pipeline. (Top) The data generation for AHA is accomplished by taking a normal task trajectory in simulation and procedurally perturbing all keyframes using our taxonomy of failure modes. Through FailGen, we systematically alter keyframes to synthesize failure demonstrations conditioned on the original tasks. Simultaneously, we generate corresponding query and answer prompts for each task and failure mode, which are used for instruction-tuning. (Bottom) The instruction-tuning pipeline follows the same fine-tuning procedure as LLaVA-v1.5 Liu et al. (2023a), where we fine-tune only the LLM base model—in this case, LLaMA-2-13B and the projection linear layers, while freezing the rest of the mode",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 10,
+      "crop": {
+        "x0": 0.495,
+        "y0": 0.387,
+        "x1": 0.83,
+        "y1": 0.556
+      },
+      "what": "Four evaluation metrics against the amount of AHA training data.",
+      "howToRead": "The horizontal axis is the number of training pairs in thousands. Each line is one metric: cosine similarity (blue), fuzzy match (orange), binary success (green) and ROUGE-L (red).",
+      "finding": "Cosine similarity and ROUGE-L rise and then flatten. ==caveat:Fuzzy match dips and ends about where it started==.",
+      "originalCaption": "Figure 3: Scaling law with the AHA dataset. Scaling of effect of model performance with varying domain specific fine-tuning data.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "setup",
+      "page": 10,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.302
+      },
+      "what": "The twelve simulated tasks used in the downstream tests.",
+      "howToRead": "Top row: five reward generation tasks. Bottom left: three planning tasks. Bottom right: four sub-task verification tasks. The instruction is printed below each picture.",
+      "finding": "Most tasks are short tabletop pick, place, stack or push tasks. Opening the drawer uses a mobile robot.",
+      "originalCaption": "Figure 4: Downstream Robotic Application. We demonstrated that AHA can be integrated into existing LLM/VLM-assisted robotic applications to provide failure reasoning and feedback, helping to accelerate and improve task success rates in these systems.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.1,
+        "x1": 0.83,
+        "y1": 0.331
+      },
+      "what": "Task success with GPT-4o or AHA-13B as the failure-feedback model.",
+      "howToRead": "Each pair of bars is one task: blue is GPT-4o, orange is AHA-13B. Sections from left to right are planning (TAMP), Manipulate-Anything and Eureka. A missing blue bar means zero success.",
+      "finding": "==result:AHA-13B is higher than GPT-4o on all twelve tasks==. The gaps are large in planning and small in Manipulate-Anything.",
+      "originalCaption": "Figure 5: Downstream Robotic Application Performance. AHA-13B outperforms GPT-4o in reasoning about failures within these robotic applications, leading to improved performance of the downstream tasks.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "Can a robot notice its own failure and say why it happened?",
+      "kind": "intro",
+      "lead": "Foundation models can plan and act for robots, but they rarely recognize their own mistakes. The paper trains an open VLM on synthetic failures so that it can detect and explain them without a human in the loop.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Large models already generate rewards, task plans and zero-shot trajectories. When something goes wrong, such as an object dropped mid-task, a person sees it at once, while these models often do not.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors ==new:treat failure detection as free-form reasoning, not only as a success check==. As Fig. 1 shows, the explanation is then passed to a system that can use it to correct a reward, a plan or a sub-task.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            },
+            {
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "What did earlier failure detectors leave out?",
+      "kind": "related",
+      "lead": "Most earlier systems use off-the-shelf models as binary success detectors. AHA instead belongs to the line of work that tunes a VLM for one robotics skill with simulated data.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The paper places itself in three areas:\n\n- **Failure detection.** Recent methods use existing VLMs or LLMs as success detectors, and some tune a VLM for it. They mostly give a binary answer without a reason.\n- **Foundation models for manipulation.** One group designs prompts for general models. The other tunes specialized VLMs, such as RoboPoint for spatial affordances and Octopi for tactile reasoning. AHA follows the second.\n- **Data generation.** MimicGen automates successful demonstrations, and RoboPoint uses simulation to tune VLMs.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            },
+            {
+              "section": "2",
+              "page": 3
+            },
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Compared with RoboPoint, the difference is that ==new:FailGen synthesizes robot actions, not boxes or points==.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "The AHA Dataset",
+      "heading": "Seven failure modes, injected at keyframes",
+      "kind": "method",
+      "lead": "The authors define seven common manipulation failures and inject them into RLBench demonstrations by editing keyframes. This gives 49k failure-question pairs with labels known by construction.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "Failure taxonomy"
+        },
+        {
+          "type": "text",
+          "md": "The modes come from a review of DROID and Open-X Embodiment, rollouts of behavior cloning policies, and earlier work such as REFLECT. The review covers both teleoperated and autonomous failures.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "No_Grasp",
+              "definition": "The gripper reaches the grasp pose but does not close. Made by omitting the gripper open/close command."
+            },
+            {
+              "name": "Slip",
+              "definition": "The object is grasped, then slips out while being moved. Made by a timed release shortly after the gripper is activated."
+            },
+            {
+              "name": "Translation",
+              "definition": "The gripper pose is offset along X, Y or Z. Made by perturbing the keyframe position."
+            },
+            {
+              "name": "Rotation",
+              "definition": "The position is right but roll, pitch or yaw is offset. Made by perturbing the keyframe orientation."
+            },
+            {
+              "name": "No_Rotation",
+              "definition": "The position is right but the needed rotation does not happen. Made by constraining the keyframe's rotational axis."
+            },
+            {
+              "name": "Wrong_Action",
+              "definition": "Actions run in the wrong order, such as moving a cube to a drawer before opening it. Made by reordering keyframes."
+            },
+            {
+              "name": "Wrong_Object",
+              "definition": "The robot acts on an object the instruction did not name. Made by reassigning keyframes to another object with the same relative pose."
+            }
+          ],
+          "source": {
+            "section": "3.1-3.2",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "How FailGen makes the data"
+        },
+        {
+          "type": "text",
+          "md": "1. **Input:** a successful RLBench task with its keyframes.\n2. **Sweep:** every failure mode is tried at every keyframe. The simulator's success checker is used to find configurations that make the task fail.\n3. **Configuration:** the failure mode, its parameters and its keyframes are written to a YAML file.\n4. **Output:** the perturbed run, plus a question and answer built from language templates that describe the sub-task and the failure mode.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Since the failure is injected on purpose, each explanation label comes for free with the simulated run. The same wrapper was also used on ManiSkill to build an evaluation set. ==caveat:The answers follow templates, so the variety of the explanations is limited by design==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Method",
+      "heading": "A grid of keyframe images in, a verdict and a reason out",
+      "kind": "method",
+      "lead": "All keyframes so far, from all cameras, are tiled into one image and given to a LLaVA-style model with a question about the current sub-task. Only the projector and the language model are fine-tuned, on a mix of failure, VQA and detection data.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Input and output"
+        },
+        {
+          "type": "text",
+          "md": "A task is a series of sub-tasks, each bounded by two consecutive keyframes. The query is a template sentence that names the current sub-task and asks whether it succeeded and, if not, why.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The image input is one grid in which rows are camera views and columns are keyframes in time order. Keyframes that have not happened yet are white patches. Using every available view reduces the effect of occlusion.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{I}=\\begin{pmatrix} I_{V_0S_0} & I_{V_0S_1} & \\cdots & I_{V_0S_t}\\\\ I_{V_1S_0} & I_{V_1S_1} & \\cdots & I_{V_1S_t}\\\\ \\vdots & \\vdots & \\ddots & \\vdots\\\\ I_{V_nS_0} & I_{V_nS_1} & \\cdots & I_{V_nS_t}\\end{pmatrix}",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{I}",
+              "meaning": "the tiled image given to the model"
+            },
+            {
+              "symbol": "I_{V_iS_j}",
+              "meaning": "the image from viewpoint V_i at sub-task S_j"
+            },
+            {
+              "symbol": "V_0,\\dots,V_n",
+              "meaning": "camera viewpoints"
+            },
+            {
+              "symbol": "S_0,\\dots,S_t",
+              "meaning": "sub-tasks in time order, up to the current one t"
+            }
+          ],
+          "purpose": "Puts the history and all views into a single image, so a single-image VLM can reason over time. All training and evaluation sets use this format."
+        },
+        {
+          "type": "text",
+          "md": "The output is \"Yes\" or \"No\" for the sub-task. After \"No\", the model adds a short free-form explanation, for example that the object slipped out of the gripper.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 6
+            },
+            {
+              "table": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Training data mix"
+        },
+        {
+          "type": "results",
+          "title": "Data used for co-finetuning",
+          "columns": [
+            "Source",
+            "Quantity",
+            "Content"
+          ],
+          "rows": [
+            [
+              "AHA dataset (train)",
+              "49K",
+              "Failure image-text pairs from 79 RLBench tasks"
+            ],
+            [
+              "VQA",
+              "665K",
+              "General visual question-answer conversations"
+            ],
+            [
+              "LVIS",
+              "100K",
+              "Object instances with bounding box centers and dimensions"
+            ]
+          ],
+          "source": {
+            "section": "4.2",
+            "table": "1",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "The general data are there to keep the pre-trained knowledge. The failure data are a small part of the whole mix.",
+          "sources": [
+            {
+              "section": "4.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "Model and fine-tuning"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the model. An image encoder makes image tokens, a 2-layer projector maps them into the space of the language tokens, and the language model reads both and writes the answer. The main AHA-13B uses LLaMA-2-13B. The image encoder and tokenizer stay frozen. Learning rate, number of epochs and compute are not reported.",
+          "sources": [
+            {
+              "section": "4.3",
+              "figure": "2",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experimental Results",
+      "heading": "Does training on synthetic failures transfer, and does it help robots?",
+      "kind": "experiment",
+      "lead": "AHA-13B has the best average on all three test sets, but its lead is smallest on real robot failures. Using it for feedback raises success in three simulated systems, by 5% to 36.7%.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "Setup"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "AHA-13B / AHA-7B",
+              "definition": "The proposed model in two sizes. AHA-13B is the main model."
+            },
+            {
+              "name": "Open-source baselines",
+              "definition": "LLaVA-v1.5-13B, LLaVA-NeXT-34B and Qwen-VL, without failure tuning."
+            },
+            {
+              "name": "Proprietary baselines",
+              "definition": "GPT-4o and Gemini-1.5 Flash, plus GPT-4o-ICL with 5 example pairs from each evaluation dataset."
+            },
+            {
+              "name": "AHA dataset (Test)",
+              "definition": "11k image-question pairs from 10 RLBench tasks that are not in the training set. Tests new tasks in the same simulator."
+            },
+            {
+              "name": "ManiSkill-Fail",
+              "definition": "130 image-question pairs from four ManiSkill tasks, made with FailGen. Tests another simulator and other viewpoints."
+            },
+            {
+              "name": "RoboFail",
+              "definition": "Real-world failures in seven UR5 tasks, adapted from Liu et al. (2023d). Tests real images and another robot. The number of pairs is not reported."
+            },
+            {
+              "name": "Metrics",
+              "definition": "ROUGE-L, cosine similarity and LLM Fuzzy Match score the explanation. Binary Success scores the yes/no answer. Higher is better for all four."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Reference yes/no answer and explanation for each pair. In the FailGen sets these come from the injected failure mode."
+            }
+          ],
+          "source": {
+            "section": "5.1",
+            "page": 9
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "Failure detection and reasoning"
+        },
+        {
+          "type": "results",
+          "title": "Detection and reasoning on three datasets",
+          "columns": [
+            "Model",
+            "Dataset",
+            "ROUGE-L",
+            "Cosine similarity",
+            "Binary success",
+            "LLM Fuzzy Match"
+          ],
+          "rows": [
+            [
+              "AHA-13B",
+              "AHA (Test)",
+              "0.446",
+              "0.583",
+              "0.702",
+              "0.768"
+            ],
+            [
+              "AHA-13B",
+              "ManiSkill-Fail",
+              "0.600",
+              "0.681",
+              "1.000",
+              "0.633"
+            ],
+            [
+              "AHA-13B",
+              "RoboFail",
+              "0.280",
+              "0.471",
+              "0.643",
+              "0.465"
+            ],
+            [
+              "AHA-7B",
+              "AHA (Test)",
+              "0.434",
+              "0.574",
+              "0.691",
+              "0.695"
+            ],
+            [
+              "AHA-7B",
+              "ManiSkill-Fail",
+              "0.609",
+              "0.680",
+              "1.000",
+              "0.532"
+            ],
+            [
+              "AHA-7B",
+              "RoboFail",
+              "0.204",
+              "0.394",
+              "0.625",
+              "0.439"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "AHA (Test)",
+              "0.226",
+              "0.380",
+              "0.611",
+              "0.776"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "ManiSkill-Fail",
+              "0.341",
+              "0.429",
+              "0.971",
+              "0.630"
+            ],
+            [
+              "GPT-4o-ICL (5-shot)",
+              "RoboFail",
+              "0.236",
+              "0.429",
+              "0.571",
+              "0.418"
+            ],
+            [
+              "GPT-4o",
+              "AHA (Test)",
+              "0.251",
+              "0.308",
+              "0.500",
+              "0.784"
+            ],
+            [
+              "GPT-4o",
+              "ManiSkill-Fail",
+              "0.142",
+              "0.335",
+              "0.688",
+              "0.453"
+            ],
+            [
+              "GPT-4o",
+              "RoboFail",
+              "0.114",
+              "0.318",
+              "0.554",
+              "0.438"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "AHA (Test)",
+              "0.120",
+              "0.231",
+              "0.371",
+              "0.566"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "ManiSkill-Fail",
+              "0.003",
+              "0.121",
+              "0.014",
+              "0.032"
+            ],
+            [
+              "Gemini-1.5 Flash",
+              "RoboFail",
+              "0.000",
+              "0.042",
+              "0.000",
+              "0.393"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "AHA (Test)",
+              "0.061",
+              "0.208",
+              "0.080",
+              "0.648"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "ManiSkill-Fail",
+              "0.000",
+              "0.208",
+              "0.022",
+              "0.270"
+            ],
+            [
+              "LLaVA-v1.5-13B",
+              "RoboFail",
+              "0.000",
+              "0.203",
+              "0.000",
+              "0.404"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "AHA (Test)",
+              "0.013",
+              "0.231",
+              "0.017",
+              "0.626"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "ManiSkill-Fail",
+              "0.001",
+              "0.195",
+              "0.007",
+              "0.277"
+            ],
+            [
+              "LLaVA-NeXT-34B",
+              "RoboFail",
+              "0.018",
+              "0.188",
+              "0.017",
+              "0.351"
+            ],
+            [
+              "Qwen-VL",
+              "AHA (Test)",
+              "0.000",
+              "0.161",
+              "0.000",
+              "0.426"
+            ],
+            [
+              "Qwen-VL",
+              "ManiSkill-Fail",
+              "0.037",
+              "0.301",
+              "0.116",
+              "0.034"
+            ],
+            [
+              "Qwen-VL",
+              "RoboFail",
+              "0.000",
+              "0.159",
+              "0.000",
+              "0.050"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "3",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "The reported average margins over the next-best model are 0.126 on AHA (Test), 0.134 on ManiSkill-Fail and 0.049 on RoboFail. ==result:On real UR5 failures AHA-13B reaches a binary success of 0.643, against 0.571 for GPT-4o-ICL==. ==caveat:The lead on real data is less than half of that in simulation==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "page": 9
+            },
+            {
+              "table": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Against the average of all six baselines the lead is 35.3%. AHA-13B does not win everywhere: on AHA (Test), GPT-4o has the better fuzzy match, 0.784 against 0.768. ==caveat:The headline percentages average four different metrics, so they are not accuracy gains==.",
+          "sources": [
+            {
+              "section": "Abstract",
+              "page": 1
+            },
+            {
+              "table": "3",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Choice of base language model"
+        },
+        {
+          "type": "results",
+          "title": "AHA-13B with two base language models",
+          "columns": [
+            "Dataset",
+            "Base model",
+            "ROUGE-L",
+            "Cosine similarity",
+            "Binary success",
+            "LLM Fuzzy Match"
+          ],
+          "rows": [
+            [
+              "AHA (Test)",
+              "LLaMA-2",
+              "0.446",
+              "0.583",
+              "0.702",
+              "0.768"
+            ],
+            [
+              "AHA (Test)",
+              "Vicuna-1.5",
+              "0.458",
+              "0.591",
+              "0.709",
+              "0.695"
+            ],
+            [
+              "ManiSkill-Fail",
+              "LLaMA-2",
+              "0.600",
+              "0.681",
+              "1.000",
+              "0.633"
+            ],
+            [
+              "ManiSkill-Fail",
+              "Vicuna-1.5",
+              "0.574",
+              "0.657",
+              "1.000",
+              "0.851"
+            ],
+            [
+              "RoboFail",
+              "LLaMA-2",
+              "0.280",
+              "0.471",
+              "0.643",
+              "0.465"
+            ],
+            [
+              "RoboFail",
+              "Vicuna-1.5",
+              "0.290",
+              "0.468",
+              "0.661",
+              "0.605"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "4",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "The average difference is below 2.5%, so the authors conclude that the data matter more than the base model. ==caveat:Fuzzy match alone moves much more, from 0.633 to 0.851 on ManiSkill-Fail==.",
+          "sources": [
+            {
+              "table": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "General knowledge after tuning"
+        },
+        {
+          "type": "results",
+          "title": "Standard VQA benchmarks",
+          "columns": [
+            "Model",
+            "MMBench",
+            "ScienceQA",
+            "TextVQA",
+            "POPE",
+            "VizWiz"
+          ],
+          "rows": [
+            [
+              "LLaVA-13B (LLaMA-2)",
+              "67.70",
+              "73.21",
+              "67.40",
+              "88.00",
+              "53.01"
+            ],
+            [
+              "AHA-13B (LLaMA-2)",
+              "65.20",
+              "71.94",
+              "65.20",
+              "85.74",
+              "53.45"
+            ]
+          ],
+          "source": {
+            "table": "5",
+            "page": 9
+          }
+        },
+        {
+          "type": "text",
+          "md": "The paper claims parity here, and ==result:AHA-13B stays within an average of 1.5% of LLaVA-13B on general VQA==. It is slightly lower on four of the five benchmarks.",
+          "sources": [
+            {
+              "section": "5.2",
+              "table": "5",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Effect of data size"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows checkpoints trained on different amounts of AHA data. A linear fit gives an average slope of 0.0021 over the four metrics, which the authors read as a scaling effect. ==caveat:Fuzzy match does not follow it: it falls from ~0.70 to ~0.62 and returns to ~0.69 (Fig. 3)==.",
+          "sources": [
+            {
+              "section": "5.2",
+              "figure": "3",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "5.3",
+          "text": "Use in three robot systems"
+        },
+        {
+          "type": "text",
+          "md": "In each system the failure-feedback VLM is swapped and the rest is kept. Fig. 4 shows the tasks.\n\n- **Reward generation (Eureka, ManiSkill).** The VLM explains failures seen in policy rollouts, and this is added to the usual training statistics. The budget is one initial reward function and two rounds of revision. Policies are trained with PPO.\n- **Planning (PRoC3S).** The VLM explains failed plans to the language model that writes the planning program. It also checks whether a plan the simulator accepts really meets the goal, and triggers replanning if not.\n- **Sub-task verification (Manipulate-Anything, RLBench).** The VLM decides whether a sub-task is done or must be repeated.",
+          "sources": [
+            {
+              "section": "5.3",
+              "page": 10
+            },
+            {
+              "section": "5.3",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Gain in task success from using AHA-13B",
+          "columns": [
+            "System",
+            "Baseline VLM",
+            "Tasks",
+            "Evaluation",
+            "Average gain"
+          ],
+          "rows": [
+            [
+              "Eureka",
+              "GPT-4o",
+              "5",
+              "1,000 test steps per policy",
+              "22.34%"
+            ],
+            [
+              "PRoC3S",
+              "GPT-4o",
+              "3",
+              "10 trials per task, up to 100 samples and 3 feedback cycles",
+              "36.7%"
+            ],
+            [
+              "Manipulate-Anything",
+              "GPT-4V",
+              "4",
+              "25 episodes per task",
+              "5%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "5.3",
+            "page": 11
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 gives the success of each task. ==result:AHA-13B is ahead of GPT-4o on all twelve, and the average gain over the three systems is 21.4%==. In Eureka, GPT-4o feedback gives zero success on three of five tasks. ==caveat:One of the AHA-13B successes there, opening a drawer, is only ~0.01 (Fig. 5)==.",
+          "sources": [
+            {
+              "section": "5.3",
+              "figure": "5",
+              "page": 11
+            },
+            {
+              "section": "Abstract",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Conclusion",
+      "heading": "Useful failure feedback, but tied to the failures it was trained on",
+      "kind": "conclusion",
+      "lead": "A VLM tuned on procedurally generated failures explains failures better than general models and helps downstream systems. Its explanations stay close to the training scenarios, so open-ended failures remain open.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors state that ==caveat:AHA's language stays close to the failure scenarios in its fine-tuning data==. They want to cover failures of large pre-trained policies such as OpenVLA, RT2 and Octo, by running such policies in simulation and sampling how they fail.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Other plans are to use AHA in more complex robot systems and to add more failure types to FailGen.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Breaking successful demonstrations on purpose is a cheap way to get failure data with exact labels.",
+    "Tiling views and keyframes into one image lets a single-image VLM reason over a whole trajectory.",
+    "An explanation is more useful than a success flag, because a reward writer or a planner can act on it.",
+    "The gain depends on the system: large in planning and reward design, about 5% in sub-task verification.",
+    "Compare the metrics one by one. The averaged margin hides a small lead on real data and a loss to GPT-4o in fuzzy match on the test set."
+  ],
+  "limitations": [
+    {
+      "text": "The explanations stay close to the failure scenarios in the fine-tuning data. Open-ended failures, such as those of large pre-trained policies, are not covered.",
+      "by": "author"
+    },
+    {
+      "text": "All three downstream tests run in simulation. Real-robot evidence is limited to offline questions on RoboFail.",
+      "by": "reading"
+    },
+    {
+      "text": "The share of successful sub-tasks in the test sets is not reported. If most samples are failures, always answering \"no\" would score high in binary success, and false alarms would stay hidden.",
+      "by": "reading"
+    },
+    {
+      "text": "Two of the three test sets come from FailGen with the same failure modes and templates as the training data. This favors AHA in the text similarity metrics, which reward matching wording.",
+      "by": "reading"
+    },
+    {
+      "text": "Samples are small: ManiSkill-Fail has 130 pairs and each planning task has 10 trials. No confidence intervals are given.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no comparison with a detector tuned for failures, and no test of the downstream systems without VLM feedback, so the value of explanations over binary detection is not isolated.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 5.2 gives the 0.126 margin on AHA (Test) as a margin over GPT-4o. Table 3 yields about 0.126 against GPT-4o-ICL and 0.164 against GPT-4o.",
+    "The abstract reports a 35.3% lead over the average of the six baselines, while the conclusion says 30%.",
+    "The scaling study lists data sizes of 3k, 6k, 12k, 34k, 48k and 60k, but Fig. 3 stops at ~34k and has a point at ~24k (Fig. 3) that is not listed. The 60k size also exceeds the 49k pairs of the training set.",
+    "The scaling study is said to use ManiSkill-Fail, but binary success in Fig. 3 ends at ~0.69 (Fig. 3), while Table 3 reports 1.000 on that dataset. The curves end closer to the AHA (Test) values.",
+    "The text gives a 36.7% gain for PRoC3S, but the bars average to a gain of ~33% (Fig. 5).",
+    "For Manipulate-Anything the text names GPT-4V as the replaced model, while the legend of Fig. 5 says GPT4o.",
+    "The caption of Table 3 counts three open and three closed-source VLMs plus a visual prompting baseline. Section 5.1 and the table have three open and two proprietary VLMs plus GPT-4o-ICL.",
+    "Table 2 labels its first example as \"AHA dataset (Train)\", although the caption says the examples come from the evaluation datasets.",
+    "Binary Success is headed with a percent sign in Tables 3 and 4, but the values are fractions between 0 and 1."
+  ]
+}

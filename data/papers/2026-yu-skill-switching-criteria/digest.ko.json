@@ -1,0 +1,856 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "게이팅 네트워크가 사전 학습된 다섯 가지 스킬 정책을 혼합하고 ==new:바깥쪽 CMA-ES 루프가 보행을 바꿀 목표 거리를 조정한다==. 실제 Unitree A1에서 ==result:하나의 정책이 trot, bound, gallop을 수행하고 넘어짐에서 회복하는 반면 수동 전환은 bound에서 gallop으로 넘어갈 때 실패한다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "사족 로봇은 단일 보행을 학습할 수 있지만 gallop 같은 동적 보행과 부드러운 전환 그리고 넘어짐 회복을 하나의 정책에 담기는 어렵다. 기존 방법은 참조 동작이나 보행 명령 또는 사람이 정한 전환 규칙을 요구하는 경우가 많다.",
+    "proposal": "다섯 가지 스킬을 접촉 패턴 보상으로 각각 따로 학습한다. 이어서 게이팅 네트워크가 목표 추종을 위해 이 스킬들을 조합하는 방법을 학습하며 ==new:보상 안의 전환 거리는 사람이 정하지 않고 학습 중에 최적화된다==.",
+    "validation": "정책을 시뮬레이션에서 학습하고 Unitree A1에서 조이스틱 목표로 실행한다. ==result:세 가지 보행을 거치며 이동하고 넘어짐에서 회복하는 반면 수동 전환은 bound에서 gallop으로 넘어갈 때 넘어진다==. ==caveat:하드웨어 증거는 성공률이 없는 예시 실행뿐이다==."
+  },
+  "contributions": [
+    "==new:참조 궤적 없이 trot, bound, gallop과 넘어짐 회복을 결합하는== 하나의 정책.",
+    "==new:정책을 학습하는 동안 보행 전환 기준을 찾아내는== 바깥쪽 최적화 루프.",
+    "실제 사족 로봇에서 구현한 연속적인 보행 전환과 주행 중 회복.",
+    "속도 명령을 기준으로 삼고 cost of transport를 바깥쪽 비용으로 쓰는 두 번째 정식화로 이 루프가 목표 거리에만 묶여 있지 않음을 보인다."
+  ],
+  "terms": [
+    {
+      "term": "Expert / single skill",
+      "definition": "넘어짐 회복, trot, pace, bound, gallop 중 한 가지 스킬을 위해 사전 학습한 정책이다. 멀티 스킬 학습 중에는 가중치가 고정된다."
+    },
+    {
+      "term": "Gating network",
+      "definition": "상위 수준 네트워크이다. expert마다 가중치 하나를 출력하며 가중치의 합은 1이다."
+    },
+    {
+      "term": "Multiplicative composition",
+      "definition": "가우시안 정책들을 각자의 가중치로 거듭제곱한 뒤 곱해서 결합하는 방식이다. 결과도 다시 가우시안이 된다(Peng et al., 2019)."
+    },
+    {
+      "term": "Gait-switch criteria",
+      "definition": "trot에서 bound로 가는 x1과 bound에서 gallop으로 가는 x2라는 두 임계값이다. 어떤 접촉 패턴에 보상을 줄지 정할 뿐 전환을 강제하지는 않는다."
+    },
+    {
+      "term": "CMA-ES",
+      "definition": "Covariance matrix adaptation evolution strategy이다. 세대마다 후보 집단을 샘플링하는 미분 없는 최적화 방법이다."
+    },
+    {
+      "term": "SAC",
+      "definition": "Soft Actor-Critic이다. 정책 학습에 쓰인 강화학습 알고리즘이다."
+    },
+    {
+      "term": "Mixture of experts (MoE)",
+      "definition": "학습된 가중치로 expert 출력을 더하는 가산 방식의 대안이다."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "소비 전력을 체중과 속도의 곱으로 나눈 값이다. 속도 기반 버전에서 바깥쪽 비용으로 쓰인다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 4,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.905,
+        "y1": 0.28
+      },
+      "what": "학습 루프(a)와 멀티 스킬 정책의 구조(b)이다.",
+      "howToRead": "(a)에서 안쪽 상자는 강화학습이고 바깥쪽 화살표는 CMA-ES가 x1과 x2를 보상에 전달하는 경로이다. (b)에서 맨 윗줄은 다섯 expert이고 파란 상자는 게이팅 네트워크이며 초록 상자는 결합된 정책이다.",
+      "finding": "CMA-ES는 보상에만 작용한다. 실행 시에는 게이팅 네트워크만이 expert를 어떻게 섞을지 결정한다.",
+      "originalCaption": "FIGURE 2 Proposed multi-skill learning and optimization framework. (a) Optimizing gait-switch criteria in the outer-loop of deep reinforcement learning. (b) Neural network architecture of a multi-skill policy. Bold arrows indicate the input or output outside the policy, while normal arrows indicate the internal input or output.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 6,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.476,
+        "y1": 0.291
+      },
+      "what": "보상에서 각 보행을 정의하는 목표 발 접촉이다.",
+      "howToRead": "보행마다 한 줄이며 위에서 아래로 속도가 높아진다. 로봇 아이콘 하나가 주기의 한 위상이고 초록 점은 지면에 닿은 발, 흰 점은 공중에 뜬 발이다.",
+      "finding": "trot은 대각선 쌍을 쓰고 bound는 앞발 쌍과 뒷발 쌍을 쓰며 gallop은 지면에 닿은 발이 최대 하나이다.",
+      "originalCaption": "FIGURE 3 Foot-contact patterns across different speed ranges.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.346,
+        "x1": 0.805,
+        "y1": 0.643
+      },
+      "what": "두 전환 거리를 만들어 내는 CMA-ES 실행 결과이다.",
+      "howToRead": "가로축은 CMA-ES 반복 횟수이다. (a)는 최적 비용이고 (b)는 trot에서 bound로 가는 거리이며 (c)는 bound에서 gallop으로 가는 거리이다.",
+      "finding": "비용은 표시된 마지막 반복까지 감소하지만 ==caveat:두 거리는 여전히 반복마다 움직인다==.",
+      "originalCaption": "FIGURE 5 Results of CMA-ES optimization for gait-switch criteria in learning multi-skill locomotion. (a) Best cost during CMA-ES optimization. (b) Optimized relative distance for switching from trotting to bounding. (c) Optimized relative distance for switching from bounding to galloping.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.514,
+        "x1": 0.797,
+        "y1": 0.863
+      },
+      "what": "실제 로봇으로 20 s 동안 주행하며 기록한 추정 속도와 expert 가중치이다.",
+      "howToRead": "맨 위의 색 막대는 활성 스킬을 나타낸다. (a)는 추정 수평 속도이고 (b)는 expert마다 선이 하나씩 있다. 구간별로 어느 선이 가장 높은지 비교하면 된다.",
+      "finding": "해당 동작에 맞는 expert가 대체로 가장 큰 가중치를 갖고 12 s 부근의 넘어짐 뒤에는 회복과 gallop 복귀가 이어진다.",
+      "originalCaption": "FIGURE 7 Versatile locomotion with continuous gait transitions on the real robot. (a) Estimated horizontal speed of the robot during multi-skill locomotion. (b) Expert weights showing that each motion utilizes all five experts, with one related expert being dominant.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F11",
+      "role": "result",
+      "page": 11,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.108,
+        "x1": 0.797,
+        "y1": 0.44
+      },
+      "what": "실제 로봇에서의 수동 전환 baseline이다.",
+      "howToRead": "색 막대는 조작자가 고른 스킬을 나타낸다. 빨간 영역은 gallop으로의 전환이 실패한 구간이다. (a)는 추정 속도이고 (b)는 roll과 pitch이다.",
+      "finding": "gallop으로 전환한 뒤 roll이 ~100 deg까지 커지며(Fig. 11b) 로봇이 넘어진다. 이후 회복 스킬은 로봇을 서 있는 상태까지만 되돌린다.",
+      "originalCaption": "FIGURE 11 Performance of the baseline approach by manually switching from fall recovery to trotting to bounding in the real world. Robot failed to switch to galloping from bounding (red shaded areas) but was then able to perform a successful recovery from failure to standing still. (a) Estimated horizontal speed. (b) Roll and pitch angles.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F13",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.095,
+        "y0": 0.108,
+        "x1": 0.905,
+        "y1": 0.238
+      },
+      "what": "바깥쪽 루프와 그 주요 매개변수 두 가지에 대한 학습 곡선이다.",
+      "howToRead": "선은 세 번의 시행에 대한 평균 보상이고 음영 띠는 표준편차이다. (a)는 CMA-ES를 쓴 경우와 쓰지 않은 경우이고 (b)는 CMA-ES 반복 한 번당 RL 반복 횟수이며 (c)는 집단 크기이다.",
+      "finding": "갱신 간격과 집단 크기는 분명한 영향을 준다. ==caveat:CMA-ES를 쓴 경우와 쓰지 않은 경우 곡선이 거의 같은 보상에서 끝난다==.",
+      "originalCaption": "FIGURE 13 Ablation of gait-switch criterion optimization. (a) Training curves with and without the gait-switch criterion optimization. (b) Training curves of optimization update intervals with respect to RL agent updates. (c) Training curves with different population sizes in CMA-ES for gait-switch criterion optimization.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F14",
+      "role": "result",
+      "page": 12,
+      "crop": {
+        "x0": 0.093,
+        "y0": 0.342,
+        "x1": 0.474,
+        "y1": 0.524
+      },
+      "what": "expert를 결합하는 세 가지 방식의 학습 곡선이다.",
+      "howToRead": "초록색은 제안한 multiplicative composition이고 주황색은 MoE이며 파란색은 one-hot 선택이다. 초반 상승과 최종 수준을 따로 비교하면 된다.",
+      "finding": "제안 방식은 초반에 더 빨리 오르고 더 높이 올라가지만 마지막에는 세 방식이 모두 비슷하다.",
+      "originalCaption": "FIGURE 14 Ablation of hierarchical RL frameworks combining multiple low-level individual skills by one-hot vector, mixture of experts, and ours.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "여러 동적 보행을 하나의 정책에 담기가 왜 어려운가?",
+      "kind": "intro",
+      "lead": "기존 방법은 보행을 바꾸려면 참조 동작이나 보행 명령 또는 고정된 생물학적 규칙이 필요하고 gallop과 넘어짐 회복을 함께 다루는 경우는 드물다. 이 논문은 참조 없이 스킬을 학습하고 전환 지점을 자동으로 탐색한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "동물은 속도가 오르면 보행을 바꾼다. 로봇에서 같은 일을 하려면 여러 보행과 그 사이의 실현 가능한 전환이 모두 필요하다. 넘어짐 회복은 보통 별도의 스킬로 학습되며 회복을 포함한 기존 멀티 스킬 연구는 trot을 넘어서지 못했다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            },
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 관련 연구를 다음과 같이 분류한다.\n\n- 모방 및 매개변수화된 보행 정책은 참조 동작이나 사람이 설계한 행동 매개변수가 필요하다.\n- 생성 모델은 전문가 시연이 필요하고 보행 유형을 입력으로 받는다.\n- 파운데이션 모델은 세심한 프롬프트나 많은 로봇 데이터가 필요하다.\n- 생체 모방 방법은 에너지, Froude number, viability에 따라 보행을 바꾸지만 대부분 gallop에 이르지 못한다.\n- 파쿠르 정책은 험한 지형을 건너지만 보행 패턴은 고려하지 않는다.",
+          "sources": [
+            {
+              "section": "1.1-1.5",
+              "page": 2
+            },
+            {
+              "section": "1.4-1.5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "제안한 프레임워크는 시연이 필요 없고 gallop과 회복을 포함하며 ==new:전환 지점을 설계자가 고를 수 있는 비용으로 최적화할 변수로 다룬다==.",
+          "sources": [
+            {
+              "section": "1.6",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Materials and methods",
+      "heading": "고정된 expert와 게이팅 네트워크 그리고 전환 지점을 위한 바깥쪽 루프",
+      "kind": "method",
+      "lead": "다섯 가지 스킬을 먼저 학습해 고정하고 게이팅 네트워크가 목표에 도달하도록 이를 조합하는 법을 학습한다. CMA-ES는 보상이 어떤 보행을 요구할지 정하는 두 거리를 조정한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "2.1.1",
+          "text": "단일 스킬의 입력과 출력"
+        },
+        {
+          "type": "text",
+          "md": "넘어짐 회복, trot, pace, bound, gallop은 각각 SAC로 학습한다. 입력은 중력 벡터, 베이스 각속도, 베이스 선속도, 관절 위치이며 주기적 보행에는 두 값으로 된 위상 신호가 추가된다. 각 네트워크는 256개 ReLU 유닛의 은닉층 두 개와 24개 값의 tanh 출력을 가진다. 출력은 12개 관절 위치 목표 각각의 평균과 분산이다.",
+          "sources": [
+            {
+              "section": "2.1.1",
+              "page": 3
+            },
+            {
+              "section": "2.1.1.1",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.1.2",
+          "text": "보행을 구분하는 보상"
+        },
+        {
+          "type": "text",
+          "md": "보상 항은 11개이다. 연속적인 항은 아래의 radial basis function을 쓰고 접촉 항은 0 또는 1이다. 두 항이 보행을 구분한다. 베이스 속도와 참조 발 접촉이다. trot과 bound는 고정된 속도를 추종하고(값은 보고되지 않음) gallop은 전진 속도의 제곱에 보상을 받는다.",
+          "sources": [
+            {
+              "section": "2.1.1.2",
+              "table": "1",
+              "page": 4
+            },
+            {
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\varphi(x,\\hat{x},\\alpha)=\\exp\\left(\\alpha(\\hat{x}-x)^2\\right)",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "측정된 물리량"
+            },
+            {
+              "symbol": "\\hat{x}",
+              "meaning": "그 참조값"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "폭을 정하는 형상 매개변수이며 나열된 모든 항에서 음수이다"
+            }
+          ],
+          "purpose": "추종 오차를 0과 1 사이의 보상으로 바꾼다. 자세, 높이, 속도, 토크 등의 항에 쓰인다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 접촉 패턴을 보여 준다. ==new:이 패턴과의 일치에 보상을 주면 참조 동작 없이도 서로 다른 보행이 만들어진다==. 이 항은 보행 스킬에서 가장 큰 가중치인 0.476을 갖고 넘어짐 회복에서는 0.000이다. 회복에서는 자세, 높이, 대칭적인 발 위치가 각각 0.189로 가장 앞선다.",
+          "sources": [
+            {
+              "section": "2.1.1.3",
+              "figure": "3",
+              "page": 4
+            },
+            {
+              "table": "2",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.2",
+          "text": "스킬 결합"
+        },
+        {
+          "type": "text",
+          "md": "과제는 수평면의 목표에 도달하는 것이며 목표는 에피소드마다 고정되고 거리는 0에서 15 m이고 방향은 임의이다. Fig. 2에 나타나듯 게이팅 네트워크는 몸체 상태와 관절 위치와 정규화된 목표 거리를 입력받는다. softmax를 통해 expert마다 가중치 하나를 출력한다. 이 단계에서는 게이팅 네트워크만 학습한다.",
+          "sources": [
+            {
+              "section": "2.1.2",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\pi(a|s,g)=\\frac{1}{Z(s,g)}\\prod_{i=1}^{n}\\pi_i(a|s)^{w_i(s,g)},\\qquad w_i(s,g)\\ge 0",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\pi",
+              "meaning": "결합된 멀티 스킬 정책"
+            },
+            {
+              "symbol": "\\pi_i",
+              "meaning": "i번째 고정 단일 스킬 정책"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "게이팅 네트워크가 출력하는 스킬 i의 가중치"
+            },
+            {
+              "symbol": "Z",
+              "meaning": "정규화 계수"
+            },
+            {
+              "symbol": "n",
+              "meaning": "스킬 수"
+            },
+            {
+              "symbol": "a, s, g",
+              "meaning": "행동, 상태, 목표"
+            }
+          ],
+          "purpose": "expert를 병합하는 방식을 정의한다. 상충하거나 뒤섞인 행동을 피하려고 합 대신 곱을 쓴다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mu^j=\\frac{1}{\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}}\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}\\,\\mu_i^j,\\qquad \\sigma^j=\\left(\\sum_{i=1}^{n}\\frac{w_i}{\\sigma_i^j}\\right)^{-1}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "\\mu^j,\\ \\sigma^j",
+              "meaning": "관절 j에 대한 결합 정책의 평균과 분산"
+            },
+            {
+              "symbol": "\\mu_i^j,\\ \\sigma_i^j",
+              "meaning": "관절 j에 대한 expert i의 평균과 분산"
+            },
+            {
+              "symbol": "w_i",
+              "meaning": "expert i의 가중치이며 상태 s와 목표 g의 함수이다"
+            }
+          ],
+          "purpose": "결합된 가우시안을 닫힌 형태로 구한다. 가중치가 높고 분산이 낮은 expert일수록 더 크게 반영된다."
+        },
+        {
+          "type": "text",
+          "md": "결합 정책은 25 Hz로 동작한다. 정책이 내놓는 관절 위치 목표는 1,000 Hz의 PD 제어기가 추종한다.",
+          "sources": [
+            {
+              "section": "2.1.2.3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.1.2.4",
+          "text": "멀티 스킬 과제의 보상"
+        },
+        {
+          "type": "text",
+          "md": "전체 보상은 목표 추종 0.6, 참조 발 접촉 0.2, 나머지 단일 스킬 항 0.2로 구성된다. 목표 추종은 위치(가중치 8), 속도 제곱(4), 진행 방향(4)을 더한 뒤 그 합에 베이스 높이 보상과 자세 보상을 곱한다. 따라서 로봇은 움직임에서 큰 이득을 얻기 전에 먼저 제대로 서는 법을 학습한다.",
+          "sources": [
+            {
+              "section": "2.1.2.4",
+              "equation": "5-8",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "접촉 항은 목표까지의 거리 d에 따라 달라진다. x1 미만에서는 trot, x1에서 x2까지는 bound, x2 이상에서는 gallop이다. ==caveat:따라서 보행의 순서는 설계자가 정해 주며 탐색되는 것은 임계값뿐이다==. pace는 속도 범위가 trot과 가까워서 보상하지 않지만 해당 expert는 혼합에 그대로 남는다.",
+          "sources": [
+            {
+              "section": "2.1.2.4.2",
+              "page": 6
+            },
+            {
+              "section": "2.1.1.3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "2.2",
+          "text": "전환 거리 탐색"
+        },
+        {
+          "type": "text",
+          "md": "==new:CMA-ES는 학습 루프 바깥에서 동작하며 정책이 개선됨에 따라 x1과 x2를 갱신한다==. 비용은 한 에피소드 동안 합산한 목표 추종 보상의 음수이다.",
+          "sources": [
+            {
+              "section": "2.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\min_{x_1,x_2}\\sum_{i=1}^{N}-r_g(x_1,x_2)\\quad \\text{s.t.}\\quad 0\\le x_1\\le 15,\\;0\\le x_2\\le 15,\\;x_1<x_2",
+          "symbols": [
+            {
+              "symbol": "x_1",
+              "meaning": "trot과 bound 사이를 전환하는 목표 거리이며 단위는 m이다"
+            },
+            {
+              "symbol": "x_2",
+              "meaning": "bound와 gallop 사이를 전환하는 목표 거리이며 단위는 m이다"
+            },
+            {
+              "symbol": "r_g",
+              "meaning": "한 time step의 목표 추종 보상"
+            },
+            {
+              "symbol": "N",
+              "meaning": "한 에피소드의 time step 수"
+            }
+          ],
+          "purpose": "목표 추종 보상이 가장 높아지는 전환 거리를 최적 거리로 정의한다. 이 식은 논문에서 번호가 없다."
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Results",
+      "heading": "전환은 하드웨어에서 동작하며 바깥쪽 루프는 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "학습된 정책은 실제 A1에서 trot, bound, gallop, 회복을 차례로 거치는 반면 수동 전환은 gallop으로 바꾸는 단계에서 실패한다. ablation에서는 최종 보상이 거의 같은 경우가 많아 이득이 주로 학습 초반에 나타난다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "제안 방식",
+              "definition": "고정된 expert, multiplicative composition을 쓰는 게이팅 네트워크, 전환 기준을 위한 CMA-ES를 함께 쓴다."
+            },
+            {
+              "name": "수동 전환",
+              "definition": "하드웨어 baseline이다. 조작자가 단일 스킬 정책 사이를 직접 전환한다."
+            },
+            {
+              "name": "바깥쪽 루프 제거",
+              "definition": "CMA-ES 루프를 뺀 같은 계층적 RL이다."
+            },
+            {
+              "name": "One-hot과 MoE",
+              "definition": "One-hot은 스텝마다 expert 하나만 고르고 MoE는 가중치를 곱한 expert 출력을 더한다. 둘 다 바깥쪽 루프를 유지한다."
+            },
+            {
+              "name": "로봇과 시험",
+              "definition": "Unitree A1이다. 하드웨어 실행은 조이스틱 목표를 쓰고 장애물, 변경된 몸체 질량, 입력 노이즈는 시뮬레이션에서만 시험한다."
+            },
+            {
+              "name": "지표",
+              "definition": "하드웨어는 추정 속도, roll과 pitch, expert 가중치이다. ablation은 학습 보상이며 세 번 시행의 평균과 표준편차를 20 step으로 평활화한다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "하드웨어의 속도에 대해서는 보고되지 않았으며 그려진 속도는 학습된 추정기에서 나온 값이다."
+            }
+          ],
+          "source": {
+            "section": "3.1-3.5",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "학습 및 배포 설정"
+        },
+        {
+          "type": "text",
+          "md": "각 epoch는 5,000 step이며 10 s짜리 에피소드 20개에 해당한다. 배치 크기는 128, replay buffer는 1e6, 학습률은 3e-4이고 discount factor는 회복에 0.995, 보행에 0.955를 쓴다. CMA-ES는 x1 = 2.0 m와 x2 = 5.0 m에서 시작하며 집단 크기는 50이고 σ = 1.0 m이다. RL 20회 반복마다 한 번 실행된다.",
+          "sources": [
+            {
+              "section": "3.1.1",
+              "page": 7
+            },
+            {
+              "section": "3.1.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "베이스 속도는 로봇에서 직접 측정할 수 없다. 256개 유닛의 은닉층 두 개를 가진 별도의 네트워크가 짧은 이력을 포함한 IMU와 관절 데이터의 66개 값 입력으로 속도를 추정한다. 이 네트워크는 시뮬레이션 데이터 215,000쌍으로 학습한다. 정확도는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "3.1.4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "찾아낸 전환 거리"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 탐색 과정을 보여 준다. 27회 반복 뒤에 저자들은 local minimum에 도달했다고 보고하며 ==result:시작값 2.0 m와 5.0 m에 비해 x1 = 2.2 m이고 x2 = 4.3 m이다==. ==caveat:이 값은 보상 안의 목표값이지 로봇이 실제로 보행을 바꾸는 거리가 아니다==.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "5",
+              "page": 9
+            },
+            {
+              "section": "3.1.2",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "3.3",
+          "text": "실제 로봇의 멀티 스킬 주행"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 20 s 주행을 다룬다. trot에서 gallop으로 갈수록 속도가 더 크게 진동하고 더 높이 오르며 gallop의 최고 속도는 ~1.5 m/s에 이른다(Fig. 7a). ==result:로봇은 12 s 부근에서 넘어지지만 회복해서 수동 스킬 전환 없이 gallop으로 돌아간다==.",
+          "sources": [
+            {
+              "section": "3.3.1",
+              "figure": "7",
+              "page": 8
+            },
+            {
+              "section": "3.3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "동작에 맞는 expert가 가장 큰 가중치를 갖지만 다른 expert도 기여한다. 이는 trot에서 가장 뚜렷해서 2.5 s에는 trot expert가 ~0.44에 불과하고 회복 expert가 ~0.35이다(Fig. 8). roll과 pitch는 trot에서 bound와 gallop으로 갈수록 더 크게 흔들린다.",
+          "sources": [
+            {
+              "section": "3.3.2",
+              "figure": "8",
+              "page": 9
+            },
+            {
+              "section": "3.3.3",
+              "figure": "9",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "강건성"
+        },
+        {
+          "type": "text",
+          "md": "시뮬레이션에서 정책은 무작위 장애물을 건너고 몸체 질량과 입력 노이즈를 바꿔도 주행한다. ==caveat:이 시험은 영상과 정지 그림 한 장(Fig. 10)으로만 제시되며 성공률과 외란 범위가 없다==.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "10",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.1",
+          "text": "수동 전환과의 비교"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 11에서는 조작자가 스킬을 손으로 바꾼다. ==result:로봇은 bound에서 gallop으로 전환하는 지점에서 넘어지는 반면 학습된 정책은 그 전환을 수행한다==. 때로는 A1의 전원 보호 기능이 로봇을 꺼 버리기도 한다. 회복 스킬이 로봇을 다시 서게 하지만 다시 걸으려면 수동 전환이 한 번 더 필요하다.",
+          "sources": [
+            {
+              "section": "3.5.1",
+              "figure": "11",
+              "page": 10
+            },
+            {
+              "figure": "11",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F11"
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.2",
+          "text": "속도를 기준으로 삼은 경우"
+        },
+        {
+          "type": "text",
+          "md": "이 프레임워크는 0에서 3 m/s의 속도 명령을 추종하도록도 학습된다. 임계값은 속도가 되고 바깥쪽 루프는 대신 cost of transport를 최소화한다. 시작값은 0.6 m/s와 1.2 m/s이고 σ = 0.2 m/s이다. 2.5 m/s 명령에서 속도는 ~2.2에서 ~2.5 m/s 사이로 안정된다(Fig. 12). 최적화된 속도는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "3.5.2",
+              "equation": "9",
+              "page": 10
+            },
+            {
+              "section": "3.5.2",
+              "figure": "12",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "3.5.2.1-3.5.2.3",
+          "text": "학습 보상에 대한 ablation"
+        },
+        {
+          "type": "text",
+          "md": "모든 ablation은 속도 버전을 사용한다. 논문에는 보상 값이 인쇄되어 있지 않으므로 표는 Fig. 13과 Fig. 14에서 읽은 추정치를 제시한다.",
+          "sources": [
+            {
+              "section": "3.5.2",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F13"
+        },
+        {
+          "type": "figure",
+          "key": "F14"
+        },
+        {
+          "type": "results",
+          "title": "ablation별 학습 보상(추정치이며 제안 설정은 CMA-ES 사용, 1/20, 집단 크기 50)",
+          "columns": [
+            "Ablation",
+            "변형",
+            "최종 보상",
+            "논문의 설명"
+          ],
+          "rows": [
+            [
+              "바깥쪽 루프",
+              "제안 방식",
+              "~27 (Fig. 13a)",
+              "루프가 없을 때보다 높은 보상"
+            ],
+            [
+              "바깥쪽 루프",
+              "CMA-ES 없음",
+              "~27 (Fig. 13a)",
+              "더 낮은 보상"
+            ],
+            [
+              "RL 반복당 CMA-ES",
+              "1/1",
+              "~19 (Fig. 13b)",
+              "최적과 거리가 멀다"
+            ],
+            [
+              "RL 반복당 CMA-ES",
+              "1/100",
+              "~24 (Fig. 13b)",
+              "1/20이 더 일찍 더 높은 보상에 도달한다"
+            ],
+            [
+              "집단 크기",
+              "20",
+              "~23 (Fig. 13c)",
+              "높은 보상에 이르기에는 부족하다"
+            ],
+            [
+              "집단 크기",
+              "200",
+              "~25 (Fig. 13c)",
+              "50이 약간 더 높고 더 빠르다"
+            ],
+            [
+              "expert 결합",
+              "One-hot",
+              "~28 (Fig. 14)",
+              "수렴이 가장 느리다"
+            ],
+            [
+              "expert 결합",
+              "MoE",
+              "~27 (Fig. 14)",
+              "one-hot보다 빠르다"
+            ],
+            [
+              "expert 결합",
+              "제안 방식",
+              "~27 (Fig. 14)",
+              "가장 빠르며 보상이 가장 높다"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "3.5.2",
+            "figure": "13-14",
+            "page": 12
+          }
+        },
+        {
+          "type": "text",
+          "md": "제안 설정은 ==result:초반 최고점이 ~30이고 CMA-ES가 없을 때는 ~28이다(Fig. 13a)==. ==caveat:step 400에서는 두 곡선이 만나며 one-hot과 MoE도 따라잡는다==. 가장 뚜렷한 효과는 CMA-ES를 너무 자주 갱신하는 경우와 집단 크기가 너무 작은 경우에서 나온다.",
+          "sources": [
+            {
+              "section": "3.5.2.1",
+              "figure": "13",
+              "page": 12
+            },
+            {
+              "section": "3.5.2.3",
+              "figure": "14",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Discussion",
+      "heading": "부드러운 전환은 입증되었지만 하드웨어에서 gallop은 여전히 불안정하다",
+      "kind": "conclusion",
+      "lead": "저자들은 전환을 최적화한 계층적 학습이 참조 없이 연속적인 전환과 회복을 가능하게 한다고 결론짓는다. 실제 로봇에서 오래 지속되는 gallop은 완전히 신뢰할 수 없다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "보상은 세 개의 불연속 구간으로 바뀌지만 동작은 튀지 않는다. 저자들은 최적화된 거리가 어디까지나 희망 거리이며 부드러움과 안정성 항도 보행이 실제로 바뀌는 시점을 좌우한다고 설명한다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "gallop은 시뮬레이션에서는 실패하지 않지만 ==caveat:실제 로봇에서 오래 지속되는 gallop은 100% 성공률을 보장할 수 없다==. 제시된 원인은 한 발 지지, 부드러운 발바닥 패드, 마찰, 학습 데이터 밖의 속도 추정, 학습에 쓰인 월드 좌표계 목표와 다른 조이스틱 목표이다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 12
+            },
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "향후 과제는 gallop의 격차를 줄이고 더 많은 스킬과 과제를 시험하며 이 정책으로 범용 다리 로봇 정책을 위한 데이터를 생성하는 것이다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "높은 가중치를 둔 이진 접촉 패턴 보상만으로 참조 동작 없이 보행을 구분하기에 충분하다.",
+    "전환 임계값은 제어기가 아니라 보상에 넣는다. 그러면 정책이 보행을 바꿀 부드러운 시점을 스스로 고를 수 있다.",
+    "혼합에 회복 expert를 포함하면 별도의 회복 모드 없이 로봇이 다시 움직일 수 있다.",
+    "바깥쪽 CMA-ES 루프에는 적절한 속도가 필요하다. RL 20회 반복마다 한 번 갱신하는 설정은 잘 동작했고 반복마다 한 번 갱신하는 설정은 그렇지 못했다.",
+    "바깥쪽 루프는 최종 보상을 높이기보다 초반 학습을 빠르게 하는 것으로 보이므로 사람이 잘 정한 임계값도 성능이 비슷할 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "실제 로봇의 gallop은 sim-to-real 차이 때문에 장시간 동안 실패할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "더 많은 스킬과 더 어려운 과제로의 확장은 시험되지 않았으며 보상 설계가 더 필요할 것이다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 결과는 예시 실행이다. 시행 횟수, 성공률, 회복 시간은 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "하드웨어 baseline은 직접 수동 전환이다. 학습 기반의 다른 멀티 보행 방법이나 직접 조정한 임계값은 로봇에서 비교되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "ablation은 세 번 시행에 대한 학습 보상만 보고한다. 전환의 부드러움, 넘어짐, 에너지 사용은 측정하지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "보행의 순서와 접촉 패턴은 사람이 정하므로 발견의 범위는 보행 자체가 아니라 두 개의 스칼라 임계값에 그친다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section 3.5.2.1은 바깥쪽 루프가 더 높은 보상을 낸다고 말하지만 Fig. 13a에서는 두 곡선이 거의 같은 수준에서 끝나며 이점은 학습 초반에만 보인다.",
+    "Section 3.5.2.3은 one-hot과 MoE보다 높은 보상을 낸다고 주장하지만 Fig. 14에서는 one-hot 곡선이 제안 곡선보다 약간 위에서 끝난다.",
+    "집단 크기 ablation은 20과 200으로 설명된 뒤 본문에서는 100과 비교하는데 Fig. 13c는 200을 보여 준다.",
+    "바깥쪽 비용은 음이 아닌 보상의 합에 음수를 취한 값이므로 양수가 될 수 없는데도 Fig. 5a는 약 2,460에서 약 1,460까지 내려가는 값을 보여 준다. 오프셋에 대한 설명은 없다.",
+    "Section 1.4는 gallop을 만들어 내는 CPG 연구(Bellegarda et al., 2025)를 인용한 뒤 gallop을 생체 모방 멀티 보행 방법과 대비되는 점으로 제시한다."
+  ]
+}

@@ -1,0 +1,965 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "SpaceHopper는 소행성과 위성을 위한 5.2 kg 로봇으로 ==new:세 다리로 점프하고 공중에서 오직 그 다리만으로 몸체의 방향을 바꾸며==, 제어에는 강화학습을 쓴다. 시뮬레이션한 Ceres 중력에서 ==result:6 m 떨어진 목표에 평균 0.316 m 오차로 착지한다==. 하드웨어에서는 짐벌 안의 자세 재정렬과 카운터웨이트를 단 수직 점프만 시험했다.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "저중력에서는 바퀴가 견인력을 잃고 관절 다리가 없는 호퍼는 예측할 수 없게 튄다. 다리로 점프하는 방식은 저중력에서 효율적이지만 도약 순간의 작은 토크가 긴 비행 동안 큰 회전으로 커지므로 로봇은 착지 전에 자세를 바로잡아야 한다.",
+    "proposal": "저자들은 27U CubeSat에 들어가는 로봇을 만들었다. 이 로봇은 ==new:다리마다 능동 관절 세 개를 가진 세 다리로 이루어지며 리액션 휠이 없다==. 차동 구동 덕분에 한 다리의 두 고관절 모터가 점프에서 힘을 합친다. PPO로 학습한 신경망 정책이 관절 위치를 출력한다.",
+    "validation": "시뮬레이션에서는 한 정책이 무중력 상태에서 로봇의 방향을 바꾸고 다른 정책이 Ceres 중력에서 점프, 자세 재정렬, 착지를 수행한다. ==result:실제 로봇은 짐벌 안에서 무작위 시작 자세 스무 번 모두 바로 서며 평균 오차는 9.7 deg이다==. ==caveat:학습된 점프 정책은 하드웨어에서 한 번도 실행되지 않았다==."
+  },
+  "contributions": [
+    "==new:저중력에서 제어된 이동을 위해 설계한 5.2 kg의 CubeSat 크기 세 다리 로봇==.",
+    "무중력 자세 제어와 Ceres 중력에서 명령 위치로 점프하는 시뮬레이션 결과이며 ==new:한 정책이 점프, 비행, 착지를 모두 맡는다==.",
+    "짐벌에서의 2D 자세 제어와 카운터웨이트를 이용한 수직 점프의 하드웨어 시험."
+  ],
+  "terms": [
+    {
+      "term": "HFE, HAA, KFE",
+      "definition": "각 다리의 능동 관절 세 개로 고관절 굽힘/폄(pitch), 고관절 벌림/모음(yaw), 무릎 굽힘/폄을 가리킨다."
+    },
+    {
+      "term": "Differential drive",
+      "definition": "모터 두 개가 두 축에 함께 작용하는 고관절 전동 구조이다. 두 모터가 모두 pitch 토크에 기여하며 둘 다 몸체 안에 고정해 둘 수 있다."
+    },
+    {
+      "term": "27U CubeSat",
+      "definition": "표준 소형 위성 규격이다. SpaceHopper는 다리를 접은 채 이 안에 들어가며 질량 한도는 54 kg이다."
+    },
+    {
+      "term": "Ceres gravity",
+      "definition": "0.029 g이며 점프 시뮬레이션에 사용했다."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal policy optimization의 약자로 여기서 변형해 쓴 강화학습 알고리즘이다."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "학습 중 시뮬레이션 파라미터를 바꿔 정책이 실제 로봇과의 불일치를 견디게 하는 기법이다."
+    },
+    {
+      "term": "Gimbal test stand",
+      "definition": "로봇 몸체를 지지하며 안쪽 각도 φ와 바깥쪽 각도 θ의 두 축으로 자유롭게 회전하게 해 주는 중첩된 두 고리이다."
+    },
+    {
+      "term": "Counterweight setup",
+      "definition": "몸체 상단에 도르래로 연결한 3.9 kg 질량이며 수직축에서 2.5 m/s²의 중력을 모사하려는 장치이다."
+    },
+    {
+      "term": "LRF",
+      "definition": "Laser range finder의 약자이다. 측정 범위 4 m의 time-of-flight 센서 세 개로 높이를 잰다."
+    },
+    {
+      "term": "TRL",
+      "definition": "Technology readiness level의 약자이다. 저자들은 실험실 시험을 근거로 4단계로 추정한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.248,
+        "x1": 0.9,
+        "y1": 0.463
+      },
+      "what": "부품 이름과 치수를 표시한 조립 완료 상태의 로봇이다.",
+      "howToRead": "오른쪽 다리를 고관절에서 허벅지, 무릎, 정강이, 발 순으로 따라간다. 화살표는 몸체와 다리 각 마디의 길이를 나타낸다.",
+      "finding": "폭 245 mm에 높이 185 mm인 작은 몸체의 세 모서리마다 긴 다리가 하나씩 달려 있다.",
+      "originalCaption": "Fig. 1: The small-scale low-gravity robot SpaceHopper fully assembled with labeled parts and dimensions.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.523,
+        "x1": 0.475,
+        "y1": 0.674
+      },
+      "what": "고관절 구동부(왼쪽)와 무릎 구동부(오른쪽)의 단면도이다.",
+      "howToRead": "왼쪽에서는 두 고관절 모터가 위와 아래에 있고 가운데의 차동 장치에서 만난다. 파란 화살표는 pitch를 주황 화살표는 yaw를 나타낸다. 오른쪽 그림은 허벅지 안에 놓인 무릎 모터를 보여 준다.",
+      "finding": "두 고관절 모터가 같은 출력에 작용하므로 ==new:점프에 동력을 주는 pitch 동작에서 힘이 합쳐진다==.",
+      "originalCaption": "Fig. 2: Cut section of the hip and knee with annotated transmissions, movements, and components.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.53,
+        "y0": 0.235,
+        "x1": 0.895,
+        "y1": 0.398
+      },
+      "what": "자세 재정렬 시험 중 소프트웨어 모듈 사이의 데이터 흐름이다.",
+      "howToRead": "초록 상자는 온보드 컴퓨터에서 실행되고 노란 상자는 주변 장치이다. 화살표 위의 숫자는 갱신 주기이다.",
+      "finding": "정책은 관절 명령을 50 Hz로 보내고 상태는 400 Hz 모터 루프는 800 Hz로 돈다. ==caveat:몸체 방향은 외부 모션 캡처에서 100 Hz로 들어온다==.",
+      "originalCaption": "Fig. 3: Dataflow visualization inside SpaceHopper during reorientation test. Green boxes show software modules running on the onboard computer, and yellow boxes show peripheral modules.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.283,
+        "x1": 0.402,
+        "y1": 0.391
+      },
+      "what": "짐벌 시험대에 장착한 로봇이다.",
+      "howToRead": "로봇이 가운데에 있다. 주황색은 안쪽 고리 각도 φ를 파란색은 바깥쪽 고리 각도 θ를 나타낸다.",
+      "finding": "고리가 몸체를 지지하면서 두 회전은 자유롭게 남겨 둔다. 다리에는 여전히 지구 중력이 작용한다.",
+      "originalCaption": "Fig. 6: SpaceHopper mounted in the gimbal test stand. The inner ring angle is φ in orange, and the outer ring angle θ in blue.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.083,
+        "y0": 0.446,
+        "x1": 0.492,
+        "y1": 0.573
+      },
+      "what": "짐벌 안에서 실제 로봇이 자세를 재정렬하는 모습이다.",
+      "howToRead": "왼쪽은 한 번의 실행에서 시간에 따른 몸체 Euler 각이며 0의 점선이 바로 선 상태이다. 오른쪽은 무작위 시작 자세 스무 번에 대한 최종 오차의 박스 플롯이다.",
+      "finding": "각도는 약 5 s 뒤에 0에 가까워진다. ==caveat:0 근처에서 끝나는 실행은 하나도 없으며 최종 오차는 ~8.5에서 ~11.5 deg에 걸쳐 있다 (Fig. 7)==.",
+      "originalCaption": "Fig. 7: SpaceHopper's body orientation (Euler angles x, y, z) in the gimbal during reorientation from random initial attitude to upright (left panel), and a box plot of final orientation errors for twenty random initial orientations (right panel).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.523,
+        "y0": 0.667,
+        "x1": 0.9,
+        "y1": 0.807
+      },
+      "what": "Ceres 중력에서 시뮬레이션한 점프 한 번을 자세 연속 사진으로 보여 준다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 위쪽 막대는 도약, 자세 재정렬을 겸한 비행, 착지를 구분한다. 흰 선은 명령 위치를 나타낸다.",
+      "finding": "단일 정책이 로봇을 지면에서 출발시켜 6 m 떨어진 목표 근처에 바로 선 채 착지시킨다.",
+      "originalCaption": "Fig. 9: SpaceHopper in Ceres gravity, jumping to a 6 m far commanded position (white line).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F10",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.429,
+        "x1": 0.472,
+        "y1": 0.58
+      },
+      "what": "카운터웨이트를 달고 점프하는 실제 로봇의 스냅숏이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 윗줄부터 읽는다. 각 프레임에 시간이 적혀 있다.",
+      "finding": "로봇은 3.73 s 분량의 영상 안에서 올라갔다가 내려오고 다시 도약한다. 움직임은 수직 방향뿐이다.",
+      "originalCaption": "Fig. 10: SpaceHopper jumping continuously with a counterweight of 3.9 kg being attached to the top of the body over a pulley system.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "소행성을 점프하는 다리 로봇으로 탐사하는 이유는 무엇인가?",
+      "kind": "intro",
+      "lead": "저중력은 바퀴를 무력하게 만들고 비행 구간이 긴 보행을 효율적으로 만든다. 남은 문제는 비행 중 몸체를 바로 세우는 일이며 이 논문은 리액션 휠 대신 다리로 이를 해결한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "소행성과 위성은 과학적 가치와 자원 면에서 매력적이며 소형 CubeSat 발사는 비용이 낮아졌다. 저자들은 이 경로를 쓸 수 있을 만큼 작은 로봇을 원한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존 방식에는 각각 한계가 있다.\n\n- 바퀴형 로버는 저중력에서 견인력을 잃고 거친 지면에서 어려움을 겪는다.\n- MASCOT과 Minerva 같은 호퍼에는 관절 다리가 없다.\n- LEMUR와 ReachBot 같은 등반 로봇은 특수 그리퍼나 도킹 어댑터에 의존한다.\n- ANYmal, Spot, SpaceBok 같은 보행 로봇은 거친 지형을 다루지만 아직 우주용으로 설계되지 않았다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "점프는 장애물을 빠르게 넘지만 비행 중 자세를 안정시켜야 한다. 리액션 휠은 무게와 복잡도를 더한다. SpaceBok은 이미 다리로 이 일을 했지만 다리당 관절이 두 개였고 평면 환경에 한정되었다. ==new:SpaceHopper는 이 아이디어를 다리당 관절 세 개를 가지고 3D로 자세를 재정렬하는 로봇으로 확장한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "System Design",
+      "heading": "작은 몸체, 세 다리, 점프에 맞춘 고관절",
+      "kind": "method",
+      "lead": "주요 설계 선택은 모두 범용 보행 능력을 포기하는 대신 낮은 무게와 고관절의 강한 pitch 토크를 얻는 교환이다. 재료와 모터는 우주용 버전이 가능하도록 골랐지만 현재 로봇은 실험실 프로토타입이다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "시스템 개요"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1의 로봇은 모서리마다 다리가 하나씩 달린 삼각형 대칭 몸체를 가진다. 무게는 5.2 kg이며 다리를 접고 들어가는 27U CubeSat의 한도는 54 kg이다. 저자들은 기술 성숙도를 4단계로 추정한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "다리 설계"
+        },
+        {
+          "type": "text",
+          "md": "==new:세 다리는 무게와 안정성 사이의 절충이다==. 다리 하나가 모터를 포함해 1.17 kg이므로 네 번째 다리는 부담이 크다. 세 다리면 정적 서기가 가능하지만 두 다리로는 불가능하다. 정적 보행에는 다리 네 개가 필요하지만 저중력에서는 효율이 떨어진다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "각 다리에는 능동 관절이 세 개 있다. 앞선 연구에서 자세 제어에 두 개보다 훨씬 낫다고 밝혀졌기 때문이다. 두 개는 고관절(HFE와 HAA)에 있고 하나는 무릎(KFE)에 있다. 고관절에는 Maxon EC 45 flat 모터를 무릎에는 ECX Torque 22 M을 쓰며 둘 다 우주용 등급 버전이 있다. 직각 단계는 모두 pinion-crown 기어를 쓰는데 큰 온도 변화에서 축 방향 어긋남을 베벨 기어보다 잘 견디기 때문이다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "달성 가능한 최대 토크 (N m)",
+          "columns": [
+            "위치",
+            "모터",
+            "관절"
+          ],
+          "rows": [
+            [
+              "무릎",
+              "0.078",
+              "0.740"
+            ],
+            [
+              "고관절, pitch와 yaw",
+              "0.152",
+              "1"
+            ],
+            [
+              "고관절, pitch",
+              "0.152",
+              "2.8"
+            ],
+            [
+              "고관절, yaw",
+              "0.152",
+              "1.5"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "고관절 설계"
+        },
+        {
+          "type": "text",
+          "md": "대부분의 사족 로봇은 고관절 모터를 직렬로 배치한다. SpaceHopper는 대신 Fig. 2에 나온 차동 구동을 쓴다. ==new:두 고관절 모터가 pitch에 함께 작용하여 점프에 모터 하나의 두 배 토크를 낸다==. pitch와 yaw가 결합되면 토크가 나뉘지만 이는 부하가 작은 자세 재정렬 중에만 일어난다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{pmatrix}\\gamma_{h1}\\\\ \\gamma_{h2}\\end{pmatrix}=\\begin{pmatrix}1/(2i_{hd}i_{hr}i_{hd}) & 1/(2i_{hp})\\\\ -1/(2i_{hd}i_{hr}i_{hp}) & 1/(2i_{hp})\\end{pmatrix}\\cdot\\begin{pmatrix}\\tau_p\\\\ \\tau_y\\end{pmatrix}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\gamma_{h1},\\gamma_{h2}",
+              "meaning": "두 고관절 모터의 토크"
+            },
+            {
+              "symbol": "\\tau_p,\\tau_y",
+              "meaning": "고관절의 pitch와 yaw 관절 토크"
+            },
+            {
+              "symbol": "i_{hd}",
+              "meaning": "차동 장치의 기어비"
+            },
+            {
+              "symbol": "i_{hr}",
+              "meaning": "직각 전동의 기어비로 2이다"
+            },
+            {
+              "symbol": "i_{hp}",
+              "meaning": "유성 기어박스의 기어비"
+            }
+          ],
+          "purpose": "원하는 pitch와 yaw 토크가 두 고관절 모터에 어떻게 나뉘는지 보여 준다. 논문에 인쇄된 그대로 옮겼으며 왼쪽 위 항의 마지막 인자는 유성 기어비를 잘못 쓴 오타로 보인다."
+        },
+        {
+          "type": "text",
+          "md": "차동 구동 덕분에 두 모터를 몸체 안에 고정해 둘 수 있어 열, 먼지, 케이블 문제에 유리하다. 직각 두 번째 단계는 운동 범위를 되찾아 주고 pitch 토크를 yaw 토크의 두 배로 맞춘다. 범위는 고관절 pitch가 ±85° 고관절 yaw가 ±70° 무릎이 ±170°이다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            },
+            {
+              "section": "II-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D to II-F",
+          "text": "몸체, 재료, 전자부품"
+        },
+        {
+          "type": "text",
+          "md": "- **구조:** 대부분의 다리 부품과 몸체 삼각형에는 알루미늄 7075를, 정강이와 몸체 내부에는 3D 프린트한 탄소 강화 복합재를, 측면에는 2 mm 탄소 섬유를, 기어와 축에는 경화강을 쓴다.\n- **연산:** Nvidia Jetson Nano가 GPU에서 정책을 실행한다. STM32 마이크로컨트롤러는 과열이나 다른 고장이 생기면 시스템을 정지시킨다.\n- **전원과 모터:** 7S1P 리튬 이온 팩과 회생 제동을 지원하는 Maxon EPOS4 3축 EtherCAT 컨트롤러 세 개를 쓴다.\n- **센싱:** 측정 범위 4 m의 레이저 거리 센서 세 개로 높이를 잰다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "page": 3
+            },
+            {
+              "section": "II-E",
+              "page": 3
+            },
+            {
+              "section": "II-F",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Control System Overview",
+      "heading": "학습된 정책으로 몸체 상태에서 관절 위치까지",
+      "kind": "method",
+      "lead": "상태 추정기가 신경망 정책에 입력을 주고 정책이 내놓은 관절 위치 목표를 저수준 제어기가 추종한다. 모델 기반 계획은 느리고 다리 수가 늘면 확장이 어려우므로 정책은 시뮬레이션에서 PPO로 학습한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "제어 구조"
+        },
+        {
+          "type": "text",
+          "md": "**입력.** 상태 추정기는 관절 상태, 모션 캡처, 레이저 거리 측정을 합쳐 몸체의 높이와 자세를 구한다. **처리.** 고수준 제어기가 이를 원하는 관절 위치로 바꾼다. **출력.** 저수준 제어기가 이를 모터 위치로 변환해 EtherCAT으로 보낸다. Fig. 3은 자세 재정렬 시험의 주기를 보여 주며 관절 명령은 50 Hz 상태는 400 Hz이다. ==caveat:방향과 각속도는 온보드 센서가 아니라 모션 캡처에서 얻는다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "이동 제어기"
+        },
+        {
+          "type": "text",
+          "md": "떠 있는 몸체를 팔다리로 돌리는 일은 nonholonomic 문제이며 동적 특이점이 도달 가능한 범위를 제한한다. 궤적 최적화는 느리고 다리가 많아지면 확장성이 좋지 않다. 작은 원형 다리 운동은 특이점을 피하지만 시간이 오래 걸린다. 강화학습은 SpaceBok에서 이미 성과를 냈으므로 저자들은 이를 바탕으로 삼는다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "정책은 은닉층이 512, 256, 128 유닛인 multi-layer perceptron이다. IsaacGym에서 변형한 PPO로 학습한다. 링크 질량, 무게 중심, 관절 마찰, P와 D 게인은 하드웨어로의 전이를 돕기 위해 무작위화한다. 무작위화 범위와 학습 시간은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "각 정책이 관측하는 값",
+          "columns": [
+            "정책",
+            "관절 상태",
+            "몸체 상태",
+            "기타"
+          ],
+          "rows": [
+            [
+              "자세, 시뮬레이션",
+              "위치, 속도",
+              "방향, 각속도",
+              "이전 행동"
+            ],
+            [
+              "자세, 짐벌",
+              "위치",
+              "방향, 각속도",
+              "이전 행동"
+            ],
+            [
+              "점프, 시뮬레이션",
+              "위치, 속도",
+              "위치, 속도, 방향, 각속도",
+              "명령 위치, 이전 행동"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Attitude Control",
+      "heading": "다리만으로 로봇을 바로 세울 수 있는가?",
+      "kind": "experiment",
+      "lead": "무중력 시뮬레이션에서는 가능하며 로봇이 1 s 안에 평균 오차 1도 미만으로 바로 선다. 짐벌에서도 모든 시작 자세에서 성공하지만 5 s가 걸리고 평균 9.7 deg의 오차가 남는다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "시뮬레이션",
+              "definition": "로봇이 무중력에서 떠 있으며 무작위 3D 방향에서 시작한다. 무작위 시작 스무 번."
+            },
+            {
+              "name": "짐벌",
+              "definition": "실제 로봇이 지구 중력 아래 2축 짐벌에 있으며 무작위 φ와 θ에서 놓인다. 무작위 시작 스무 번."
+            },
+            {
+              "name": "제어기",
+              "definition": "무중력용 하나와 짐벌용 하나로 서로 다른 정책 두 개를 쓴다. 다른 제어기와는 비교하지 않는다."
+            },
+            {
+              "name": "지표",
+              "definition": "바로 서기까지의 시간과 최종 방향 오차이며 시뮬레이션에서는 바로 선 상태까지의 최소 각도로 나타낸다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "시뮬레이터 상태이며 하드웨어에서는 Vicon 모션 캡처이다. 같은 Vicon 데이터가 정책에도 입력된다."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "시뮬레이션 연구"
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_1 r_{\\text{orientation\\_3d}}+c_2 r_{\\text{action\\_rate}}+c_3 r_{\\text{torques}}+c_4 r_{\\text{dof\\_limits}}",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "총 보상"
+            },
+            {
+              "symbol": "c_1,\\dots,c_4",
+              "meaning": "가중치: −1, −0.04, −0.15, −3"
+            },
+            {
+              "symbol": "r_{\\text{orientation\\_3d}}",
+              "meaning": "몸체 방향의 회전 벡터 노름이며 바로 선 상태에서 0이다"
+            },
+            {
+              "symbol": "r_{\\text{action\\_rate}}",
+              "meaning": "연속한 행동 사이 변화량의 노름"
+            },
+            {
+              "symbol": "r_{\\text{torques}}",
+              "meaning": "관절 토크의 제곱 노름"
+            },
+            {
+              "symbol": "r_{\\text{dof\\_limits}}",
+              "meaning": "관절 위치가 한계를 넘은 정도"
+            }
+          ],
+          "purpose": "무중력 정책이 관절 한계 안에서 부드럽고 토크가 낮은 동작으로 바로 서도록 학습시킨다."
+        },
+        {
+          "type": "text",
+          "md": "로봇은 1 s 안에 바로 선다. ==result:무작위 시작 스무 번에 대한 평균 오차는 0.501 deg이다==. Ceres 중력에서 6 m 점프는 약 8 s가 걸리므로 착지 전에 방향을 돌릴 시간이 충분하다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "하드웨어 시험"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 시험대를 보여 준다. 짐벌 정책은 두 축의 바로 선 정도를 7 − (|θ| + |φ|)로 계산해 보상하고 전이를 쉽게 하려고 관절 속도와 가속도에 벌점을 더한다. 가중치는 방향 0.15, 행동 변화율 −0.06, 토크 −0.01, 관절 한계 −1, 가속도 −4·10⁻⁶, 속도 −0.01이다. 학습 에피소드는 로봇이 자신이나 짐벌에 부딪히면 끝난다. ==caveat:이는 무중력 정책과 다른 정책이며 짐벌의 동역학에 맞춰 학습했다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "equation": "3",
+              "page": 4
+            },
+            {
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "==result:실제 로봇은 스무 번의 시작 자세 모두에서 바로 서며 평균 최종 오차는 9.7 deg이다==. Fig. 7의 실행은 5 s가 걸린다. 저자들은 오차가 더 크고 시간이 더 긴 이유를 일부는 균형이 완벽하지 않아 일정한 토크를 가하는 짐벌에서 일부는 짐벌이 더하는 관성에서 찾는다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "section": "VI-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션과 하드웨어의 자세 제어",
+          "columns": [
+            "환경",
+            "자유 회전",
+            "바로 서기까지의 시간",
+            "평균 최종 오차"
+          ],
+          "rows": [
+            [
+              "무중력 시뮬레이션",
+              "3",
+              "1 s",
+              "0.501 deg"
+            ],
+            [
+              "짐벌, 실제 로봇",
+              "2",
+              "5 s",
+              "9.7 deg"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 5
+          }
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Jumping Locomotion",
+      "heading": "목표로 점프해서 발로 착지할 수 있는가?",
+      "kind": "experiment",
+      "lead": "시뮬레이션한 Ceres 중력에서 단일 정책이 6 m를 점프하고 바로 서서 몸체를 지면에 닿지 않고 착지한다. 하드웨어에서는 손으로 만든 궤적으로 반복한 수직 점프만 보였다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "시뮬레이션",
+              "definition": "Ceres 중력(0.029 g)의 평평한 지면이다. 로봇은 출발점에서 6 m 떨어진 몸체 위치로 명령을 받으며 무작위 명령 100개를 쓴다."
+            },
+            {
+              "name": "하드웨어",
+              "definition": "실제 로봇이 3.9 kg 카운터웨이트가 달린 도르래에 매달리며 수직축에서 2.5 m/s²의 중력이라고 설명한다. 이 값은 점프 높이를 시험대 높이 아래로 유지한다."
+            },
+            {
+              "name": "제어기",
+              "definition": "시뮬레이션은 점프, 비행, 착지에 학습된 정책 하나를 쓴다. 하드웨어는 높이로 작동시키는 스크립트화된 관절 궤적을 쓴다. 기준선과는 비교하지 않는다."
+            },
+            {
+              "name": "지표",
+              "definition": "시뮬레이션에서는 명령 지점까지의 위치 오차이며 하드웨어에서는 점프 높이와 연속 점프 횟수이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "시뮬레이션에서는 시뮬레이터 상태이다. 하드웨어에서 점프 높이를 어떻게 측정했는지는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "시뮬레이션 연구"
+        },
+        {
+          "type": "text",
+          "md": "==new:점프, 자세 재정렬, 착지를 함께 학습하므로== 손으로 조정한 제어기 전환이 필요 없다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_1 r_{\\text{pos\\_cmd}}+c_2 r_{\\text{orientation\\_3d}}+c_3 r_{\\text{action\\_rate}}+c_4 r_{\\text{torques}}+c_5 r_{\\text{collision}}+c_6 r_{\\text{height}}",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "c_1,\\dots,c_6",
+              "meaning": "가중치: 1.5, −0.4, −0.05, −0.4, −15, 0.19"
+            },
+            {
+              "symbol": "r_{\\text{pos\\_cmd}}",
+              "meaning": "1에서 목표까지의 거리를 명령 위치의 노름으로 나눈 값을 뺀 것"
+            },
+            {
+              "symbol": "r_{\\text{orientation\\_3d}}",
+              "meaning": "Equation 2와 같은 바로 선 상태에서의 편차"
+            },
+            {
+              "symbol": "r_{\\text{action\\_rate}},r_{\\text{torques}}",
+              "meaning": "Equation 2와 같은 행동 변화와 토크에 대한 벌점"
+            },
+            {
+              "symbol": "r_{\\text{collision}}",
+              "meaning": "접촉력이 0.2를 넘는 몸체의 수"
+            },
+            {
+              "symbol": "r_{\\text{height}}",
+              "meaning": "몸체의 절대 높이이며 정책이 점프를 탐색하도록 유도한다"
+            }
+          ],
+          "purpose": "한 정책이 목표에 도달하고 바로 선 상태를 유지하며 충돌 없이 착지하도록 학습시킨다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9의 점프에서 로봇은 2.55 m까지 올라가 9 s 안에 발로 착지한다. ==result:6 m 명령 100개에서 평균 위치 오차는 0.316 m이고 최악은 0.843 m이다==. 몸체, 허벅지, 정강이는 지면에 한 번도 닿지 않는다. 관절 토크는 도약에 yaw보다 훨씬 큰 pitch가 필요함을 확인해 주며 이는 고관절 설계를 뒷받침한다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "9",
+              "page": 5
+            },
+            {
+              "figure": "8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "하드웨어 시험"
+        },
+        {
+          "type": "text",
+          "md": "모터가 약해 완전한 지구 중력에서는 점프할 수 없으므로 카운터웨이트를 쓴다. ==caveat:학습된 정책은 손으로 만든 궤적으로 대체된다==. 모든 다리가 펴지며 점프하고 비행 중 오므리며 이는 레이저 센서가 낮은 높이를 보고할 때 작동한다. 따라서 이 시험은 제어기가 아니라 기구부와 전자부품을 검증한다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 5
+            },
+            {
+              "section": "V-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 10은 1.2 m 높이의 점프와 착지 직후의 즉시 도약을 보여 준다. 로봇은 최소 4번에서 최대 15번까지 연속으로 점프한다. 그 뒤에는 개루프 제어기 때문에 로봇과 밧줄이 흔들리며 ==caveat:사람이 잡아 주어야 계속할 수 있다==. 이런 도움을 받으면 최대 80 min까지 점프를 이어 갔다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "10",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F10"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션과 하드웨어의 점프",
+          "columns": [
+            "항목",
+            "Ceres 시뮬레이션",
+            "카운터웨이트, 실제 로봇"
+          ],
+          "rows": [
+            [
+              "중력",
+              "0.029 g",
+              "수직축에서 2.5 m/s²"
+            ],
+            [
+              "제어기",
+              "학습, end to end",
+              "스크립트화된 궤적"
+            ],
+            [
+              "방향",
+              "목표까지 6 m",
+              "수직만"
+            ],
+            [
+              "높이",
+              "2.55 m",
+              "1.2 m"
+            ],
+            [
+              "평균 위치 오차",
+              "0.316 m",
+              "보고되지 않음"
+            ],
+            [
+              "최악 위치 오차",
+              "0.843 m",
+              "보고되지 않음"
+            ],
+            [
+              "연속 점프",
+              "보고되지 않음",
+              "4에서 15"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Discussion",
+      "heading": "이 프로토타입과 우주 임무 사이에는 무엇이 있는가?",
+      "kind": "conclusion",
+      "lead": "로봇에는 우주용 전자부품과 자체 상태 추정이 없으며 지상 시험 장치는 동역학을 왜곡한다. 저자들은 포물선 비행 시험을 다음의 실질적인 시험으로 본다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "**우주 인증.** 재료, 모터, 기어는 우주에 적합하지만 전자부품에는 방사선 차폐가 없고 로봇에는 아직 단열이 필요하다. 로봇은 외부 모션 캡처에도 의존한다. 레이저 센서 세 개로는 이를 대체할 수 없으므로 저자들은 IMU, 카메라, 거리 센서를 융합한 range-visual-inertial odometry를 제안한다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**안전.** Model-free 강화학습은 이론적 보장을 주지 못한다. 저자들은 실제로는 견고하며 safe reinforcement learning의 방법을 나중에 추가할 수 있다고 주장한다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**시험 장치.** ==caveat:두 장치 모두 몸체의 하중만 덜어 주므로 다리에는 여전히 중력이 작용한다==. 짐벌은 관성과 일정한 토크를 더한다. 카운터웨이트 밧줄은 빠른 점프에서 느슨해지며 이 때문에 학습된 정책의 전이가 어렵다.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**지형.** 저자들은 다리가 착지 충격을 완화하고 튀는 것을 줄여 줄 것으로 기대하지만 이를 가설이라고 부른다. 무른 지면과 입자성 지면에는 다른 발이 필요할 수 있다.",
+          "sources": [
+            {
+              "section": "VI-D",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "유능한 플랫폼이지만 자유 비행은 아직 시험해야 한다",
+      "kind": "conclusion",
+      "lead": "이 설계는 시뮬레이션에서 다리만으로 하는 자세 제어와 정확한 점프를 뒷받침하고 하드웨어는 단순화한 장치에서 자세 재정렬과 점프를 할 수 있다. 실제 저중력 점프는 아직 보여야 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 세 단계를 계획한다. 포물선 비행에서의 미소 중력 시험, 입자성 매질에서의 점프, 목표 환경에서 작동하는 상태 추정이다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 6
+            },
+            {
+              "section": "VII",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "저중력에서는 비행 구간이 길어 다리로 자세를 바로잡을 수 있다. 시뮬레이션의 6 m 점프에서 약 8 s의 비행에 대해 방향 전환은 약 1 s이다.",
+    "차동 고관절은 두 모터가 pitch에서 힘을 합치고 몸체 안에 고정되어 있으므로 점프 로봇에 적합하다.",
+    "점프, 비행, 착지를 하나의 정책으로 처리하면 손으로 조정한 전환이 필요 없다.",
+    "중력 보상 장치는 동역학을 크게 바꾸므로 짐벌용 정책을 따로 학습했고 카운터웨이트 시험에서는 학습된 제어기를 쓰지 않았다.",
+    "자세 시험이 모션 캡처에 의존하므로 온보드 상태 추정은 해결되지 않은 필수 요건이다."
+  ],
+  "limitations": [
+    {
+      "text": "시험 장치는 저중력 동역학을 재현하지 못한다. 다리에는 중력이 작용하고 짐벌은 관성과 토크를 더하며 카운터웨이트 밧줄은 느슨해진다.",
+      "by": "author"
+    },
+    {
+      "text": "로봇은 외부 모션 캡처에 의존하며 방사선 차폐도 충분한 단열도 없어 우주용 등급이 아니다.",
+      "by": "author"
+    },
+    {
+      "text": "불규칙한 지면, 무른 지면, 입자성 지면은 시험하지 않았다. 점프 시뮬레이션은 평평한 평면을 쓴다.",
+      "by": "author"
+    },
+    {
+      "text": "다른 제어기나 다리 설계와 비교하지 않았으므로 세 다리, 차동 고관절, end-to-end 정책의 이점은 측정된 것이 아니라 주장된 것이다.",
+      "by": "reading"
+    },
+    {
+      "text": "시뮬레이션과 짐벌 결과는 정책, 자유 축, 동역학이 다르고 시뮬레이션한 짐벌의 오차도 주어지지 않는다. 따라서 0.501 deg와 9.7 deg의 비교로는 sim-to-real 격차를 읽을 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "모든 점프 목표가 6 m 거리에 있다. 더 짧은 점프, 연속 점프, 착지 자세 오차는 보고되지 않았다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Equation 1의 왼쪽 위 항에는 차동 기어비가 두 번 들어 있는데 그 아래 항은 유성 기어비를 쓴다. 오타로 보인다.",
+    "초록은 로봇이 9.7 deg 이내로 자세를 재정렬한다고 쓰지만 Section IV-B는 9.7 deg를 평균으로 제시한다. Fig. 7의 박스 플롯은 ~11.5 deg까지 이른다 (Fig. 7).",
+    "본문은 Ceres 중력을 0.029 g로 적으며 이는 약 0.28 m/s²인데 Fig. 9에는 0.27 m/s²로 표기되어 있다.",
+    "초록은 최대 6 m 거리의 위치로 점프한다고 주장하지만 Section V는 6 m 거리의 목표만 보고한다.",
+    "Section II-C는 고관절 pitch 토크가 yaw 토크의 두 배라고 하지만 Table I은 2.8과 1.5 N m로 비율이 약 1.9이다."
+  ]
+}

@@ -1,0 +1,798 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "AcL은 고장 사례마다 teacher 정책을 하나씩 학습시키고 ==new:teacher의 행동을 따라 하는 목표가 아니라 스타일 보상으로 사용해서== 하나의 student 정책이 모든 절뚝거리는 보행을 익히게 한다. 관절 토크를 잃은 Unitree Go2는 ==result:외부 명령 없이 정상 보행에서 절뚝거리는 보행으로 전환하고 다시 돌아온다==. 다만 ==caveat:논문은 성공률도 baseline 비교도 보고하지 않는다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "모터가 힘을 잃은 사족 로봇은 즉시 보행을 바꿔야 한다. 기존 학습 기반 제어기는 대부분 고장 관절 하나만 다루거나 보행을 급격하게 전환하거나 고장이 사라진 뒤 정상 보행으로 돌아가는 과정을 무시한다.",
+    "proposal": "Teacher 정책 11개를 따로 학습시킨다. 정상 보행용이 하나이고 다리 고장용이 열 개다. ==new:고장을 분류하는 인코더와 행동 디코더를 가진 student는 해당 teacher를 닮을수록 보상을 받으며== 안정성을 위한 regularization 보상도 함께 받는다.",
+    "validation": "Teacher는 Gazebo에서 확인하고 student는 Unitree Go2에 배포한다. ==result:로봇은 절뚝거리며 걷다가 정상 보행을 되찾고 발길질과 밀침에도 버틴다==. ==caveat:초록(abstract)은 하드웨어 실험을 관절 한 개와 두 개 고장으로 한정하며 주장하는 네 개 고장은 포함하지 않는다==."
+  },
+  "contributions": [
+    "==new:한 다리 또는 두 다리에 걸친 최대 네 개의 토크 상실 관절==로도 걷고 고장이 사라지면 정상 보행으로 돌아오는 단일 정책.",
+    "==new:고장별 teacher 여러 개가 엄격한 모방 대신 스타일 보상으로 student를 형성하는== teacher-student 방식.",
+    "4비트 고장 레이블을 출력하는 인코더와 행동을 출력하는 디코더로 나누고 서로 별도로 업데이트하며 학습시킨 actor."
+  ],
+  "terms": [
+    {
+      "term": "Torque-losing fault",
+      "definition": "시뮬레이션과 실제 로봇에서 관절 모터의 출력 토크를 0으로 만든 고장. 관절은 잠기지 않고 자유롭게 흔들린다."
+    },
+    {
+      "term": "Fault case",
+      "definition": "11가지 상황 중 하나. 정상(Case 0), 고장 다리 하나(Case 1-4), 고장 다리 둘(Case 5-10)이 있으며 각각 고유한 teacher를 가진다."
+    },
+    {
+      "term": "Fault label",
+      "definition": "고장 사례를 나타내는 네 자리 이진 코드. 인코더가 예측하고 디코더가 관측값과 함께 입력으로 받는다."
+    },
+    {
+      "term": "Style reward",
+      "definition": "student의 행동과 현재 고장 사례에 해당하는 teacher의 행동이 얼마나 비슷한지를 보상으로 준 것. 크기 항과 방향 항으로 이루어진다."
+    },
+    {
+      "term": "Regularization reward",
+      "definition": "student 학습에서 안정적인 동작과 부드러운 전환을 위한 보상 항. Teacher는 보행 전환을 학습하지 않았다. 개별 항은 나열되어 있지 않다."
+    },
+    {
+      "term": "AMP",
+      "definition": "Adversarial Motion Prior. 실제 개 같은 참조 동작과 비슷할수록 보상하는 기존 방법으로 AcL의 착상이 되었다."
+    },
+    {
+      "term": "PPO",
+      "definition": "Proximal Policy Optimization. teacher와 student 디코더 학습에 쓰인 강화학습 알고리즘."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.182,
+        "x1": 0.913,
+        "y1": 0.585
+      },
+      "what": "실제 Go2에 적용한 정책의 보행 전환, 짐 운반, 발길질 장면.",
+      "howToRead": "패널 (a)는 왼쪽에서 오른쪽으로 정상, 절뚝거림, 정상 순서로 진행된다. 패널 (b)는 왼쪽 앞다리 고장에서 오른쪽 앞다리 고장으로 바뀌는 모습이다. 패널 (c)는 고정하지 않은 약 1 kg의 짐을, 패널 (d)는 외부에서 미는 상황을 보여 준다.",
+      "finding": "하드웨어에서 ==result:하나의 정책이 정상 보행과 절뚝거리는 보행 그리고 둘 사이의 전환을 모두 처리한다==.",
+      "originalCaption": "Fig. 1. We propose a deep reinforcement learning controller that ensures stable and robust locomotion for a quadruped robot, even when multiple joints experience control failures. The joint faults are enabled by setting the control torque to zero (the thigh and knee joints of the left-rear leg for the figure's case). (a) The quadruped is capable of seamlessly transitioning between a normal gait and a fault-tolerant limping gait, depending on whether the affected joints are functioning or faulted. (b) Quadruped can achieve adaptively transition not only between normal and limping gaits but also among different limping gaits. (c) The limping gait demonstrates smooth walking that keeps an unattached load stable. (d) This approach also demonstrates strong adaptability and robustness even in the presence of external disturbances during the limping gait.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.062,
+        "x1": 0.914,
+        "y1": 0.457
+      },
+      "what": "Teacher, student, 보상으로 이루어진 AcL 학습 프레임워크.",
+      "howToRead": "주황색 (a)에는 teacher 11개가 있다. 초록색 (b)는 student로 관측값이 RNN 인코더로 들어가고 인코더가 낸 레이블이 관측값과 합쳐져 MLP 디코더의 입력이 된다. 회색 (c)는 student 행동 a와 teacher 행동 a*를 비교해 보상을 만든다.",
+      "finding": "Teacher는 보상을 통해 student의 행동을 이끌고 teacher의 데이터는 인코더도 사전 학습시킨다. ==new:Teacher의 가중치를 복사하지 않고 행동을 강제하지도 않는다==.",
+      "originalCaption": "Fig. 2. Overview of the proposed AcL framework — a teacher-student approach for learning multiple gaits within a single policy network. (a) The teacher policies are trained separately, each corresponding to a different fault scenario. (b) The student policy backbone uses an encoder-decoder architecture, with both the encoder and decoder trained online, but with separate parameter updates. The encoder is pre-trained using a supervised method with the datasets collected from training the teacher policies, while the decoder is pre-trained via reinforcement learning. Both encoder and decoder will be trained together online to further improve the performance. (c) The rewards consist of two components: style rewards, based on the similarity between the teacher and student policies, and regularization rewards, aimed at ensuring robust locomotion. The trained agent can autonomously and smoothly switch between different fault scenarios.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.061,
+        "x1": 0.489,
+        "y1": 0.458
+      },
+      "what": "Gazebo에서 촬영한 teacher 보행 11가지의 스냅숏.",
+      "howToRead": "각 행이 하나의 사례이고 시간은 왼쪽에서 오른쪽으로 흐른다. 정상, 한 다리 고장, 두 다리 고장의 세 묶음으로 나뉜다.",
+      "finding": "다리 하나가 고장 나면 로봇은 그 다리를 들고 나머지 세 다리로 선다. 두 다리가 고장 나면 두 다리를 모두 들며 일부 행에서는 몸통이 거의 곧게 선다.",
+      "originalCaption": "Fig. 3. Quadruped with teacher policies deployed in Gazebo for all 11 cases.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.516,
+        "y0": 0.073,
+        "x1": 0.898,
+        "y1": 0.326
+      },
+      "what": "시간에 따른 student와 정상 teacher 그리고 고장 teacher 사이의 유사도.",
+      "howToRead": "고장 다리마다 패널이 하나씩 있다. 빨간색은 정상 teacher와의 유사도이고 파란색은 해당 고장 teacher와의 유사도이며 굵은 선은 관절 조합 여섯 가지의 평균이다. 고장은 step 300에서 시작해 step 600에서 끝난다.",
+      "finding": "==result:고장이 시작될 때와 회복될 때 student가 닮는 teacher가 각각 바뀐다==. 빨간색은 ~100에서 ~30으로 떨어지고 파란색은 ~100까지 올라간다(Fig. 4).",
+      "originalCaption": "Fig. 4. Style reward evolution during locomotion tasks under fault conditions, indicating the switching of gait patterns. Blue curves: style rewards evaluated between the learned policy and the teacher police of the corresponding faulty case; Red curves: style rewards evaluated between the learned policy and the teacher policy of the normal case. Faults are introduced at step 300 and removed at step 600. For each leg, with one or two faulty joints, there are six possible fault scenarios. Reward values are generated for all scenarios, and the mean values are represented by bold curves.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.511,
+        "y0": 0.06,
+        "x1": 0.913,
+        "y1": 0.19
+      },
+      "what": "teacher마다 어떤 보상이 중요한지 나타낸 그림.",
+      "howToRead": "열은 보상 종류이고 행은 고장 사례다. 색이 짙을수록 가중치가 크다. FL, FR, RL, RR은 각각 왼쪽 앞다리, 오른쪽 앞다리, 왼쪽 뒷다리, 오른쪽 뒷다리다.",
+      "finding": "그룹마다 필요한 보상 조합이 다르다. 앞다리 둘 또는 뒷다리 둘이 고장 날 때 base height가 두드러지고 symmetry는 주로 정상 보행에서 중요하다.",
+      "originalCaption": "Fig. 5. Reward design for teacher policy training. The color intensity represents the relative significance of each reward in shaping the gait — darker shades indicate higher importance and larger weights.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.228,
+        "y0": 0.066,
+        "x1": 0.775,
+        "y1": 0.304
+      },
+      "what": "고장 전, 고장 중, 고장 후의 몸통 회전과 이동.",
+      "howToRead": "왼쪽은 roll, pitch, yaw 각속도이고 오른쪽은 x, y, z 좌표의 변화다. 고장은 step 300부터 step 600까지 지속된다.",
+      "finding": "움직임은 한정된 범위에 머물고 고장이 끝난 뒤 안정된다. ==caveat:고장 중 pitch 각속도는 ~±7까지 요동치며(Fig. 6)== roll이나 yaw보다 훨씬 크다.",
+      "originalCaption": "Fig. 6. Rotation stability and translation stability of quadruped during a locomotion task with joint faults. Faults are introduced at step 300 and released at step 600. The stable evolution of the angular velocities and linear velocities indicate overall system stability.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "관절 고장 여러 가지를 하나의 정책으로 학습하기가 왜 어려운가?",
+      "kind": "intro",
+      "lead": "고장마다 로봇의 기구학이 달라지고 고유한 보행이 필요하므로 모든 고장을 한꺼번에 학습한 정책은 보행을 뒤섞기 쉽다. AcL은 보행을 따로 학습한 뒤 하나의 student로 합친다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "강건한 보행 정책은 보통 험한 지형을 위해 학습하며 모터가 멈추는 상황은 다루지 않는다. 저자들은 기존 고장 허용 연구에서 세 가지 공백을 본다.\n\n- 대부분의 방법은 모터 하나의 고장만 다룬다.\n- 정상 보행에서 절뚝거리는 보행으로의 전환이 흔히 급격하다.\n- 회복 뒤 정상 보행으로 돌아가는 과정은 소홀히 다뤄진다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "단순한 해법 두 가지에는 단점이 있다. 모든 고장으로 학습한 단일 모델은 특히 두 다리가 고장 날 때 고장에 맞지 않는 보행을 만들 수 있다. 정책을 따로 두면 이를 고르는 추정기나 사람이 필요하다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AcL은 유사도 보상이라는 착상을 AMP에서 가져오되 ==new:참조는 기록된 동작이 아니라 학습된 teacher의 행동이다==. Fig. 1은 그 결과로 나온 로봇의 행동을 보여 준다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 고장 허용 제어기는 단순한 고장에서 멈춘다",
+      "kind": "related",
+      "lead": "Teacher-student 학습은 사족 로봇에서 흔하며 대개 특권 관측에서 제한된 관측으로 넘어가기 위해 쓰인다. 고장 허용 버전은 주로 관절 하나의 고장을 다뤄 왔다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "일반적인 teacher-student 설정에서는 시뮬레이터의 특권 데이터로 학습한 teacher가 실제 로봇이 측정할 수 있는 정보만 보는 student를 이끈다. 대규모 병렬 시뮬레이션 덕분에 이 학습이 빨라졌다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 고장 허용 방법은 다음과 같다.\n\n- Anne et al. [1]: 모터 고착이나 다리 상실에 빠르게 적응하기 위한 model-based RL.\n- Hou et al. [8]: 관절 출력 상실과 관절 잠김을 위한 multi-task learning.\n- Liu et al. [13]: 관절 하나의 고장을 위한 teacher-student 학습.\n- Wu et al. [26], ADAPT: 12개 관절 중 임의의 하나가 잠긴 경우.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "AcL은 ==new:한두 다리의 최대 네 개 토크 상실 관절이 동시에 고장 나는 경우==를 목표로 한다. 기존 방법 중 어느 것도 baseline으로 실행되지 않는다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methods",
+      "heading": "여러 teacher와 하나의 student를 모방이 아닌 보상으로 이끈다",
+      "kind": "method",
+      "lead": "Student는 고유수용 감각 10 step을 읽어 고장을 분류하고 행동을 출력한다. 학습 중에는 현재 고장에 해당하는 teacher가 참조 행동을 제공하고 이것이 보상으로 바뀐다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "두 단계의 학습"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2와 같이 첫 단계에서는 사례마다 teacher 하나를 학습시킨다. 각 teacher는 3층 MLP이며 고유한 보상과 튜닝을 가진다. 두 번째 단계에서는 student를 학습시킨다. Student의 네트워크는 teacher와 달라서 가중치를 복사할 수 없으며 ==new:teacher는 엄격한 모방이 아니라 스타일 보상을 통해 student의 행동을 형성한다==. Teacher에게서 수집한 데이터는 인코더도 사전 학습시킨다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "입력: 고유수용 감각만 사용"
+        },
+        {
+          "type": "text",
+          "md": "입력에는 온보드 센서 신호와 속도 명령 그리고 이전 행동이 들어 있다. 카메라나 상태 추정기는 필요 없다. 한 time step은 값 45개로 이루어지고 인코더는 최근 10 step을 받는다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "1-2",
+              "page": 4
+            },
+            {
+              "table": "I",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{Input}=\\begin{bmatrix} o_{\\text{proprioceptive}}^{\\top} & c^{\\top} & a_{\\text{previous}}^{\\top}\\end{bmatrix}^{\\top},\\qquad o_{\\text{proprioceptive}}=\\begin{bmatrix}\\omega_{\\text{base}}^{\\top} & g^{\\top} & p_{\\text{DoF}}^{\\top} & \\omega_{\\text{DoF}}^{\\top}\\end{bmatrix}^{\\top}",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "\\omega_{\\text{base}}",
+              "meaning": "base link의 각속도, 값 3개"
+            },
+            {
+              "symbol": "g",
+              "meaning": "중력 벡터, 값 3개"
+            },
+            {
+              "symbol": "p_{\\text{DoF}}",
+              "meaning": "관절 위치, 값 12개"
+            },
+            {
+              "symbol": "\\omega_{\\text{DoF}}",
+              "meaning": "관절 속도, 값 12개"
+            },
+            {
+              "symbol": "c",
+              "meaning": "속도 명령, 값 3개"
+            },
+            {
+              "symbol": "a_{\\text{previous}}",
+              "meaning": "이전 step의 행동, 값 12개"
+            }
+          ],
+          "purpose": "한 time step에서 student가 보는 모든 정보를 정의한다. 배포 시 고장 자체는 입력이 아니므로 추론해야 한다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "처리: 고장은 인코더가, 행동은 디코더가 맡는다"
+        },
+        {
+          "type": "text",
+          "md": "인코더는 4비트 고장 레이블을 출력하는 순환 신경망이다. 이 레이블은 관측값과 합쳐져 행동을 출력하는 MLP인 디코더로 전달된다. 고장 인식과 보행을 RL로 함께 학습하기는 어려우므로 두 부분은 별도의 업데이트로 학습한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Student 학습은 세 단계로 이루어진다.\n\n1. 인코더는 11개 사례 전체를 포함하는 teacher 수집 데이터로 지도 학습을 통해 사전 학습한다.\n2. 디코더는 실제 고장 레이블을 입력으로 주고 상태를 정상과 고장 사이에서 전환하면서 RL로 사전 학습한다.\n3. 둘을 온라인에서 함께 학습한다. 인코더는 실제 고장 유형으로 계속 학습하고 디코더는 RL로 계속 학습한다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "출력 목표: teacher와 비슷하되 안정적으로"
+        },
+        {
+          "type": "text",
+          "md": "스타일 보상 두 가지는 student 행동을 참조 행동과 비교한다. Scale 보상은 같은 진폭을 요구한다. Direction 보상은 코사인 유사도를 쓰며 두 다리가 고장 난 채 걷기처럼 어려운 보행이 거의 보상을 얻지 못하는 학습 초기에 도움이 된다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "3-4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r_{\\text{scale}}=e^{-\\lVert a-a^{*}\\rVert},\\qquad r_{\\text{direction}}=e^{\\frac{a\\cdot a^{*}}{\\lVert a\\rVert\\,\\lVert a^{*}\\rVert}}",
+          "number": "3-4",
+          "symbols": [
+            {
+              "symbol": "a",
+              "meaning": "student가 취한 행동"
+            },
+            {
+              "symbol": "a^{*}",
+              "meaning": "현재 고장 사례의 teacher가 내놓은 참조 행동"
+            }
+          ],
+          "purpose": "스타일 보상. 첫째는 teacher 행동과의 유클리드 거리가 작을수록, 둘째는 방향이 일치할수록 보상한다."
+        },
+        {
+          "type": "text",
+          "md": "Teacher는 평지에서 정지 자세로 시작해 고정된 고장으로 학습했다. 따라서 보행 전환이나 울퉁불퉁한 지형은 전혀 알지 못한다. Regularization 보상이 이 공백을 메우지만 그 항들은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r=c_{1}r_{\\text{scale}}+c_{2}r_{\\text{direction}}+c_{3}r_{\\text{regularization}}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "student의 총 보상"
+            },
+            {
+              "symbol": "r_{\\text{scale}},\\,r_{\\text{direction}}",
+              "meaning": "두 가지 스타일 보상"
+            },
+            {
+              "symbol": "r_{\\text{regularization}}",
+              "meaning": "안정적인 동작과 부드러운 전환을 위한 보상"
+            },
+            {
+              "symbol": "c_{1},c_{2},c_{3}",
+              "meaning": "가중치. c1 = 100, c2 = 5, c3는 보고되지 않음"
+            }
+          ],
+          "purpose": "디코더의 목적 함수. teacher와의 유사성과 안정성 사이에서 균형을 잡는다."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experiments",
+      "heading": "Student는 스스로 보행을 전환하며 넘어지지 않는가?",
+      "kind": "experiment",
+      "lead": "Student는 고장이 나면 해당 보행으로 바꾸고 회복되면 되돌아오며 실제 Go2에서도 동작한다. 근거는 그래프와 사진 그리고 서술이며 성공률과 추종 오차 그리고 시행 횟수는 보고되지 않는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "환경과 학습"
+        },
+        {
+          "type": "text",
+          "md": "모든 정책은 Isaac Gym에서 PPO로 학습한다. Teacher 보상은 고장 다리의 접촉에 벌점을 주고 그 다리를 드는 것을 보상하며 몸통을 높게 유지하게 하고 정상 다리의 접촉을 장려한다. Fig. 5는 사례마다 이 가중치가 어떻게 다른지 보여 준다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "5",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Student의 경우 고장 관절이 시뮬레이션 300 step마다 무작위로 바뀌고 teacher도 함께 바뀐다. Time step은 입력이 아니므로 정책이 이 일정을 학습할 수 없다. 마찰과 base 질량 그리고 모터 출력은 무작위로 설정하며 로봇은 일정한 간격으로 밀린다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 6
+            },
+            {
+              "section": "IV-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Teachers",
+              "definition": "별도의 정책 11개. Gazebo에서 시험했으며 추가 적응 없이 실제 로봇에서 동작한다고 보고된다."
+            },
+            {
+              "name": "AcL student",
+              "definition": "인코더와 스타일 보상 그리고 regularization 보상을 갖춘 단일 정책으로 Unitree Go2에 배포한다."
+            },
+            {
+              "name": "Ablations",
+              "definition": "세 가지 변형. 스타일 보상 제거(대신 teacher 학습 보상 사용), regularization 보상 제거, 인코더 제거다. 나머지 설정은 동일하다."
+            },
+            {
+              "name": "Fault",
+              "definition": "선택한 관절의 모터 토크를 0으로 설정한다. 그래프에서는 step 300에 시작해 step 600에 끝난다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "정상 teacher 및 고장 teacher와의 유사도, 몸통 각속도, 좌표 변화. 성공률과 속도 추종 오차는 보고되지 않는다."
+            },
+            {
+              "name": "External baselines",
+              "definition": "없음."
+            }
+          ],
+          "source": {
+            "section": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Teacher 보행"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 Gazebo에서의 teacher를 보여 준다. 정상 보행은 trot이다. 한 다리가 고장 나면 정상인 세 발이 삼각형 지지를 이룬다. 두 다리가 고장 나면 고장 난 두 다리를 모두 든다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "명령 없이 전환하기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 student가 어느 teacher를 닮는지 추적한다. 고장이 나면 정상 teacher와의 유사도가 ~100에서 ~30으로 떨어지고(Fig. 4) 고장 teacher와의 유사도는 오른다. 회복되면 이것이 반대로 일어난다. ==result:상위 명령 없이도 양방향 모두에서 보행이 신속하게 바뀐다==. ==caveat:그래프에는 한 다리 고장만 나와 있다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "안정성과 외란"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 고장 한 번 동안의 몸통 움직임을 보여 준다. ==result:각속도는 한정된 범위에 머물고 고장이 끝난 뒤 이전 수준으로 돌아온다==. ==caveat:그래도 pitch 각속도는 절뚝거리는 동안 ~±7까지 진동한다(Fig. 6)==. 그래프에는 단위가 없고 어느 고장 사례인지도 밝혀져 있지 않다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "실제 로봇에서 이 정책은 울퉁불퉁한 지형도 걷고 발길질과 밀침에서도 회복하며 ==result:고정하지 않은 짐을 나르면서 보행을 바꿔도 짐을 떨어뜨리지 않는다==. ==caveat:미는 힘과 시행 횟수는 보고되지 않는다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Ablations"
+        },
+        {
+          "type": "results",
+          "title": "구성 요소를 제거하면 무엇이 실패하는가(정성적)",
+          "columns": [
+            "변형",
+            "본문의 결과",
+            "Fig. 7의 결과"
+          ],
+          "rows": [
+            [
+              "스타일 보상 없음",
+              "보행이 teacher와 달라지고 실제 로봇으로 옮길 수 없다",
+              "sim-to-real 격차가 더 크다. 실제 환경에서 안정적으로 걷지 못한다"
+            ],
+            [
+              "Regularization 보상 없음",
+              "고장이 활성화되면 보행을 학습하지 못한다",
+              "보행 전환 중 안정성이 떨어진다"
+            ],
+            [
+              "인코더 없음",
+              "고장 사례를 식별하지 못한다. 고장이 활성화되면 실패한다",
+              "서로 다른 보행 패턴을 인식하고 적응하지 못한다"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-C",
+            "figure": "7",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:세 변형 모두 전체 방법보다 성능이 나쁘며== 이는 설계를 뒷받침한다. ==caveat:비교는 서술에 그치며 수치도 학습 곡선도 없다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "다른 기술도 받아들일 수 있는 모듈형 방식",
+      "kind": "conclusion",
+      "lead": "저자들은 스타일 보상과 인코더-디코더 actor가 고장별 보행을 하나의 정책으로 합친다고 결론짓는다. 같은 방식이 지형 기술에도 통하리라 기대하지만 시험하지는 않았다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "각 teacher를 따로 튜닝하므로 보행을 하나씩 개선할 수 있다. 저자들은 계단, 경사, 징검돌을 위한 teacher를 추가해 student가 지형을 인식하고 적응하게 하자고 제안한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Teacher는 위치 명령을 출력하는 어떤 제어기여도 된다. 따라서 model-based 제어기를 teacher로 삼아 더 대칭적인 동작을 전달할 수 있다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "네트워크 크기와 무작위화 범위",
+      "kind": "appendix",
+      "lead": "네트워크는 작으며 10 step의 이력을 사용한다. 표에는 regularization 가중치와 대부분의 단위가 빠져 있다.",
+      "blocks": [
+        {
+          "type": "results",
+          "title": "Student 네트워크와 학습 설정",
+          "columns": [
+            "설정",
+            "값"
+          ],
+          "rows": [
+            [
+              "입력 시계열 길이 S",
+              "10"
+            ],
+            [
+              "인코더 차원",
+              "[512,512,512]"
+            ],
+            [
+              "인코더 입력 차원",
+              "[1,10,45]"
+            ],
+            [
+              "인코더 출력 차원",
+              "[4]"
+            ],
+            [
+              "디코더 차원",
+              "[512,256,128]"
+            ],
+            [
+              "디코더 입력 차원",
+              "[1,49]"
+            ],
+            [
+              "Critic 네트워크 차원",
+              "[512,256,128]"
+            ],
+            [
+              "환경 수 N",
+              "3456"
+            ],
+            [
+              "학습 iteration 수",
+              ">5000"
+            ],
+            [
+              "보상 scale c1",
+              "100"
+            ],
+            [
+              "보상 scale c2",
+              "5"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 7
+          }
+        },
+        {
+          "type": "results",
+          "title": "Student의 domain randomization",
+          "columns": [
+            "설정",
+            "값(단위는 보고되지 않음)"
+          ],
+          "rows": [
+            [
+              "마찰 범위",
+              "[0.5,1.25]"
+            ],
+            [
+              "Base 질량 범위",
+              "[-1.0,1.0]"
+            ],
+            [
+              "미는 힘의 속도",
+              "1.0"
+            ],
+            [
+              "미는 힘의 간격",
+              "15"
+            ],
+            [
+              "고장 전환 step(표에는 \"False switch steps\"로 인쇄됨)",
+              "300"
+            ],
+            [
+              "모터 출력 범위",
+              "[0.8,1.2]"
+            ]
+          ],
+          "source": {
+            "table": "II",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "디코더 입력 49개 값은 45개 값의 관측값에 4비트 레이블을 더한 것이다. 순환 셀의 종류는 보고되지 않는다.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "행동마다 상충하는 보상이 필요하다면 행동별로 teacher를 하나씩 학습시키고 유사도 보상으로 전달한다.",
+    "크기와 방향을 따로 보상하면 student가 아직 teacher와 멀리 떨어진 초기에 유용한 신호를 얻는다.",
+    "짧은 고유수용 감각 이력으로 지도 학습한 고장 분류는 외부 고장 추정기나 보행 선택기를 대신할 수 있다.",
+    "정책에 시계를 주지 않고 학습 중에 고장을 바꿔 주는 것이 student가 양방향 전환을 익히는 방법이다.",
+    "결과는 시연으로 받아들여야 한다. 새로운 방법을 비교할 만한 수치가 없다."
+  ],
+  "limitations": [
+    {
+      "text": "초록(abstract)은 실제 로봇 실험을 관절 한 개와 두 개 고장으로만 보고한다. 관절 세 개나 네 개가 고장 난 보행은 하드웨어에서 기록되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "고장 허용 방법을 여러 편 인용하면서도 외부 baseline이 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "성공률, 넘어짐 비율, 속도 추종, 인코더 정확도, 탐지 지연이 보고되지 않아 실패가 드러나지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "전환 그래프는 한 다리 고장만 다룬다. 더 어려운 두 다리 고장은 student의 그래프가 아니라 Gazebo의 teacher에 대해서만 나와 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "고장은 언제나 깨끗한 토크 상실이다. 잠긴 관절, 부분적 출력 손실, 센서 고장은 시험하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Regularization 항과 그 가중치 c3 그리고 teacher 보상 scale이 빠져 있어 논문만으로는 학습을 재현할 수 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Regularization 보상이 없으면 로봇이 고장 상태에서 보행을 학습하지 못한다고 본문은 말하지만 Fig. 7은 보행 전환 중 안정성이 떨어진다고만 말한다.",
+    "Section IV-B는 발길질과 밀침에 Fig. 1(b)를 인용하지만 외란은 Fig. 1(d)에 나와 있다.",
+    "Fig. 5의 범례는 RL과 RR을 모두 \"Left Rear Leg Fault\"라고 부른다. RR은 오른쪽 뒷다리여야 한다.",
+    "Fig. 2는 두 다리 고장인 Case 10에 레이블 1111을 짝지은 것으로 보인다. 네 비트의 의미는 정의되지 않았으며 고장 다리는 최대 두 개다.",
+    "Fig. 6의 캡션은 선속도를 말하지만 오른쪽 그래프의 제목은 coordinate smoothness이고 좌표 변화를 보여 준다.",
+    "Fig. 4에서 해당 teacher의 곡선은 가중 scale 보상의 최댓값(c1 = 100)인 약 100에 평평하게 놓여 있다. 이는 정확한 일치를 뜻하지만 Section III-D는 그런 일이 어렵다고 말한다. 정규화가 있다면 설명되어 있지 않다.",
+    "본문은 고장 사례가 11개라고 하지만 그중 하나는 정상 사례다."
+  ]
+}

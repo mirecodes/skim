@@ -1,0 +1,945 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "ACDR trains one walking policy for a simulated quadruped with a weakened leg, and ==new:shifts the failure range from hard to easy as the return improves==. In the MuJoCo Ant task, ==result:it has the highest mean reward and distance of six methods, with a healthy or a damaged leg==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A quadruped trained by ordinary reinforcement learning can turn over when the actuator of one leg fails. Earlier fault-aware methods switch between policies, so the robot must first detect and identify its own damage.",
+    "proposal": "Adaptive curriculum dynamics randomization (ACDR) scales the actuator output of one random leg by a random failure coefficient in each episode. ==new:A single policy is trained without any failure detector==, and the range of the coefficient moves only when the average return passes a threshold.",
+    "validation": "Six methods are compared in the Ant-v2 simulation with five random seeds each. ==result:With a damaged leg, ACDR hard2easy earns ~1150 reward (Fig. 3), against ~915 (Fig. 3) for plain PPO==. ==caveat:There is no hardware test, and the error bars of the two methods overlap==."
+  },
+  "contributions": [
+    "A reinforcement learning method for actuator failure in quadrupeds that ==new:uses one policy and no self-diagnosis module==.",
+    "An adaptive curriculum that moves the range of the failure coefficient according to the return instead of a fixed schedule.",
+    "Evidence that a hard2easy curriculum, from a dead leg to a strong leg, works better here than the usual easy2hard order.",
+    "A comparison with plain PPO, uniform randomization, a linear curriculum and training at fixed failure levels."
+  ],
+  "terms": [
+    {
+      "term": "Failure coefficient k",
+      "definition": "Factor that multiplies the actuator output of the broken leg. 1.0 is normal, 0.0 means the actuator cannot be controlled. Training also uses values up to 1.5."
+    },
+    {
+      "term": "Dynamics randomization",
+      "definition": "Training with physical parameters drawn at random, so that the policy works under many dynamics models. Here the only randomized quantities are the broken leg and k."
+    },
+    {
+      "term": "Interval [L, U]",
+      "definition": "The range from which k is drawn uniformly at the start of each episode. The curriculum moves this range."
+    },
+    {
+      "term": "easy2hard (e2h)",
+      "definition": "The curriculum starts at k = 1.5 and moves down to 0, so training ends with a leg that does not move."
+    },
+    {
+      "term": "hard2easy (h2e)",
+      "definition": "The curriculum starts at k = 0 and moves up to 1.5, so training ends with a strong leg."
+    },
+    {
+      "term": "ACDR",
+      "definition": "Adaptive curriculum dynamics randomization, the proposed method. The interval moves when the average return reaches a threshold."
+    },
+    {
+      "term": "LCDR",
+      "definition": "Linear curriculum dynamics randomization, a comparison method. The interval moves at fixed times."
+    },
+    {
+      "term": "UDR",
+      "definition": "Uniform dynamics randomization, a comparison method. k is drawn from the full range for all of training."
+    },
+    {
+      "term": "Conservative policy",
+      "definition": "A policy that collects reward by staying upright or in place instead of walking."
+    },
+    {
+      "term": "Average progress",
+      "definition": "The axis label in the figures for average walking distance. The unit is not reported."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.062,
+        "x1": 0.903,
+        "y1": 0.227
+      },
+      "what": "Image sequences of the simulated quadruped with healthy legs and with one failed leg.",
+      "howToRead": "Time runs from left to right. The top row is a healthy robot (k = 1.0); the bottom row has a dead actuator in the red leg (k = 0.0).",
+      "finding": "The same basic policy walks when healthy and turns over when one leg fails.",
+      "originalCaption": "Fig. 1. Illustration of quadruped robot locomotion with actuator failure. (Top) A quadruped robot trained by basic reinforcement learning can exhibit locomotion. (Bottom) The quadruped robot turns over if the actuator of a leg (red) fails.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.09,
+        "x1": 0.453,
+        "y1": 0.303
+      },
+      "what": "How the training range of the failure coefficient moves during learning for the four curricula.",
+      "howToRead": "The horizontal axis is training time steps (times 1e7) and the vertical axis is k. Coloured bands are the interval [L, U]. Blue falls from easy to hard, green rises from hard to easy. Dark bands are ACDR, light blocks are LCDR.",
+      "finding": "ACDR moves a narrow band smoothly at a pace set by the return, while LCDR jumps in equal steps at fixed times.",
+      "originalCaption": "Fig. 2. Time update of intervals [L, U] of the failure coefficient k in curriculum learning. The intervals are represented by the colored regions. ACDR_e2h and ACDR_h2e represent easy2hard and hard2easy curricula for ACDR, respectively. LCDR_e2h and LCDR_h2h represent linear easy2hard and hard2easy curricula, respectively.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.09,
+        "x1": 0.453,
+        "y1": 0.292
+      },
+      "what": "Average reward of the six methods with healthy and damaged legs.",
+      "howToRead": "Each method has two bars: blue for plain (k = 1.0) and green for broken (k in [0.0, 0.5]). Error bars are standard errors. Compare each pair with the Baseline pair on the left.",
+      "finding": "ACDR_h2e has the highest mean in both conditions. Both easy2hard curricula and UDR fall below the Baseline.",
+      "originalCaption": "Fig. 3. Average reward for the plain (blue) and broken (green) quadruped tasks. Error bars indicate the standard error.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.382,
+        "x1": 0.453,
+        "y1": 0.585
+      },
+      "what": "Average walking distance of the six methods with healthy and damaged legs.",
+      "howToRead": "Same layout as Fig. 3, with walking distance on the vertical axis. A method that is high in Fig. 3 but low here stays upright without walking far.",
+      "finding": "Only ACDR_h2e walks farther than the Baseline. LCDR_h2e falls behind it despite its good reward.",
+      "originalCaption": "Fig. 4. Average progress for the plain (blue) and broken (green) quadruped tasks. Error bars indicate the standard error.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.07,
+        "x1": 0.913,
+        "y1": 0.296
+      },
+      "what": "Average reward of the six methods at each test value of k.",
+      "howToRead": "The horizontal axis is k at test time, from a dead leg (0) to a healthy leg (1). Lines are averages with shaded bands; the paper does not define the bands. Compare the brown line (ACDR_h2e) with the blue line (Baseline).",
+      "finding": "ACDR_h2e is on top over the whole range, but its band overlaps those of the Baseline and LCDR_h2e.",
+      "originalCaption": "Fig. 5. Average reward of all algorithms over various failure coefficients k ∈ [0, 1].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.366,
+        "x1": 0.913,
+        "y1": 0.592
+      },
+      "what": "ACDR_h2e against policies trained at one fixed failure coefficient.",
+      "howToRead": "Each coloured line is a policy trained at a single k, tested over k from 0 to 1. The grey line is ACDR_h2e.",
+      "finding": "Training with a stronger leg tends to give a better policy, though the order is not strict. Training at k = 1.4 matches or slightly exceeds ACDR_h2e when k is small.",
+      "originalCaption": "Fig. 6. Average reward of the non-curriculum algorithm with fixed failure coefficient k for various failure coefficients k ∈ [0, 1].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.09,
+        "x1": 0.453,
+        "y1": 0.292
+      },
+      "what": "Average reward when training avoids values of k near zero.",
+      "howToRead": "Same layout as Fig. 3, but the randomized methods were trained only on k in [0.5, 1.5]. Compare each bar with the same bar in Fig. 3.",
+      "finding": "Both easy2hard curricula improve but stay below the Baseline. ACDR_h2e improves too and stays on top.",
+      "originalCaption": "Fig. 7. Average reward for the plain (blue) and broken (green) quadruped tasks. Error bars indicate standard error. The comparison algorithm is trained in the interval k ∈ [0.5, 1.5].",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.518,
+        "y0": 0.07,
+        "x1": 0.913,
+        "y1": 0.296
+      },
+      "what": "Average reward at each test value of k for policies trained only on k in [0.5, 1.5].",
+      "howToRead": "Same axes as Fig. 5. The region left of k = 0.5 was not seen in training by the randomized methods.",
+      "finding": "ACDR_h2e keeps the highest reward even near k = 0, a condition it never met in training.",
+      "originalCaption": "Fig. 9. Average reward of all algorithms across various failure coefficients k ∈ [0.5, 1.5].",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Can one policy keep walking after a leg actuator fails?",
+      "kind": "intro",
+      "lead": "Robots in disaster sites or other remote places cannot be repaired on the spot, so they should keep walking after an actuator failure. The paper aims for a single policy that does this without knowing that something is broken.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Policies are usually trained in simulation because trial and error on hardware is risky and costly. Randomizing the simulator's parameters is a common way to make such policies survive the gap to the real world.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A policy trained only on a healthy robot does not cover failures. Fig. 1 shows a simulated quadruped that walks normally with four working legs and turns over when one leg fails.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Earlier fault-tolerant learning methods assume that the robot detects its failure and then switches policies. This needs a separate diagnosis module, and covering every possible failure can become too complex. ACDR instead ==new:learns one policy that is never told which leg is damaged==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related work",
+      "heading": "What do randomization, curricula and fault-aware methods leave open?",
+      "kind": "related",
+      "lead": "Randomization depends on a well-chosen range, and curricula depend on a well-chosen difficulty. Existing fault-aware methods add the need to recognize the damage.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The related work falls into three groups:\n\n- **Dynamics randomization** draws parameters such as mass and friction from an interval [L, U]. A bad interval can make learning fail, raise the variance of the policy or make it conservative.\n- **Curriculum learning** usually goes from easy to hard. Adaptive versions such as POET, or the stepping-stone curriculum of Xie et al., adjust the difficulty to the agent's performance.\n- **Fault-aware learning** by Yang et al. switches policies when a failure occurs. Kume et al. store failure policies in a map and retrieve one after a failure is recognized.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            },
+            {
+              "section": "II",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The open point is a single policy that performs well in both normal and failed states when the robot does not know its exact damage. One earlier curriculum also runs from easier to stricter physics: it starts with a higher torque limit, such as 1.6x, and lowers it to the target.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "Randomize the failure, and move its range when the robot improves",
+      "kind": "method",
+      "lead": "Each training episode weakens one random leg by a random factor, and PPO trains one policy on all these episodes. The range of the factor shifts by a small step whenever the average return reaches a rising threshold.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Learning problem"
+        },
+        {
+          "type": "text",
+          "md": "The setting is standard reinforcement learning: a policy maps states to actions and is optimized for the expected sum of rewards over an episode. The policy is trained with proximal policy optimization (PPO).",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "1-3",
+              "page": 3
+            },
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Input: a failure model with one number"
+        },
+        {
+          "type": "text",
+          "md": "A failure is modeled as a loss of actuator output. The robot is an 8-DOF quadruped. The paper does not say whether one or both joints of the chosen leg are scaled.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "o'_t = k\\,o_t",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "o_t",
+              "meaning": "normal actuator output at timestep t"
+            },
+            {
+              "symbol": "o'_t",
+              "meaning": "actuator output in the failed state"
+            },
+            {
+              "symbol": "k",
+              "meaning": "failure coefficient; 1.0 is normal and 0.0 means no control"
+            }
+          ],
+          "purpose": "Describes every failure, from slight weakness to a dead actuator, by one scale factor."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Processing: randomization plus an adaptive curriculum"
+        },
+        {
+          "type": "text",
+          "md": "At the start of each episode, one of the four legs is chosen at random and k is drawn uniformly from [L, U]. Changing k changes the dynamics, so the policy is optimized for the average return over many dynamics models.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "5-7",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbb{E}_{k\\sim \\mathrm{Uni}(L,U)}\\left[\\mathbb{E}_{\\tau\\sim p(\\tau|k)}\\left[\\sum_{t=0}^{T-1} r(s_t,a_t)\\right]\\right]\\longrightarrow \\max",
+          "number": "7",
+          "symbols": [
+            {
+              "symbol": "k",
+              "meaning": "failure coefficient of the broken leg"
+            },
+            {
+              "symbol": "L, U",
+              "meaning": "lower and upper bound of the current interval"
+            },
+            {
+              "symbol": "\\mathrm{Uni}",
+              "meaning": "uniform distribution"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "trajectory of states and actions"
+            },
+            {
+              "symbol": "p(\\tau|k)",
+              "meaning": "distribution of trajectories when the failure coefficient is k"
+            },
+            {
+              "symbol": "r(s_t,a_t)",
+              "meaning": "reward for action a_t in state s_t"
+            },
+            {
+              "symbol": "T",
+              "meaning": "number of steps in an episode"
+            }
+          ],
+          "purpose": "Training objective: the best average return over all failure levels in the current interval."
+        },
+        {
+          "type": "text",
+          "md": "A wide interval tends to give policies that vary a lot or hardly move, so ACDR keeps the interval narrow and moves it. The loop in Algorithm 1 is:\n\n1. Draw a leg and k, run the policy and update it with PPO.\n2. Compute the return g of a rollout and store it in a buffer.\n3. After m returns, take their average.\n4. If the average reaches the threshold, shift the interval by one step and set the threshold to the new average.\n5. Empty the buffer and repeat.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "8",
+              "page": 4
+            },
+            {
+              "section": "III-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\text{easy2hard: }\\begin{cases}U\\leftarrow U-\\Delta_U\\\\ L\\leftarrow L-\\Delta_L\\end{cases}\\qquad \\text{hard2easy: }\\begin{cases}U\\leftarrow U+\\Delta_U\\\\ L\\leftarrow L+\\Delta_L\\end{cases}",
+          "number": "9-10",
+          "symbols": [
+            {
+              "symbol": "L, U",
+              "meaning": "lower and upper bound of the interval for k (the paper prints V for L in these two equations)"
+            },
+            {
+              "symbol": "\\Delta_U, \\Delta_L",
+              "meaning": "step sizes, both 0.01 in all experiments"
+            }
+          ],
+          "purpose": "Moves the training range of k. Easy2hard starts at [1.5, 1.5]; hard2easy starts at [0.0, 0.0]."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the resulting schedules. In hard2easy, the robot first learns with a leg that cannot move and gradually gets its strength back. The buffer size m and the initial threshold are not reported.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Output: a policy rewarded for walking"
+        },
+        {
+          "type": "text",
+          "md": "The usual Ant reward adds a constant 1 at every step, even after a fall, which can favour a robot that stays in place. The authors pay this bonus only while the robot is not falling. They state that preliminary tests gave more active walking, but show no data.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "11-13",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "r = v_{\\mathrm{fwd}} - 10^{-6}\\lVert u\\rVert^2 - 10^{-3}\\lVert f_{\\mathrm{impact}}\\rVert^2 + s,\\qquad s=\\begin{cases}0 & \\text{if the robot is falling}\\\\ 1 & \\text{otherwise}\\end{cases}",
+          "number": "12-13",
+          "symbols": [
+            {
+              "symbol": "v_{\\mathrm{fwd}}",
+              "meaning": "forward walking speed"
+            },
+            {
+              "symbol": "u",
+              "meaning": "vector of joint torques"
+            },
+            {
+              "symbol": "f_{\\mathrm{impact}}",
+              "meaning": "contact force"
+            },
+            {
+              "symbol": "s",
+              "meaning": "bonus for not falling"
+            }
+          ],
+          "purpose": "Rewards speed and staying upright, with small penalties for torque and impact."
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experiments",
+      "heading": "Does the hard2easy curriculum really beat the alternatives?",
+      "kind": "experiment",
+      "lead": "ACDR with the hard2easy curriculum has the highest mean reward and walking distance, with a healthy or a damaged leg. The easy2hard curricula and plain uniform randomization do worse than a policy that never saw a failure.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "PPO on a healthy robot, without randomization or curriculum."
+            },
+            {
+              "name": "UDR",
+              "definition": "k drawn from Uni(0.0, 1.5) during all of training, without curriculum."
+            },
+            {
+              "name": "LCDR_e2h, LCDR_h2e",
+              "definition": "The interval of k moves linearly at fixed times, from easy to hard or from hard to easy (Appendix A)."
+            },
+            {
+              "name": "ACDR_e2h, ACDR_h2e",
+              "definition": "The proposed adaptive curriculum in both directions. ACDR_h2e is the recommended version."
+            },
+            {
+              "name": "Fixed k",
+              "definition": "Training at one value of k, from {0.0, 0.2, 0.4, 0.6, 0.8, 1.2, 1.4}, without curriculum."
+            },
+            {
+              "name": "Plain",
+              "definition": "Test condition with a healthy robot, k = 1.0."
+            },
+            {
+              "name": "Broken",
+              "definition": "Test condition with a damaged robot, k drawn at random from [0.0, 0.5]."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Average reward and average walking distance (called progress in the plots), over 100 trials for each of five random seeds. Error bars are standard errors."
+            },
+            {
+              "name": "Simulation",
+              "definition": "Ant-v2 from OpenAI Gym, running on MuJoCo. The task is to move forward fast."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "The actor and critic network has two hidden layers of 64 neurons with tanh activation and is trained with Adam. Main settings are learning rate 0.00022, horizon 128, minibatch size 4, 4 epochs, clipping 0.2, discount 0.99 and GAE parameter 0.95. The value function coefficient is 0.5 and the entropy coefficient is 0.01.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Against conventional algorithms"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 gives the reward and Fig. 4 the walking distance. The paper prints no numbers for either, so the values in the table are estimates from the bars.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 5
+            },
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Reward and walking distance, trained on the full range of k",
+          "columns": [
+            "Method",
+            "Reward, plain (Fig. 3)",
+            "Reward, broken (Fig. 3)",
+            "Distance, plain (Fig. 4)",
+            "Distance, broken (Fig. 4)"
+          ],
+          "rows": [
+            [
+              "Baseline",
+              "~970",
+              "~915",
+              "~1020",
+              "~660"
+            ],
+            [
+              "UDR",
+              "~410",
+              "~755",
+              "~335",
+              "~420"
+            ],
+            [
+              "LCDR_e2h",
+              "~290",
+              "~555",
+              "~180",
+              "~205"
+            ],
+            [
+              "LCDR_h2e",
+              "~930",
+              "~1040",
+              "~815",
+              "~575"
+            ],
+            [
+              "ACDR_e2h",
+              "~215",
+              "~540",
+              "~115",
+              "~230"
+            ],
+            [
+              "ACDR_h2e",
+              "~1160",
+              "~1150",
+              "~1165",
+              "~750"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "figure": "3, 4",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:ACDR_h2e has the highest mean in all four columns, ahead of the Baseline and every other curriculum==. ==caveat:Its error bars overlap those of the Baseline==, and the paper reports no significance test.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "Reward alone can mislead. ==caveat:LCDR_h2e beats the Baseline in reward with a damaged leg but walks less far==. The authors read this as a conservative policy that stays upright without moving much.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "IV-B",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 tests each value of k separately. ==result:ACDR_h2e earns the highest average reward at every k from 0 to 1, against all five other methods==. UDR and both easy2hard curricula get worse as the leg gets stronger. The authors conclude that these robots never learned to walk.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Against training without a curriculum"
+        },
+        {
+          "type": "text",
+          "md": "To isolate the curriculum, policies were also trained at a single fixed k. The authors report that ==result:ACDR_h2e still performs best over the interval, ahead of every fixed k==. ==caveat:In Fig. 6, training at k = 1.4 matches or slightly exceeds it for k below about 0.25==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Why hard2easy beats easy2hard"
+        },
+        {
+          "type": "text",
+          "md": "The fixed-k test shows a clear trend: a stronger leg in training gives a higher reward, and training at k = 0.0 or 0.2 gives a low one. The authors therefore suspect that easy2hard fails because it ends training near k = 0, which damages the walking skill learned before.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "To test this, they repeated the comparison with training limited to k in [0.5, 1.5]. Fig. 7 gives the reward, and the distances below come from the paper's Fig. 8.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "7",
+              "page": 6
+            },
+            {
+              "section": "IV-D",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Reward and walking distance, trained only on k in [0.5, 1.5]",
+          "columns": [
+            "Method",
+            "Reward, plain (Fig. 7)",
+            "Reward, broken (Fig. 7)",
+            "Distance, plain (Fig. 8)",
+            "Distance, broken (Fig. 8)"
+          ],
+          "rows": [
+            [
+              "Baseline",
+              "~950",
+              "~925",
+              "~985",
+              "~630"
+            ],
+            [
+              "UDR",
+              "~635",
+              "~860",
+              "~590",
+              "~530"
+            ],
+            [
+              "LCDR_e2h",
+              "~340",
+              "~660",
+              "~325",
+              "~390"
+            ],
+            [
+              "LCDR_h2e",
+              "~1055",
+              "~1015",
+              "~895",
+              "~545"
+            ],
+            [
+              "ACDR_e2h",
+              "~390",
+              "~705",
+              "~455",
+              "~515"
+            ],
+            [
+              "ACDR_h2e",
+              "~1390",
+              "~1230",
+              "~1220",
+              "~760"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "IV-D",
+            "figure": "7, 8",
+            "page": 7
+          }
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "text",
+          "md": "Both easy2hard curricula improve when values near zero are left out, which supports the explanation. They still stay far below the hard2easy versions, so the end of training near zero is not the whole cause.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 shows the more surprising outcome. ==result:ACDR_h2e trained without k below 0.5 still leads near k = 0, and beats its own full-range version==. The authors conclude that training close to a dead leg is not needed to tolerate one.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "Train failures in the reverse of the usual order",
+      "kind": "conclusion",
+      "lead": "Curriculum and randomization together work better than either no curriculum or no randomization, and one policy is enough. For this failure problem, the authors recommend going from hard to easy.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The policy needs no self-diagnosis module, which simplifies the robot system. As future work, the authors suggest combining domain randomization with automatic curriculum design.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Linear Curriculum Dynamics Randomization",
+      "heading": "How does the linear comparison curriculum move?",
+      "kind": "appendix",
+      "lead": "LCDR shifts the interval by an equal amount at equally spaced times, whatever the robot has achieved. It therefore separates the effect of adapting to the return from the effect of having a curriculum.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The total training time T is divided into N = 11 stages. Both bounds move at the end of each stage, down from [1.5, 1.5] for easy2hard or up from [0.0, 0.0] for hard2easy. The largest coefficient is 1.5, so each step is 1.5 / 10 = 0.15.",
+          "sources": [
+            {
+              "section": "Appendix A",
+              "equation": "14-17",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\Delta = \\frac{k_{\\max}}{N-1}",
+          "number": "16",
+          "symbols": [
+            {
+              "symbol": "\\Delta",
+              "meaning": "amount by which both bounds move at each update"
+            },
+            {
+              "symbol": "k_{\\max}",
+              "meaning": "maximum failure coefficient, 1.5"
+            },
+            {
+              "symbol": "N",
+              "meaning": "number of stages, 11"
+            }
+          ],
+          "purpose": "Sets the fixed step of the linear curriculum."
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "The usual easy2hard order can hurt when the hardest case makes the skill itself impossible to practise. End training where the robot can still walk well.",
+    "Wide uniform randomization of failures did worse than no randomization at all in this task.",
+    "Read walking distance next to reward. A bonus for staying upright can hide a robot that barely moves.",
+    "Training with a leg stronger than normal (k = 1.4) was the best fixed setting, so it is a cheap baseline to try first.",
+    "Tolerance to a nearly dead leg appeared without training on one, at least in simulation."
+  ],
+  "limitations": [
+    {
+      "text": "All tests use the simulated Ant model. Transfer to a real robot is the motivation but is not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "There are five seeds, the error bars of ACDR_h2e and the Baseline overlap, and no significance test is given.",
+      "by": "reading"
+    },
+    {
+      "text": "No fault-aware method with detection or policy switching is compared, so the cost of leaving out diagnosis is unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "Failure is only a scaled output on one leg, fixed for the whole episode. Locked joints, failures in mid-walk and failures of several legs are not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Results appear only as plots. Fall rate, distance unit, buffer size m and the initial threshold are not reported, which makes reproduction hard.",
+      "by": "reading"
+    },
+    {
+      "text": "The new reward still pays 1 per step to a robot that stands still, so it only partly removes the incentive for conservative policies.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "With the stated start values [0.0, 0.0] or [1.5, 1.5] and equal steps for both bounds, the interval would always have zero width. Fig. 2 shows bands with a clear width, for ACDR and for LCDR.",
+    "Section III-B defines k in [0, 1], but training uses values up to 1.5.",
+    "Equations (9) and (10) update U and V, while the text and Algorithm 1 use U and L.",
+    "Section IV-B says LCDR_h2e outperforms the Baseline in average reward, but in Fig. 3 its plain bar is slightly lower; only the broken bar is higher.",
+    "Section IV-D says the average reward of LCDR_h2e increases when training avoids k near 0, but its broken bar is slightly lower in Fig. 7 than in Fig. 3.",
+    "The caption of Fig. 9 gives k in [0.5, 1.5], which is the training interval; the plot axis runs from 0 to 1.",
+    "Algorithm 1 scales the previous actuator output (t-1), while Equation (4) scales the current one.",
+    "In Appendix A, the symbol for the time between updates is also printed as the update amount in Equations (15) and (17), while Equation (16) defines the amount as a separate symbol.",
+    "The caption of Fig. 2 writes LCDR_h2h where LCDR_h2e is meant."
+  ]
+}

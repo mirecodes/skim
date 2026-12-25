@@ -1,0 +1,1012 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "feasible region은 ==new:마찰뿐 아니라 관절 토크 한계까지 고려하는== 2D 지지 영역이며, 수정한 Iterative Projection 알고리즘으로 50 Hz 이상의 속도로 계산한다. HyQ 4족 로봇에 10 kg 하중을 싣고 이 영역으로 계획하면 ==result:최소 관절 토크 여유 29 N m를 유지하며 마찰 영역을 쓸 때는 21 N m이다==.",
+  "heroFigure": "F5",
+  "overview": {
+    "problem": "고전적인 지지 영역은 로봇이 넘어지거나 미끄러지지 않으면서 무게중심(CoM)이 놓일 수 있는 위치를 알려 준다. 그러나 모터 한계를 무시하므로 CoM이 영역 안에 있어도 로봇이 자기 무게를 버티지 못할 수 있다. 앞선 6D wrench polytope는 토크 한계를 포함하지만 4족 로봇에서 약 3~10 Hz로만 동작한다.",
+    "proposal": "저자들은 ==new:각 다리의 토크 한계를 선형 힘 제약으로 Iterative Projection 알고리즘에 추가한다==. 그러면 마찰과 토크 한계를 함께 만족하는 CoM 위치의 2D 집합을 얻는다. 이 집합을 온라인으로 사용해 CoM 목표와 발디딤 위치를 고른다.",
+    "validation": "1000회 테스트로 계산 시간을 측정하고 HyQ로 시뮬레이션과 하드웨어에서 플래너를 실행한다. 마찰만 쓰는 계획과 비교하면 ==result:시뮬레이션에서 최소 토크 여유가 35 N m에서 39 N m로 늘어난다==. ==caveat:이 영역은 정적 조건을 가정하므로 느린 crawl 보행만 시험했다==."
+  },
+  "contributions": [
+    "==new:관절 토크 한계를 wrench 또는 힘 polytope 제약으로 포함하는== 수정된 Iterative Projection 알고리즘.",
+    "한 자세 근처에서만 유효한 local feasible region과 ==new:수평 CoM 위치가 아니라 접촉에 따라 결정되는 global 버전==.",
+    "주어진 스텝 순서와 타이밍에서 feasible region을 이용해 임의의 지형 위에서 CoM 목표와 발디딤 위치를 고르는 온라인 플래너.",
+    "발디딤 위치와 CoM 궤적이 지형에 맞게 적응하는 HyQ 하드웨어 실험."
+  ],
+  "terms": [
+    {
+      "term": "Friction region",
+      "definition": "임의의 접촉 형상에 대한 고전적인 지지 영역이다. 마찰 원뿔 안의 접촉력으로 중력을 균형 잡을 수 있는 모든 수평 CoM 위치를 뜻한다. Y_f로 표기한다."
+    },
+    {
+      "term": "Actuation region",
+      "definition": "마찰을 무시하고 관절 토크로 무게를 지탱할 수 있는 모든 수평 CoM 위치이다. Y_a로 표기한다."
+    },
+    {
+      "term": "Local feasible region",
+      "definition": "같은 접촉력으로 마찰과 토크 한계를 모두 만족하는 모든 수평 CoM 위치이다. Y_fa로 표기한다. 현재 관절 자세 근처에서만 정확하다."
+    },
+    {
+      "term": "Global feasible region",
+      "definition": "위치마다 자세를 갱신하면서 로봇이 실제로 이동해 유지할 수 있는 CoM 위치의 집합이다. G_fa로 표기한다. 여전히 몸체 높이와 몸통 방향에 따라 달라진다."
+    },
+    {
+      "term": "Wrench polytope",
+      "definition": "주어진 자세에서 한 다리가 관절 토크 한계 안에서 만들어 낼 수 있는 접촉력(과 토크)의 집합이다."
+    },
+    {
+      "term": "AWP, FWP, CWC",
+      "definition": "Actuation Wrench Polytope, Feasible Wrench Polytope, Contact Wrench Cone을 가리킨다. 각각 actuation region, feasible region, friction region에 대응하는 6D 객체이다."
+    },
+    {
+      "term": "Iterative Projection (IP)",
+      "definition": "Bretl과 Lall의 알고리즘이다. CoM을 한 방향으로 가능한 한 멀리 밀어 보고 안쪽 다각형과 바깥쪽 다각형을 반복해서 다듬어 2D 볼록 영역을 찾는다."
+    },
+    {
+      "term": "Sequential Iterative Projection (SIP)",
+      "definition": "CoM이 한 방향으로 움직이는 동안 IP를 반복해서 사용하는 방법이다. global feasible region의 꼭짓점에서 끝난다."
+    },
+    {
+      "term": "Feasibility margin r",
+      "definition": "CoM 투영점에서 local feasible region의 가장자리까지의 최단 거리이다. 음수이면 CoM이 영역 밖에 있다는 뜻이다."
+    },
+    {
+      "term": "Minimum joint torque margin",
+      "definition": "모든 관절에 대해 현재 토크와 가장 가까운 한계 사이의 간격 중 가장 작은 값이다. r_τ로 표기한다."
+    },
+    {
+      "term": "Crawl",
+      "definition": "정적인 4족 보행이다. 몸통이 멈춘 상태에서 한 발이 스윙하고 이후 네 발이 모두 지면에 닿은 상태에서 몸통이 움직인다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.55,
+        "y0": 0.068,
+        "x1": 0.878,
+        "y1": 0.294
+      },
+      "what": "HyQ 로봇 각 다리의 힘 polytope이다.",
+      "howToRead": "회색 상자 A1~A4는 각각 한 발이 세 관절의 토크 한계 안에서 가할 수 있는 힘의 집합이다. 다리마다 모양과 기울기를 비교한다.",
+      "finding": "각 다리는 6개의 면과 8개의 꼭짓점을 가진 자기만의 polytope을 가지며 그 모양은 다리 자세에 따라 달라진다.",
+      "originalCaption": "Fig. 3: Representation of the wrench polytopes A_i on the feet of the HyQ robot (i = 0, ..., n_c is the leg index).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 5,
+      "crop": {
+        "x0": 0.535,
+        "y0": 0.705,
+        "x1": 0.89,
+        "y1": 0.876
+      },
+      "what": "Iterative Projection 알고리즘의 한 단계이다.",
+      "howToRead": "파란색은 실제 영역이고 빨간색은 안쪽 다각형이며 회색은 바깥쪽 다각형이다. 점선은 방향 a_i로 탐색한 뒤의 갱신 결과이다.",
+      "finding": "탐색할 때마다 안쪽 다각형에는 극단적인 CoM 위치가 하나 추가되고 바깥쪽 다각형은 한 번 잘려 나가므로 실제 영역이 둘 사이에 끼인다.",
+      "originalCaption": "Fig. 4: Single step of Bretl and Lall's iterative projection algorithm",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "overview",
+      "page": 7,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.068,
+        "x1": 0.485,
+        "y1": 0.186
+      },
+      "what": "HyQ 로봇 아래의 friction region과 feasible region이다.",
+      "howToRead": "연한 회색은 고전적인 friction region이고 진한 회색은 feasible region이다. 왼쪽은 네 발 지지이고 오른쪽은 세 발 지지이다.",
+      "finding": "feasible region은 friction region의 일부만 덮으므로 ==new:안정해 보이는 일부 CoM 위치는 토크 한계를 넘는다==.",
+      "originalCaption": "Fig. 5: Classical friction region (light gray) and feasible region (dark gray) in four-stance (a) and triple-stance (b) conditions.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.268,
+        "x1": 0.9,
+        "y1": 0.51
+      },
+      "what": "Iterative Projection 알고리즘의 풀이 시간 히스토그램이다.",
+      "howToRead": "가로축은 ms 단위의 시간이고 세로축은 1000회 테스트 중 횟수이다. 행은 마찰만(빨강), 토크 한계만(초록), 둘 다(파랑)이다. 열은 접촉 세 개와 네 개이다.",
+      "finding": "토크 한계를 넣으면 수 ms가 더 걸리지만 두 제약을 모두 쓰는 풀이는 거의 전부 접촉 세 개에서 15 ms 이하, 네 개에서 20 ms 이하에 끝난다.",
+      "originalCaption": "Fig. 6: Computation time of the IP algorithm with only friction cone constraints (red), only wrench polytope constraints (green) and both friction and actuation constraints (blue). These statistics were collected on a 4-core Intel(R) Core(TM) i5-4440 CPU @ 3.10 GHz processor.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F11",
+      "role": "mechanism",
+      "page": 12,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.068,
+        "x1": 0.48,
+        "y1": 0.205
+      },
+      "what": "SIP 알고리즘이 global feasible region을 찾는 방식이다.",
+      "howToRead": "점선 삼각형은 세 접촉점을 잇는다. 왼쪽: 색깔 곡선은 CoM이 한 탐색 방향으로 움직이는 동안 다시 계산한 local region이다. 오른쪽: 탐색을 여덟 방향으로 반복한다.",
+      "finding": "CoM 추정값과 local region의 가장자리는 global region 경계 위의 한 점에서 만난다. 여러 방향을 합치면 이를 근사하는 다각형이 얻어진다.",
+      "originalCaption": "Fig. 11: Visual representation of the estimation of the global feasible region using the SIP algorithm.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F14",
+      "role": "result",
+      "page": 15,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.216,
+        "x1": 0.462,
+        "y1": 0.442
+      },
+      "what": "feasibility margin이 토크 위반을 예측하는지 시험하는 시뮬레이션이다.",
+      "howToRead": "모든 그래프는 시간축을 공유한다. 위에서부터 수직 하중, 옆 방향 CoM 변위, 토크 위반 플래그, feasibility margin이다. 노란 선은 하중 증가가 끝난 시점이고 빨간 선은 첫 위반 시점이다.",
+      "finding": "==result:토크 플래그는 margin이 0에 이르는 시점에 거의 맞춰 1로 바뀐다==. 따라서 이 시험에서는 영역의 가장자리가 실제 한계와 일치한다.",
+      "originalCaption": "Fig. 14: Validation of the distance between the CoM projection and the edges of the feasible region Y_fa: one of joint-torque limits is hit (i.e. β = 1) approximately at the same time when the feasibility margin r becomes negative (lower plot).",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F15",
+      "role": "result",
+      "page": 16,
+      "crop": {
+        "x0": 0.085,
+        "y0": 0.147,
+        "x1": 0.482,
+        "y1": 0.361
+      },
+      "what": "두 플래너의 시간에 따른 최소 관절 토크 여유이다.",
+      "howToRead": "위쪽은 시뮬레이션이고 아래쪽은 하드웨어이다. 파란색은 feasible-region 플래너이고 빨간색은 friction-region 플래너이며 범례에는 heuristic walk로 표기된다. 점선은 각 실행의 최저값을 나타내며 높을수록 좋다.",
+      "finding": "두 그래프 모두 feasible region을 쓸 때 최저 여유가 더 높지만 보행에는 시간이 더 걸린다.",
+      "originalCaption": "Fig. 15: minimum joint torque margin in simulation and hardware experiments.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "지지 영역만으로는 왜 부족한가?",
+      "kind": "intro",
+      "lead": "다리 로봇의 안정성 척도는 접촉과 마찰을 확인하지만 모터가 낼 수 있는 힘은 빼 놓는다. 이 논문은 토크 한계를 온라인 계획에 쓸 만큼 빠른 2D 영역에 넣는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "support polygon과 이를 불규칙한 접촉으로 확장한 Contact Wrench Cone은 접촉력으로 로봇의 균형을 잡을 수 있는지 알려 준다. 관절 토크 한계는 보통 제어기에서만 다룬다. 로봇이 한계에서 멀리 있는 동안은 이것으로 충분하지만 복잡한 지형에서는 로봇이 한계에 가까운 자세로 몰릴 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들의 이전 6D polytope인 AWP와 FWP는 토크 한계를 포함하고 동적 운동도 다룬다. 하지만 느리다. FWP는 지지 발 세 개에서 약 0.1 s(10 Hz)가 걸리고 네 개에서는 약 3 Hz로 동작한다. 그래서 온라인 계획은 기준 자세 근처에서만 가능했다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "여기서의 아이디어는 속도를 얻기 위해 동역학을 포기하는 것이다. 외력이 중력뿐이고 가속도를 무시할 수 있다면 ==new:6D polytope을 만들지 않고도 토크 한계를 2D CoM 위치로 직접 투영할 수 있다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Background",
+      "heading": "두 가지 구성 요소: 힘 polytope과 Iterative Projection",
+      "kind": "background",
+      "lead": "각 사지의 토크 한계는 가능한 접촉력의 polytope을 정의한다. Iterative Projection 알고리즘은 힘 제약을 균형 잡힌 CoM 위치의 2D 영역으로 바꾼다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "관절 토크에서 접촉력으로"
+        },
+        {
+          "type": "text",
+          "md": "사지의 토크 한계는 관절 공간에서 하나의 상자를 이룬다. 사지의 Jacobian은 이 상자를 발 또는 손에서의 힘 polytope으로 사상한다. 플로팅 베이스 로봇에서는 사지마다 polytope을 하나씩 계산하고 사지들을 서로 묶어 버리는 여섯 개의 베이스 방정식은 뺀다. Fig. 3은 각 다리에 관절이 세 개이고 점 발을 가진 HyQ의 결과를 보여 준다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 3
+            },
+            {
+              "section": "II-B",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{A}_i=\\left\\{\\mathbf{f}_i\\in\\mathbb{R}^m \\mid \\exists\\,\\boldsymbol{\\tau}_i\\in\\mathbb{R}^{n_l}\\ \\text{s.t.}\\ \\mathbf{g}(\\mathbf{q}_i)=\\boldsymbol{\\tau}_i+\\mathbf{J}(\\mathbf{q}_i)^T\\mathbf{f}_i,\\ -\\boldsymbol{\\tau}_i^{lim}\\le\\boldsymbol{\\tau}_i\\le\\boldsymbol{\\tau}_i^{lim}\\right\\}",
+          "number": "11",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{A}_i",
+              "meaning": "사지 i의 정적 wrench polytope"
+            },
+            {
+              "symbol": "\\mathbf{f}_i",
+              "meaning": "사지 i의 접촉력 또는 wrench"
+            },
+            {
+              "symbol": "m",
+              "meaning": "접촉 wrench의 차원이다. 점 접촉이면 3이고 접촉 토크를 포함하면 6이다"
+            },
+            {
+              "symbol": "\\boldsymbol{\\tau}_i,\\ \\boldsymbol{\\tau}_i^{lim}",
+              "meaning": "사지 i의 관절 토크와 그 한계"
+            },
+            {
+              "symbol": "n_l",
+              "meaning": "사지의 구동 관절 수"
+            },
+            {
+              "symbol": "\\mathbf{q}_i",
+              "meaning": "사지 i의 관절 위치"
+            },
+            {
+              "symbol": "\\mathbf{g}(\\mathbf{q}_i)",
+              "meaning": "사지 자체 무게에 의한 중력 토크"
+            },
+            {
+              "symbol": "\\mathbf{J}(\\mathbf{q}_i)",
+              "meaning": "사지 i의 Jacobian"
+            }
+          ],
+          "purpose": "로봇이 정지해 있을 때 사지가 만들어 낼 수 있는 접촉력을 정의한다. 다리가 무거울수록 polytope이 아래로 이동하고 쓸 수 있는 힘이 줄어든다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "접촉력에서 2D 영역으로"
+        },
+        {
+          "type": "text",
+          "md": "Bretl과 Lall의 Iterative Projection 알고리즘은 안쪽 다각형과 바깥쪽 다각형에서 시작한다. Fig. 4는 한 번의 반복을 보여 준다.\n\n1. 안쪽 다각형의 변 중에서 바깥쪽 다각형을 가장 크게 잘라 내는 변을 고른다.\n2. 정적 균형과 마찰 원뿔이 유지되는 한도에서 CoM을 그 방향으로 가능한 한 멀리 민다. 이것은 second-order cone program이며 원뿔을 피라미드로 바꾸면 linear program이 된다.\n3. 두 다각형을 다듬고 둘의 면적 차이가 허용 오차보다 작아지면 멈춘다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "마찰 제약만 쓰면 결과는 friction region이다. 더 빠른 방법(Del Prete 등의 revisited incremental projection)이 있지만 원뿔만 다루고 여기서 필요한 유계 polytope은 다루지 못한다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "The 2D Local Feasible Region",
+      "heading": "제약 하나를 더하면 지지 영역이 토크 한계를 인식한다",
+      "kind": "method",
+      "lead": "사지의 힘 polytope을 Iterative Projection의 모든 단계에 더하면 local feasible region이 나온다. 4족 로봇에서 20 ms 안에 풀리지만 현재 자세 근처에서만 유효하다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "입력, 투영, 출력"
+        },
+        {
+          "type": "text",
+          "md": "입력은 접촉 위치, 표면 법선, 마찰 계수, 그리고 각 사지의 Jacobian, 중력 토크, 토크 한계이다. 접촉 중인 모든 사지의 polytope을 하나의 행렬 부등식으로 쌓는다. ==new:이 부등식을 매 최적화 단계에서 마찰 제약과 균형 제약에 추가한다==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "17-21",
+              "page": 6
+            },
+            {
+              "section": "III-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\max_{\\mathbf{c}_{xy},\\,\\mathbf{f}}\\ \\mathbf{a}_i^T\\mathbf{c}_{xy}\\quad\\text{s.t.}\\quad \\mathbf{A}_1\\mathbf{f}+\\mathbf{A}_2\\mathbf{c}_{xy}=\\mathbf{t},\\quad \\|\\mathbf{B}\\mathbf{f}\\|_2\\le\\mathbf{u}^T\\mathbf{f},\\quad \\mathbf{C}\\mathbf{f}\\le\\mathbf{d}",
+          "number": "Alg. 2, step III",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{c}_{xy}",
+              "meaning": "수평 CoM 위치"
+            },
+            {
+              "symbol": "\\mathbf{f}",
+              "meaning": "모든 접촉력"
+            },
+            {
+              "symbol": "\\mathbf{a}_i",
+              "meaning": "반복 i의 탐색 방향"
+            },
+            {
+              "symbol": "\\mathbf{A}_1",
+              "meaning": "접촉의 grasp 행렬"
+            },
+            {
+              "symbol": "\\mathbf{A}_2,\\ \\mathbf{t}",
+              "meaning": "중력의 모멘트와 힘에 관한 항"
+            },
+            {
+              "symbol": "\\mathbf{B},\\ \\mathbf{u}",
+              "meaning": "표면 법선과 마찰 계수로 만든 마찰 원뿔"
+            },
+            {
+              "symbol": "\\mathbf{C},\\ \\mathbf{d}",
+              "meaning": "쌓은 사지 Jacobian과 토크 한계를 결합한 쌓은 중력 토크"
+            }
+          ],
+          "purpose": "균형, 마찰, 토크 한계를 유지하면서 한 방향으로 가장 멀리 갈 수 있는 CoM 위치를 찾는다. 마지막 제약이 원래 알고리즘에 추가된 부분이다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{Y}_{fa}=\\left\\{\\mathbf{c}_{xy}\\in\\mathbb{R}^2 \\mid \\exists\\,\\mathbf{f}\\in\\mathbb{R}^{m n_c}\\ \\text{s.t.}\\ (\\mathbf{c}_{xy},\\mathbf{f})\\in\\mathcal{C}\\cap\\mathcal{A}\\right\\}",
+          "number": "25",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{Y}_{fa}",
+              "meaning": "local feasible region"
+            },
+            {
+              "symbol": "\\mathcal{C}",
+              "meaning": "균형과 마찰을 만족하는 CoM 위치와 힘"
+            },
+            {
+              "symbol": "\\mathcal{A}",
+              "meaning": "균형과 토크 한계를 만족하는 CoM 위치와 힘"
+            },
+            {
+              "symbol": "n_c",
+              "meaning": "접촉 수"
+            },
+            {
+              "symbol": "m",
+              "meaning": "각 접촉 wrench의 차원"
+            }
+          ],
+          "purpose": "출력을 정의한다. 하나의 힘 집합이 모든 제약을 동시에 만족하는 CoM 위치들이다."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 결과를 고전적인 영역과 비교한다. 마찰 제약을 빼면 같은 알고리즘이 actuation region을 주며 이는 당길 수도 있는 접촉에 적합하다. 접촉마다 제약을 고르면 사다리를 잡은 손과 지면을 딛는 발을 섞어서 다룰 수 있다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:자세가 바뀔 때마다 영역을 다시 계산해야 한다==. polytope이 다리 Jacobian에 따라 달라지기 때문이다. friction region은 접촉이 바뀔 때만 변한다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B, III-C",
+          "text": "6D polytope과의 관계, 그리고 속도"
+        },
+        {
+          "type": "text",
+          "md": "2D 영역은 중력만 작용할 때의 6D 객체의 단면이다. 수평 힘과 yaw 모멘트는 0이고 수직 힘은 무게와 같다. 2D로 직접 투영하면 6D polytope을 계산하지 않아도 된다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "table": "I",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 4코어 Intel i5-4440에서 허용 오차 10⁻⁶ m²로 1000회 테스트한 풀이 시간을 보여 준다. 면이 네 개인 피라미드를 쓰면 HyQ는 발마다 부등식이 10개이고 다리당 관절이 6개인 휴머노이드는 16개이다. 아래의 한계는 계산의 99.5%에서 성립한다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "6",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "results",
+          "title": "4족 로봇에서 마찰과 토크 한계를 함께 쓸 때의 속도",
+          "columns": [
+            "지지",
+            "풀이 시간, 2D 영역",
+            "속도, 2D 영역",
+            "속도, 이전 6D FWP"
+          ],
+          "rows": [
+            [
+              "발 세 개",
+              "15 ms 미만",
+              "66 Hz",
+              "약 10 Hz"
+            ],
+            [
+              "발 네 개",
+              "20 ms 미만",
+              "50 Hz",
+              "약 3 Hz"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "III-C",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "FWP의 속도는 저자들의 이전 연구에서 가져온 것이며 Section I에 인용되어 있다. ==result:2D 영역은 지지 발이 네 개일 때 최소 50 Hz에 이르며 6D FWP는 약 3 Hz이다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            },
+            {
+              "section": "III-C",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D, III-E",
+          "text": "영역이 알려 주는 것과 하중이 미치는 영향"
+        },
+        {
+          "type": "text",
+          "md": "CoM이 영역 안에 있으면 유효한 힘 집합이 적어도 하나 존재한다는 뜻이다. 그 힘 자체는 알려 주지 않으며 whole-body controller가 찾아야 한다. CoM이 영역 밖에 있으면 마찰이나 토크 한계 또는 둘 다 위반된다. 따라서 이 영역은 제어기의 벤치마크로도 쓸 수 있다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "논문은 세 발과 네 발이 지면에 닿은 상태에서 500 N부터 1400 N까지의 하중에 대해 HyQ의 영역을 계산한다. 하중이 클수록 영역은 작아진다. 마찰 제약이 없으면 접촉이 지면을 당길 수 있으므로 actuation region이 friction region 밖으로 뻗을 수 있다.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "8",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:feasible region은 friction region과 actuation region의 단순한 교집합이 아니다==. 항상 그 교집합의 안쪽에 놓인다. 어떤 CoM 위치는 서로 다른 힘으로 각 제약을 따로 만족하더라도 둘을 함께 만족하는 단일한 힘 집합이 없을 수 있다.",
+          "sources": [
+            {
+              "section": "III-E",
+              "equation": "29",
+              "page": 9
+            },
+            {
+              "section": "III-E",
+              "page": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "The Global Actuation and Feasible Regions",
+      "heading": "로봇이 실제로 이동해 유지할 수 있는 CoM 위치는 어디인가?",
+      "kind": "method",
+      "lead": "local region에는 로봇이 그곳으로 이동하면 불가능해지는 위치가 포함될 수 있다. global region은 이동 과정에서 자세를 갱신하며 계산 비용이 더 크다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 발을 고정한 채 CoM을 한 선분을 따라 움직이면서 매번 local region을 다시 계산한다. 영역은 이동하고 모양이 바뀐다. 선분의 양 끝에서는 CoM이 자기 local region 밖에 놓이므로 영역이 비어 있지 않은데도 로봇은 그 위치를 유지하지 못한다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "9",
+              "page": 10
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "global feasible region은 운동학과 토크 한계 그리고 단방향 접촉과 마찰이 주어졌을 때 로봇이 자기 무게를 지탱할 수 있는 CoM 위치의 집합이다. ==new:수평 CoM 위치가 아니라 접촉에 따라 결정된다==. ==caveat:여전히 몸체 높이와 몸통 방향에 따라 달라진다==.",
+          "sources": [
+            {
+              "section": "IV",
+              "table": "II",
+              "page": 10
+            },
+            {
+              "section": "IV-A",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "JVRC-1 휴머노이드로 두 가지 샘플링 방법을 보인다. 하나는 friction region 안의 규칙적인 격자를 검사해 유효한 셀을 잇는다. 다른 하나는 Voronoi 셀과 무작위 점을 쓰며 같은 면적에 절반 미만의 샘플이면 된다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "10",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Sequential Iterative Projection"
+        },
+        {
+          "type": "text",
+          "md": "SIP 알고리즘은 전체 면적을 샘플링하지 않는다. Fig. 11에 나타난 대로 한 번에 한 방향씩 처리한다.\n\n1. 현재 CoM 추정값에 대해 inverse kinematics를 푼다.\n2. 그 자세에서 local feasible region을 계산한다.\n3. 탐색 방향이 영역의 가장자리와 만나는 지점을 찾는다.\n4. 추정값을 그 지점을 향해 gain만큼 옮기고 거리가 허용 오차 미만이 될 때까지 반복한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "11",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F11"
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat{\\mathbf{c}}_{k+1}=\\hat{\\mathbf{c}}_k+\\alpha(\\mathbf{e}-\\hat{\\mathbf{c}}_k)",
+          "number": "Alg. 3, step VII",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\mathbf{c}}_k",
+              "meaning": "반복 k에서의 CoM 추정값"
+            },
+            {
+              "symbol": "\\mathbf{e}",
+              "meaning": "탐색 방향이 local region의 가장자리와 만나는 점"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "스텝 gain이며 값은 보고되지 않았다"
+            }
+          ],
+          "purpose": "CoM 추정값을 global feasible region의 꼭짓점으로 옮긴다. 여러 방향에서 반복하면 전체 영역을 얻는다."
+        },
+        {
+          "type": "text",
+          "md": "global region의 계산 시간은 보고되지 않았다. 논문은 local region보다 훨씬 높다고만 하며 그래서 온라인 플래너는 local region을 쓴다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "3D feasible volume"
+        },
+        {
+          "type": "text",
+          "md": "몸체 높이별 global region을 쌓으면 3D 부피가 된다. 예시는 수직 사다리 위의 JVRC-1이며 발은 밀고 손은 당길 수 있다. 마찰만으로는 그곳에서 어떤 수평 CoM 위치도 허용된다. 이 부피는 높이 방향으로 토크 한계나 운동학적 특이점에 의해 제한되므로 ==new:정적 방법이 보통 보지 못하는 CoM 높이까지 제약한다==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "12",
+              "page": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Center of Mass and Foothold Planning",
+      "heading": "영역은 CoM 목표와 다음 발디딤 위치를 어떻게 고르는가?",
+      "kind": "method",
+      "lead": "착지할 때마다 플래너는 축소한 feasible region에 들어갈 만큼만 CoM을 움직인다. 발을 뗄 때마다 feasible region이 가장 커지는 발디딤 위치를 고른다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "이 플래너는 스텝 순서와 타이밍이 미리 정해진 정적 crawl을 위해 만들었다. 결정적인 구간은 스윙 ���계이며 이때 다리 세 개가 로봇을 지탱하고 몸통은 정지해 있다. 플래너는 CoM에서 영역 가장자리까지의 거리를 안전 여유로 사용한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 12
+            },
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\arg\\max_{r}\\ \\ \\mathbf{a}_i^T\\mathbf{c}_{xy}+\\|\\mathbf{a}_i\\|_2\\,r\\le b_i,\\quad i=0,\\dots,N_h",
+          "number": "31",
+          "symbols": [
+            {
+              "symbol": "r",
+              "meaning": "feasibility margin이다. 영역 안에 들어가는 CoM 중심의 가장 큰 원의 반지름이다"
+            },
+            {
+              "symbol": "\\mathbf{c}_{xy}",
+              "meaning": "수평 CoM 위치"
+            },
+            {
+              "symbol": "\\mathbf{a}_i,\\ b_i",
+              "meaning": "local feasible region의 변 i의 법선과 오프셋"
+            },
+            {
+              "symbol": "N_h",
+              "meaning": "변의 수"
+            }
+          ],
+          "purpose": "로봇이 정지해 있을 때 미끄러짐이나 토크 한계까지 얼마나 남았는지 측정한다."
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "CoM 목표"
+        },
+        {
+          "type": "text",
+          "md": "착지 시점에 플래너는 다음 지지 발 세 개에 대한 local feasible region을 계산한다. 관절 자세는 기존의 heuristic 플래너로 예측한다. CoM이 이미 영역 안에 있으면 그대로 둔다. 그렇지 않으면 목표는 ==new:영역에서 가장 가까운 점이며 불필요한 옆 방향 또는 뒤 방향 움직임을 피한다==. 네 발이 모두 지면에 있는 동안 다항식 궤적이 그곳으로 이끈다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "equation": "32",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "강건성을 위해 영역의 꼭짓점을 무게중심 쪽으로 옮겨 영역을 축소한다. 토크 한계를 대신 스케일링하면 마찰로 정해지는 가장자리에서는 도움이 되지 않는다. 무게중심(centroid)은 Chebyshev center보다 계산이 싸지만 영역이 비대칭이면 여유가 더 작게 나온다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:양의 여유는 유효한 토크가 존재한다는 것만 말해 준다==. 토크 한계를 강제하지 않는 whole-body controller는 여전히 그 한계에 도달할 수 있다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 13
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "발디딤 위치 선택"
+        },
+        {
+          "type": "text",
+          "md": "플래너는 발을 뗄 때마다 다음 단계로 진행한다.\n\n1. 기본 스텝 주변에서 이동 방향을 따라 후보 발디딤 위치를 샘플링한다. 예시에서는 여덟 개를 쓴다.\n2. 지형 지도로 높이를 보정한다.\n3. 가장자리에 가깝거나 닿을 수 없거나 정강이 충돌을 일으키는 후보는 버린다.\n4. 다음 세 다리 단계의 CoM과 관절 자세를 예측하고 후보마다 feasible region을 계산한다.\n5. 면적이 가장 큰 후보를 고른다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "13",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 가장자리가 마찰로 정해지면 여러 후보의 여유가 같은 경우가 많으므로 여유 대신 면적을 쓴다. 토크 한계에서 멀리 떨어진 평지에서는 기본 스텝을 유지한다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Simulation and Experimental Results",
+      "heading": "feasible region으로 계획하면 토크가 한계에서 멀어지는가?",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 feasibility margin은 관절이 한계에 닿는 시점에 거의 맞춰 0에 이른다. feasible region으로 계획하면 시뮬레이션과 HyQ 모두에서 friction region으로 계획할 때보다 최악의 토크 여유가 더 크다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Friction-region walk (baseline)",
+              "definition": "CoM을 스케일링한 friction region 안에 유지한다. 제안 방법과 같은 발디딤 전략을 쓰므로 CoM 계획만 다르다."
+            },
+            {
+              "name": "Feasible-region walk (proposed)",
+              "definition": "CoM을 마찰과 토크 한계를 모두 포함하는 스케일링한 feasible region 안에 유지한다."
+            },
+            {
+              "name": "Margin validation",
+              "definition": "시뮬레이션된 HyQ이다. CoM에 가하는 수직 하중을 0에서 600 N까지 키운 다음 일정한 하중에서 로봇이 옆으로 움직인다."
+            },
+            {
+              "name": "Pallet, simulation",
+              "definition": "HyQ가 높이 22 cm의 팔레트를 건넌다. 양쪽 옆 다리 두 개는 팔레트 위에 있고 나머지 두 개는 평지에 있다."
+            },
+            {
+              "name": "Rough terrain, hardware",
+              "definition": "HyQ가 몸통에 10 kg 하중을 싣고 벽돌과 플라스틱 타일 위를 걷는다."
+            },
+            {
+              "name": "Torque violation flag β",
+              "definition": "모든 관절 토크가 한계 안에 있으면 0이고 그렇지 않으면 1이다."
+            },
+            {
+              "name": "Minimum joint torque margin r_τ",
+              "definition": "관절 토크가 자기 한계에 가장 가까운 거리이다. 다리 세 개가 지면에 있을 때만 평가한다. 설계상 제안 방법에 유리한 feasibility margin을 대신한다."
+            },
+            {
+              "name": "Number of trials",
+              "definition": "보고되지 않았다. 방법과 시나리오마다 시계열 하나를 보여 준다."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 15
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "margin은 의미가 있는가?"
+        },
+        {
+          "type": "text",
+          "md": "하중이 커지면 feasibility margin은 0.24 m에서 약 0.06 m로 떨어진다. 이후 하중을 유지한 채 로봇이 옆으로 움직인다. Fig. 14는 ==result:margin이 약 0.12 m 뒤에 0에 이르며 이는 첫 관절이 토크 한계에 닿는 시점과 거의 같다==는 것을 보여 준다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "14",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F14"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "거친 지형과 하중을 지고 걷기"
+        },
+        {
+          "type": "results",
+          "title": "세 발 지지 중 최소 관절 토크 여유",
+          "columns": [
+            "시나리오",
+            "Friction-region walk",
+            "Feasible-region walk"
+          ],
+          "rows": [
+            [
+              "22 cm 팔레트, 시뮬레이션",
+              "35 N m",
+              "39 N m"
+            ],
+            [
+              "벽돌과 타일 위 10 kg 하중, 하드웨어",
+              "21 N m",
+              "29 N m"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "VI-B",
+            "figure": "15",
+            "page": 15
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 15는 시간에 따른 margin을 보여 준다. ==result:friction-region walk에 비해 최악의 경우가 시뮬레이션에서 4 N m 그리고 하드웨어에서 8 N m 개선된다==. 시뮬레이션에서 baseline은 마지막 다리가 팔레트에서 내려올 때인 끝부분 근처에서 최저값을 가진다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "figure": "15",
+              "page": 15
+            },
+            {
+              "section": "VI-B",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F15"
+        },
+        {
+          "type": "text",
+          "md": "==caveat:더 안전한 보행은 더 느리다. 시뮬레이션에서 baseline은 14 s인데 이쪽은 최대 21 s이다==. 플래너는 팔레트를 떠나기 전에 더 짧은 스텝을 더 많이 내딛는다. 보고된 최솟값은 어느 방법도 토크 한계에 닿지 않으므로 이 시험은 피한 실패가 아니라 더 큰 여유를 보여 준다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion",
+      "heading": "마찰과 토크 한계를 함께 보는 빠른 정적 검사",
+      "kind": "conclusion",
+      "lead": "local feasible region은 임의의 위치와 방향의 접촉에 대해 50 Hz 이상으로 온라인 검사할 수 있다. global region과 3D 부피는 더 느리며 분석과 오프라인 계획을 위한 것이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 이 영역이 자세에 따른 payload 의존성을 보이는 일, 손상된 사지로 걷는 일, 잡기, 산업용 로봇팔에도 쓰일 수 있다고 본다.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "향후 과제는 다음과 같다.\n\n- 몸통 방향과 관성 가속도를 포함해 정적 가정을 완화한다\n- Iterative Projection을 대체할 닫힌 형태의 해를 찾는다\n- 발디딤 위치 샘플링을 gradient 기반 최적화로 대체한다",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 16
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "6D polytope은 왜 원뿔보다 느린가?",
+      "kind": "appendix",
+      "lead": "부록은 계산 기하학의 정의를 모아 놓았다. 핵심은 원뿔의 합은 싸고 유계 polytope의 합은 비싸다는 점이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "여러 접촉을 결합하려면 각 힘 집합을 Minkowski sum으로 더한다. 원뿔 두 개는 광선을 쌓기만 하면 되며 O(p₁ + p₂) 시간이 걸린다. 유계 polytope 두 개는 O(p₁ · p₂)가 걸린다. 그래서 마찰만 쓰는 wrench cone은 계산이 빠르고 FWP는 느리다.",
+          "sources": [
+            {
+              "section": "VII-B",
+              "equation": "48",
+              "page": 17
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "CoM이 support polygon 안에 있는 것만으로는 부족하다. 로봇이 하중을 지고 있거나 다리가 어색한 자세일 때는 토크 한계도 확인해야 한다.",
+    "마찰과 토크 한계는 같은 접촉력에 대해 함께 부과해야 한다. 따로 구한 두 영역의 교집합은 지나치게 낙관적이다.",
+    "준정적 운동에서는 2D로 곧바로 투영하는 것이 6D wrench polytope을 만드는 것보다 훨씬 빠르다.",
+    "현재 자세 근처의 온라인 계획에는 local region을 쓰고 로봇이 실제로 얼마나 멀리 움직일 수 있는지 알아볼 때는 global region을 쓴다.",
+    "양의 feasibility margin이 쓸모가 있으려면 토크를 인식하는 whole-body controller가 필요하다."
+  ],
+  "limitations": [
+    {
+      "text": "이 방법은 정적 조건을 가정한다. 베이스가 움직이는 동안에는 영역이 유효하지 않으며 동적 보행은 향후 과제로 남아 있다.",
+      "by": "author"
+    },
+    {
+      "text": "local region은 현재 자세 근처에서만 유효하고 global region은 온라인 재계획에 쓰기에는 너무 느리다.",
+      "by": "author"
+    },
+    {
+      "text": "양의 margin이 있어도 제어기가 힘을 다르게 분배할 수 있으므로 토크 한계 안에 머문다는 보장은 없다.",
+      "by": "author"
+    },
+    {
+      "text": "플래너 비교는 방법과 시나리오마다 시계열 하나에 의존한다. 시행 횟수와 변동은 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "보고된 보행에서 baseline은 토크 한계에 닿지 않으므로 이 실험은 새 플래너가 막아 낸 실패를 보여 주지 못한다. 더 길어진 소요 시간은 비용이지만 따져 보지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "휴머노이드 예시는 계산한 영역만 보여 준다. 보행과 계획은 HyQ에서만 시험했으며 global region에는 시간 데이터도 물리적 검증도 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section I은 wrench polytope보다 20배 빨라졌다고 주장한다. 그러나 인용한 속도인 10 Hz에서 66 Hz와 3 Hz에서 50 Hz는 약 7배와 17배에 해당한다.",
+    "Fig. 9의 캡션은 삼각형이 local region 밖의 CoM 위치를 나타내고 사각형이 안쪽을 나타낸다고 한다. 범례와 Section IV는 반대로 말한다.",
+    "Section IV는 Fig. 9의 CoM 선분이 (0, -0.3)에서 (0, +0.3)까지라고 설명하지만 그래프에서는 x 방향으로 나타난다. 범례는 오프셋을 cm로 주는데 축은 m 단위이다.",
+    "Section III-C는 허용 오차를 더 작게 하면 속도가 오른다고 하지만 Section II-C는 허용 오차가 낮으면 풀이 시간이 길어진다고 한다.",
+    "Fig. 13의 스케일링 계수는 Section V-A 본문에서 0.8이고 캡션에서 0.65이다.",
+    "Equation 19~21은 토크 한계를 관절마다 부등식 하나로 쓰지만 Equation 11에는 상한과 하한이 있고 Section III-C는 관절마다 두 개로 센다.",
+    "Section III-E는 집합 A가 마찰 원뿔 제약을 포함한다고 하지만 Equation 22에는 그것이 들어 있지 않다.",
+    "결론은 로봇이 10 kg 하중을 지고 팔레트를 건넌다고 설명한다. Section VI-B는 시뮬레이션의 팔레트를 하중 언급 없이 설명하며 10 kg 하중은 하드웨어의 벽돌과 타일에서 나온다.",
+    "Fig. 15는 baseline을 heuristic walk로 표기하지만 본문은 friction-region based walk라고 부른다.",
+    "개요는 휴머노이드 시뮬레이션이 Section VI에 있다고 하지만 실제로는 Section III과 IV에 나온다."
+  ]
+}

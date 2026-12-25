@@ -1,0 +1,944 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "순환 신경망이 토크를 잃은 관절을 찾아내고 MPC와 whole-body controller 안에서 ==new:적응 법칙이 해당 관절에 한해서만 손실 추정값을 다듬는다==. 실제 Unitree A1에서 ==result:선속도 오차는 0.1984 m/s로, 신경망만 쓸 때의 0.3758이나 적응 법칙만 쓸 때의 0.3804보다 낮다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "마모되거나 과열된 모터는 여전히 움직이지만 명령된 토크의 일부만 낸다. 다리 로봇의 고장 허용 연구는 대부분 관절이 완전히 고장 나는 경우를 다룬다. 약해진 관절 하나는 몸통 자세와 다른 모든 관절에도 영향을 주므로 관절 오차만으로는 어느 관절이 문제인지 알 수 없다.",
+    "proposal": "제안 방법인 GRUFD-FTC는 과제를 둘로 나눈다. ==new:GRU 신경망이 고장 관절을 찾아 남은 토크 비율을 1차로 추정하고 적응 법칙이 관절 추종 오차로 그 추정값을 보정한다==. 그 결과는 whole-body controller의 토크를 스케일링하며 controller는 손실을 메우도록 더 큰 토크를 명령한다.",
+    "validation": "전체 방법을 각 절반만 쓴 경우와 비교했다. 시뮬레이션의 사족보행 로봇과 휴머노이드 그리고 실제 Unitree A1에서 실험했다. ==result:실제 로봇에서는 Table IV의 7개 지표 모두에서 가장 낮은 값을 보인다==. ==caveat:고장은 모터 손상이 아니라 모터 명령을 소프트웨어로 스케일링한 것이다==."
+  },
+  "contributions": [
+    "==new:한두 개의 부분 고장 관절을 동시에 찾아내고== 초기 토크 유지율을 제공하는 GRU 기반 검출기.",
+    "==new:관절 위치 및 속도 오차로 유지율을 추정하고== MPC와 whole-body 프레임워크에서 토크를 보상하는 적응형 고장 허용 제어기.",
+    "다양한 유지율과 몸통 속도에서 단일 관절 및 이중 관절 부분 고장을 담은 Unitree A1 공개 데이터셋.",
+    "시뮬레이션과 같은 제어기 파라미터로 수행한 Unitree A1 하드웨어 실험."
+  ],
+  "terms": [
+    {
+      "term": "Torque retention rate (η)",
+      "definition": "관절이 명령된 토크 중 실제로 내는 비율. 1은 정상 관절이며 값이 작을수록 액추에이터가 약하다."
+    },
+    {
+      "term": "Partial failure",
+      "definition": "관절이 명령을 따르기는 하지만 토크가 줄어든 상태. 잠겼거나 제어할 수 없는 관절과는 다르다."
+    },
+    {
+      "term": "GRUFD",
+      "definition": "로봇 상태와 명령을 12개의 유지율로 변환하는 GRU 신경망 기반 고장 검출기. 필터링한 유지율이 임계값 아래로 내려가면 그 관절을 고장으로 판정한다."
+    },
+    {
+      "term": "FTC",
+      "definition": "고장 허용 제어기. 관절의 추종 오차로 그 관절의 유지율을 갱신하고 이를 동역학 모델에 전달한다."
+    },
+    {
+      "term": "GRU-only",
+      "definition": "신경망 출력을 검출과 보상에 그대로 쓰는 baseline."
+    },
+    {
+      "term": "FTC-only",
+      "definition": "검출기가 없는 baseline. 적응 법칙이 모든 관절에서 동작한다."
+    },
+    {
+      "term": "MPC and WBC",
+      "definition": "Model predictive control은 단순화된 모델로 몸통 운동과 접촉력을 계획한다. Whole-body control은 quadratic program을 풀어 그 계획을 관절 토크로 바꾼다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.07,
+        "y0": 0.081,
+        "x1": 0.482,
+        "y1": 0.159
+      },
+      "what": "논문의 목표를 보여 주는 A1의 사진 세 장.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. (a)는 정상 보행, (b)는 갑작스러운 부분 고장, (c)는 보상 후의 움직임이다. 빨간 점이 약해진 관절을 나타낸다.",
+      "finding": "목표는 (b)에서 (c)로 가는 것이다. 즉 약한 관절을 찾고 잃어버린 토크를 추정해 보상한다.",
+      "originalCaption": "Fig. 1. The control objective of this paper is to handle sudden and unknown joint partial failures occurring during the locomotion of a legged robot ((a)→(b)).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.08,
+        "x1": 0.94,
+        "y1": 0.256
+      },
+      "what": "학습과 배포 단계의 GRUFD-FTC 프레임워크.",
+      "howToRead": "점선 왼쪽은 오프라인 학습이다. 계획된 관절 상태, 사용자 명령, 로봇 상태가 GRU에 들어가고 그 출력을 실제 유지율과 비교한다. 점선 오른쪽은 배포 단계로 GRU에서 갱신 법칙을 거쳐 저수준 제어기로 가고 다시 로봇으로 돌아간다.",
+      "finding": "신경망은 고장 관절을 표시하고 시작값을 제공한다. 적응 법칙은 검출기와 저수준 제어기 사이에 놓여 QP를 바꾸는 유지율을 만들어 낸다.",
+      "originalCaption": "Fig. 2. Overview of the proposed GRUFD-FTC framework, consisting of two phases: training and deployment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.068,
+        "y0": 0.081,
+        "x1": 0.482,
+        "y1": 0.404
+      },
+      "what": "15 s에 관절 2가 고장 났을 때 시뮬레이션 휴머노이드의 추정 유지율.",
+      "howToRead": "가로축은 시간이고 세로축은 유지율이다. 파란 파선 또는 점선 계단이 관절 2의 실제 유지율이다. (a)는 FTC-only, (b)는 GRU-only, (c)는 전체 방법의 검출기, (d)는 전체 방법의 제어기이다. 노란 선인 관절 2를 계단과 비교한다.",
+      "finding": "전체 방법만 실제 값 근처에서 안정된다. ==result:실제 값이 ~0.5 (Fig. 3)일 때 관절 2는 ~0.53 (Fig. 3)에 도달하며 GRU-only는 계속 진동한다==.",
+      "originalCaption": "Fig. 3. Comparison of three fault tolerant control strategies to estimate torque retention rates on the humanoid robot under a joint 2 fault injected at t = 15s.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.108,
+        "y0": 0.081,
+        "x1": 0.9,
+        "y1": 0.389
+      },
+      "what": "네 가지 고장 사례에서 실제 A1에 대한 두 baseline의 추정 유지율.",
+      "howToRead": "열은 Case 1부터 4까지이다. 위쪽 행은 FTC-only이고 아래쪽 행은 GRU-only이다. 계단선은 미리 정한 유지율이며 고장은 15 s에 시작된다.",
+      "finding": "FTC-only는 고장 전에도 정상 관절 여러 개의 유지율을 낮춘다. GRU-only는 올바른 관절을 고르지만 추정값이 위아래로 흔들린다.",
+      "originalCaption": "Fig. 4. Estimated joint torque retention rates on Unitree A1 under two baseline strategies across four fault cases.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.108,
+        "y0": 0.513,
+        "x1": 0.9,
+        "y1": 0.824
+      },
+      "what": "같은 네 사례에서 실제 A1에 대한 전체 방법의 추정 유지율.",
+      "howToRead": "각 사례에는 패널이 두 개씩 있다. 검출기 출력(a, c, e, g)과 제어기 추정값(b, d, f, h)이다. Case 1은 (a, b), Case 2는 (c, d), Case 3은 (e, f), Case 4는 (g, h)이다. 추정값을 계단선과 비교한다.",
+      "finding": "검출기 출력은 잡음이 있지만 고장 관절에서 값이 내려간다. 제어기 추정값은 매끄럽고 미리 정한 유지율 근처에 머문다. 두 관절 사례에서는 눈에 보이는 오프셋이 있다.",
+      "originalCaption": "Fig. 5. Estimated joint torque retention rates on the Unitree A1 robot under four different cases within GRUFD-FTC strategy.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "관절이 완전히 고장 나지 않고 약해지면 어떻게 되는가?",
+      "kind": "intro",
+      "lead": "다리 로봇의 고장 허용 방법은 대부분 관절이 잠기거나 제어할 수 없다고 가정한다. 이 논문은 토크의 일부만 잃은 관절을 대상으로 하며 남은 토크를 활용하려 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "충돌, 관절 오작동, 모터 고장은 보행을 저하시키고 안전 위험을 만든다. 상용 로봇은 보통 작동을 멈추는 것으로 대응한다. 저자들은 로봇이 계속 걷기를 바라며 이를 MPC와 whole-body control 안에서 달성하려 한다. Fig. 1이 이 목표를 보여 준다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "기존 연구는 두 갈래로 나뉜다.\n\n- 계획 기반 방법은 액추에이터가 고장 난 로봇을 위한 보행 패턴이나 동작을 설계한다. 예로는 tripod gait나 다리가 잠긴 경우의 gait가 있다.\n- 학습 기반 방법은 새 정책을 학습한다. 예로는 joint masking, meta-learning, transformer 기반 적응이 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "모터 과열이나 전자기 포화 때문에 부분 고장은 실제로 흔하다. FT-Net (Luo et al., 2023)은 토크 감소를 다루기는 했지만 기본적인 보행을 목표로 했다. 여기서는 ==new:손실된 토크를 능동적으로 보상하고 약해진 관절 여러 개를 한꺼번에 검출해 처리한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Background and Control Framework",
+      "heading": "고장은 관절당 숫자 하나이며 두 모듈이 이를 추정한다",
+      "kind": "background",
+      "lead": "부분 고장은 명령된 토크의 스케일링으로 모델링한다. 검출기가 그 스케일의 첫 추정값을 주면 제어기가 로봇이 걷는 동안 이를 다듬는다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "제어 문제"
+        },
+        {
+          "type": "text",
+          "md": "로봇은 일반적인 제약 최적화로 제어한다. 동역학, 초기 상태, 등式 제약, 부등식 제약을 만족하면서 horizon 동안 stage cost와 terminal cost를 최소화하는 입력을 찾는다. 로봇의 관절은 12개이며 각도와 속도로 기술하고 여기에 몸통의 자세와 속도가 더해진다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "equation": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "고장 모델"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{real}=\\eta\\,\\tau_{cmd},\\qquad \\eta=\\mathrm{diag}\\{\\eta_1,\\dots,\\eta_j\\},\\quad \\eta_j\\in[0,1]",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\tau_{real}",
+              "meaning": "관절이 실제로 내는 토크"
+            },
+            {
+              "symbol": "\\tau_{cmd}",
+              "meaning": "명령된 토크"
+            },
+            {
+              "symbol": "\\eta",
+              "meaning": "토크 유지율의 대각 행렬"
+            },
+            {
+              "symbol": "\\eta_j",
+              "meaning": "관절 j의 유지율. 1은 전체 토크를 뜻한다"
+            }
+          ],
+          "purpose": "부분 고장을 정의한다. 시뮬레이션과 실제 로봇에서 고장을 만들 때 같은 식을 사용한다."
+        },
+        {
+          "type": "text",
+          "md": "과제는 η를 추정하고 그에 맞춰 명령을 높이는 것이다. ==caveat:관절 위치 및 속도 센서는 고장 중에도 정확하다고 가정한다==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "프레임워크"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2와 Algorithm 1이 루프를 설명한다.\n\n1. 검출기가 50 Hz로 12개의 유지율을 추정하고 low-pass filter가 이를 평활화한다.\n2. 필터링한 유지율이 임계값보다 낮은 관절은 고장으로 표시하며 그 유지율이 제어기를 초기화한다.\n3. 제어기가 100 Hz로 유지율을 갱신해 동역학 모델에 반영한다.\n4. 저수준 제어기가 500 Hz로 토크 명령을 계산한다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Gait Recurrent Unit Based Fault Detector",
+      "heading": "신경망은 어떻게 약한 관절을 찾는가?",
+      "kind": "method",
+      "lead": "GRU 신경망은 시뮬레이션 보행 데이터로 학습해 모든 관절의 유지율을 예측한다. 실제 로봇에서는 fine-tuning 없이 동작하며 필터와 임계값이 그 출력을 고장 판정으로 바꾼다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "기존 학습 방법은 검출과 처리를 하나의 정책에 합친다. 그래서 동작 전략을 다시 학습해야 하며 MPC와 whole-body controller에 그대로 덧붙일 수 없다. 저자들에 따르면 ==new:다리 로봇의 부분 관절 고장을 다루는 학습 기반 검출기는 이전에 없었다==.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "고장은 시간에 따른 패턴으로 나타나므로 시계열 신경망이 적합하다. 저자들의 실험에서 Transformer는 더 낮은 loss에 도달했지만 추론 속도가 1 Hz 미만이었다. GRU는 실시간으로 쓰기에 충분히 가벼워서 선택되었다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "입력: 시뮬레이션 보행 데이터"
+        },
+        {
+          "type": "text",
+          "md": "데이터는 NMPC와 WBC를 결합한 오픈소스 legged_control 패키지를 사용해 Gazebo에서 얻는다. 고장은 Eq. (2)처럼 토크 명령을 스케일링해 만든다. 정상 데이터는 gait, 선속도, 각속도를 바꿔 가며 얻는다. 고장 데이터는 어느 관절이 고장 나는지, 몇 개인지, 유지율이 얼마인지를 바꿔 가며 얻는다. 데이터셋 크기는 보고되어 있지 않다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            },
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기록하는 신호는 다음과 같다.\n\n- 몸통 각도와 몸통 각속도\n- 측정한 관절 위치와 속도, 목표 관절 위치와 속도\n- 명령된 몸통 선속도와 각속도\n- 레이블로 쓰는 실제 유지율",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "처리: 학습"
+        },
+        {
+          "type": "text",
+          "md": "신경망은 유지율에 대한 mean squared error loss로 end-to-end 학습한다. 유지율과 고장 관절 수는 일정한 간격으로 무작위로 바뀌며 이는 실제 로봇으로의 전이를 돕기 위한 것이다. 하이퍼파라미터는 논문의 Table I에 있으나 이 digest에 쓴 자료에서는 값을 읽을 수 없었다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "출력: 고장 판정"
+        },
+        {
+          "type": "text",
+          "md": "출력은 12개의 추정 유지율이다. 이 값이 low-pass filter를 거치고 임계값 0.7보다 낮은 관절을 고장으로 판정한다. ==caveat:토크 손실이 이 임계값이 허용하는 수준보다 작은 관절은 검출되지 않는다==.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Fault Tolerant Controller",
+      "heading": "추정값은 어떻게 보정하고 토크는 어떻게 복원하는가?",
+      "kind": "method",
+      "lead": "적응 법칙은 검출기의 값에서 출발해 검출된 각 관절의 유지율을 추종 오차에 따라 움직인다. 갱신된 유지율은 whole-body controller의 토크를 스케일링하고 controller는 더 큰 토크를 명령한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "입력: 고장 관절의 추종 오차"
+        },
+        {
+          "type": "text",
+          "md": "각 관절에서 위치 오차와 속도 오차를 하나의 값으로 합친다. 이 오차가 남아 있는 한 추정 유지율은 실제 유지율에 도달할 때까지 계속 변한다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "3c",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{\\hat{\\eta}}=\\Gamma\\,\\xi(\\tilde q_j,\\dot{\\tilde q}_j),\\qquad \\xi:=\\tilde q_j+\\mu\\dot{\\tilde q}_j,\\qquad \\hat{\\eta}(0)=\\hat{\\eta}_{j,0}",
+          "number": "3c-3d",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\eta}",
+              "meaning": "추정 토크 유지율"
+            },
+            {
+              "symbol": "\\Gamma",
+              "meaning": "양의 정부호 12 × 12 gain 행렬"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "대각 행렬로 배열한 복합 추종 오차"
+            },
+            {
+              "symbol": "\\tilde q_j",
+              "meaning": "현재 관절 위치에서 목표 관절 위치를 뺀 값"
+            },
+            {
+              "symbol": "\\dot{\\tilde q}_j",
+              "meaning": "현재 관절 속도에서 목표 관절 속도를 뺀 값"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "속도 오차의 양의 가중치"
+            },
+            {
+              "symbol": "\\hat{\\eta}_{j,0}",
+              "meaning": "검출기가 준 초기 추정값"
+            }
+          ],
+          "purpose": "유지율을 온라인으로 다듬는다. 추가 제약으로서 최적 제어 문제와 함께 풀린다."
+        },
+        {
+          "type": "text",
+          "md": "이 법칙은 모든 관절에서 돌릴 수 있는데 왜 검출기를 두는가? 정상 관절도 MPC와 whole-body control에서는 추종 오차가 있으며 이 때문에 추정값이 drift한다. 검출기가 표시한 관절만 갱신하고 나머지는 그대로 둔다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "처리: 고장이 동역학에 들어간다"
+        },
+        {
+          "type": "text",
+          "md": "전체 동역학은 구동되지 않는 몸통 부분과 구동되는 관절 부분으로 나뉜다. MPC는 몸통 부분만 사용하며 상태는 몸통 자세, 몸통 속도, 관절 위치이고 입력은 관절 속도와 접촉력이다. 여기에는 관절 토크가 없으므로 유지율은 whole-body controller가 다루는 관절 부분에만 나타난다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "5-7",
+              "page": 4
+            },
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "M_a(q)\\ddot q+n_a(q,\\dot q)=\\hat{\\eta}\\,\\tau_{cmd}+J_{a,i}^{\\top}(q)\\lambda_i",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "M_a",
+              "meaning": "질량 행렬 중 구동되는 부분"
+            },
+            {
+              "symbol": "n_a",
+              "meaning": "비선형 항 중 구동되는 부분"
+            },
+            {
+              "symbol": "\\hat{\\eta}",
+              "meaning": "추정 토크 유지율"
+            },
+            {
+              "symbol": "\\tau_{cmd}",
+              "meaning": "명령된 관절 토크"
+            },
+            {
+              "symbol": "J_{a,i}",
+              "meaning": "다리 i의 발 Jacobian 중 구동되는 부분"
+            },
+            {
+              "symbol": "\\lambda_i",
+              "meaning": "다리 i의 접촉력"
+            }
+          ],
+          "purpose": "명령의 일부만 전달된다는 사실을 whole-body controller에 알려 준다. 그러면 같은 동작을 얻기 위해 더 큰 명령을 요구한다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "출력: 보상된 토크"
+        },
+        {
+          "type": "text",
+          "md": "Whole-body controller는 몸통 가속도, 관절 가속도, 접촉력, 명령 토크에 대한 가중 quadratic program이다. 제약은 스케일링된 토크 동역학, 액추에이터 포화, 마찰 원뿔, 고정된 접촉점이다. 따라서 보상은 모터 한계 안에서 이루어진다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Results",
+      "heading": "두 모듈이 모두 필요한가? 실제 로봇에서도 동작하는가?",
+      "kind": "experiment",
+      "lead": "두 모듈의 조합은 시뮬레이션과 실제 A1 모두에서 거의 모든 지표에서 각 모듈 단독보다 낫다. 검출 임계값 위에 머무는 작은 성능 저하에는 반응하지 않는다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "GRU-only",
+              "definition": "신경망 출력을 검출과 보상에 사용한다. 필터링한 유지율이 0.7보다 낮으면 그 관절은 고장이다."
+            },
+            {
+              "name": "FTC-only",
+              "definition": "검출기가 없다. 적응 법칙이 모든 관절의 유지율을 추정한다."
+            },
+            {
+              "name": "GRUFD-FTC",
+              "definition": "제안 방법이며 μ = 0.2, Γk = 0.05를 쓴다."
+            },
+            {
+              "name": "Case 1",
+              "definition": "왼쪽 앞 종아리, η2 = 0.4, 전진 속도 0."
+            },
+            {
+              "name": "Case 2",
+              "definition": "오른쪽 뒤 종아리, η11 = 0.45, 전진 속도 0.5 m/s."
+            },
+            {
+              "name": "Case 3",
+              "definition": "왼쪽 뒤 종아리 η5 = 0.4와 오른쪽 앞 종아리 η8 = 0.5. 전진 속도 0.2 m/s, yaw rate 0.1 rad/s."
+            },
+            {
+              "name": "Case 4",
+              "definition": "왼쪽 뒤 종아리 η5 = 0.4와 오른쪽 뒤 종아리 η11 = 0.5. 전진 속도 0.5 m/s."
+            },
+            {
+              "name": "휴머노이드",
+              "definition": "시뮬레이션 전용이며 hip 관절 0, 2, 6, 8에서 네 가지 고장 시나리오를 다룬다. 로봇 모델은 보고되어 있지 않다."
+            },
+            {
+              "name": "시스템 지표",
+              "definition": "고장 후 처음 5초 동안 각속도 ω, 선속도 v, 그 미분의 mean absolute error(MAE)와 높이 오차 또는 drift, 자세 편차. 낮을수록 좋다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "모터 명령을 스케일링하는 데 쓴 유지율. 실제 로봇에서는 15 s에 고장을 주입하며 제어기에는 그 시점을 알려 주지 않는다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "시뮬레이션: 추정 정확도"
+        },
+        {
+          "type": "text",
+          "md": "Table II는 사족보행 로봇에서 추정 유지율의 정상 상태 오차와 mean squared error를 비교한다. 본문에 따르면 ==result:전체 방법은 고장 관절이 하나일 때와 둘일 때 모두 오차가 가장 낮고 GRU-only는 가장 크다==. ==caveat:FTC-only의 오차는 실제로 고장 난 관절에 대해서만 계산하므로== 오검출은 여기에 드러나지 않는다. 표의 값은 이 digest에 쓴 자료에서 읽을 수 없었다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 휴머노이드의 관절 2 고장을 보여 준다. FTC-only는 고장 전에 이미 관절 2와 8의 유지율을 낮춘다. GRU-only는 고장 후에 변동한다. 전체 방법에서는 고장 0.5초 뒤인 약 15.5 s에 검출기 값이 내려가고 이후 제어기가 실제 유지율 가까이로 움직인다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "시뮬레이션: 로봇 전체의 움직임"
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션 사족보행 로봇, 고장 후 처음 5 s",
+          "columns": [
+            "지표",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.1431",
+              "0.2359",
+              "0.3189"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.0914",
+              "0.1301",
+              "0.1668"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.0512",
+              "0.0840",
+              "0.1107"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0078",
+              "0.0119",
+              "0.0154"
+            ],
+            [
+              "Max height error [m]",
+              "0.0178",
+              "0.0243",
+              "0.0383"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0648",
+              "0.0970",
+              "0.1456"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.1063",
+              "0.1854",
+              "0.2704"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션 휴머노이드, 고장 후 처음 5 s",
+          "columns": [
+            "지표",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.1729",
+              "0.1950",
+              "0.5821"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.1043",
+              "0.1111",
+              "0.2905"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.0574",
+              "0.0580",
+              "0.2730"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0348",
+              "0.0347",
+              "0.1407"
+            ],
+            [
+              "Max drift [m]",
+              "0.0381",
+              "0.0477",
+              "0.3490"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0241",
+              "0.0291",
+              "0.1091"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.0826",
+              "0.0915",
+              "1.0439"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "사족보행 로봇에서 전체 방법은 모든 지표에서 앞선다. ==result:최대 자세 편차는 0.1063 rad로 GRU-only의 0.1854와 FTC-only의 0.2704보다 낮다==. 휴머노이드에서 FTC-only는 성능이 나쁘며 최대 자세 편차가 1.0439 rad이다. ==caveat:휴머노이드에서 GRU-only와의 격차는 작고 선가속도에서는 GRU-only가 약간 더 낫다==.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "실제 로봇: 추정값"
+        },
+        {
+          "type": "text",
+          "md": "Unitree A1은 Intel NUC에서 시뮬레이션과 같은 파라미터로 이 방법을 실행했다. 실험은 총 48회였으며 고장 없는 실행을 포함한 제어 전략 4가지, 고장 유형 4가지, 속도 3가지의 조합이다. 이 로봇은 몇 년 된 것이라 오른쪽으로 drift하며 이 때문에 검출이 더 어렵다. ==caveat:고장은 Eq. (2)의 명령 스케일링이다==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 각 모듈 하나만으로는 왜 충분하지 않은지 보여 준다. FTC-only는 정상 관절을 여러 개 고장으로 판단한다. GRU-only는 약 1초 안에 올바른 관절을 오검출 없이 찾지만 추정값이 불안정하다. 캡션에 따르면 보상을 적용한 뒤 검출된 유지율이 감소하므로 보상이 일관되지 않게 되고 시스템이 진동한다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 같은 사례에서 전체 방법을 보여 준다. 네 사례 모두에서 고장 관절을 찾으며 제어기 추정값은 안정적이다. ==caveat:약한 관절이 둘이면 오프셋이 남는다==. Case 3에서 0.4로 설정한 관절은 ~0.5 (Fig. 5)로 추정된다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "실제 로봇: 움직임"
+        },
+        {
+          "type": "results",
+          "title": "실제 환경의 Unitree A1",
+          "columns": [
+            "지표",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.2263",
+              "0.2875",
+              "0.2799"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.1984",
+              "0.3758",
+              "0.3804"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.1829",
+              "0.2112",
+              "0.2047"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0302",
+              "0.0366",
+              "0.0332"
+            ],
+            [
+              "Max height error [m]",
+              "0.0187",
+              "0.0265",
+              "0.0265"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0802",
+              "0.0992",
+              "0.1056"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.1536",
+              "0.1784",
+              "0.1809"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "전체 방법은 7개 지표 모두에서 가장 좋다. 가장 뚜렷한 향상은 선속도에서 나타난다. ==result:0.1984 m/s로 GRU-only의 0.3758이나 FTC-only의 0.3804보다 낮다==. 자세에서의 차이는 더 작다. 본문은 전력 사용량도 가장 낮다고 보고하지만 값은 제시하지 않는다.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 6
+            },
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "검출기가 도움이 되지 않는 경우"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 고장을 주입하지 않은 노후 로봇이 제자리에서 7초 동안 걸음을 내딛게 하는 실험도 했다. ==caveat:마모가 너무 약해 임계값을 넘지 못했기 때문에 검출기는 아무것도 찾지 못했다==. FTC-only는 drift를 0.28 m에서 0.20 m로 약 28% 줄였으나 그 차이는 눈으로 보기 어렵다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "뚜렷한 고장에는 통하지만 서서히 진행되는 마모에는 통하지 않는다",
+      "kind": "conclusion",
+      "lead": "검출기와 적응형 제어기를 함께 쓰면 시뮬레이션과 하드웨어에서 한두 개의 부분 고장 관절을 처리할 수 있다. 오경보를 막아 주는 임계값은 작은 성능 저하도 가려 버린다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 한 가지 한계를 든다. IMU drift가 있는 제자리 걸음에서 ==caveat:FTC-only는 drift의 일부를 없애지만 제안 방법은 효과가 떨어진다==. 검출이 임계값에 의존하기 때문이다. 구체적인 향후 연구는 제시되어 있지 않다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "과제를 나눈다. 학습된 검출기로 어느 관절이 약한지 정하고 피드백 법칙으로 얼마나 약한지 정한다.",
+    "검출과 보상을 모두 맡은 신경망은 자신의 출력이 루프를 닫는 순간 추정값이 불안정해진다.",
+    "추종 오차로 구동되는 적응 법칙은 고장 관절로 제한하는 장치가 없으면 정상 관절을 고장으로 몰아간다.",
+    "고장은 관절 동역학의 단일 스케일 계수로 MPC와 whole-body controller에 들어가므로 보행 정책을 다시 학습할 필요가 없다.",
+    "고정 임계값 0.7은 갑작스럽고 뚜렷한 고장에 적합하다. 점진적인 마모에는 다른 메커니즘이 필요하다."
+  ],
+  "limitations": [
+    {
+      "text": "검출 임계값 위에 머무는 성능 저하는 놓친다. 고장을 주입하지 않은 실험에서 검출기는 아무것도 보고하지 않았지만 FTC-only는 drift를 줄였다.",
+      "by": "author"
+    },
+    {
+      "text": "하드웨어 고장은 명령을 스케일링해 만들므로 실험이 고장 모델과 정확히 일치한다. 저자들은 실제로 손상된 모터의 참 유지율은 정확히 알 수 없을 수도 있다고 언급한다.",
+      "by": "author"
+    },
+    {
+      "text": "사족보행 로봇의 네 사례는 모두 유지율 0.4~0.5의 종아리 관절을 쓴다. Hip과 thigh 고장, 더 약한 고장, 더 강한 고장은 논문 자체에서 보여 주지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "baseline은 방법의 두 절반뿐이다. 이전의 고장 허용 제어기와의 비교도 없고 보상이 없는 MPC와 whole-body controller와의 비교도 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "하드웨어 실험 48회는 4가지 전략 × 4가지 고장 × 3가지 속도와 같으며 조합당 한 번씩 실행했음을 시사한다. 산포, 성공률, 넘어진 횟수는 보고되어 있지 않다.",
+      "by": "reading"
+    },
+    {
+      "text": "검출 정확도, 오경보율, 지연은 테스트 세트 전체에서 측정하지 않았으며 예시 그래프로만 보여 준다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "본문은 GRUFD-FTC가 두 baseline보다 일관되게 우수하고 속도와 그 미분에서 가장 낮은 오차를 보인다고 하지만 Table III에서는 휴머노이드의 선가속도 오차가 GRU-only에서 더 낮다(0.0347 대 0.0348).",
+    "Section V-B는 이 방법의 전력 소모가 가장 적다고 하지만 Table IV에는 전력 지표도 없고 값도 제시되어 있지 않다.",
+    "GRU를 \"Gait Recurrent Unit\"으로 풀어 쓰면서 본문에서는 표준 gated recurrent unit을 소형 RNN 변형으로 설명한다.",
+    "휴머노이드 관절은 인덱스 0~2가 Hip X/Y/Z로 나열되어 있으나 관절 2는 나중에 y축 hip roll 관절로 설명된다. Pitch가 x축에 roll이 y축에 할당되어 있어 일반적인 관례와 반대이다.",
+    "Fig. 3의 캡션은 관절 2를 고장이 아니라고 하지만 관절 2는 15 s에 고장 나는 바로 그 관절이다. 정상인 것은 그 시점 이전뿐이다.",
+    "제어기 gain은 Section IV에서 12 × 12 행렬 Γ인데 Section V는 Γk를 정의하지 않은 채 단일 값 Γk = 0.05를 제시한다."
+  ]
+}

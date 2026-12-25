@@ -1,0 +1,944 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A recurrent network finds which joints have lost torque, and ==new:an adaptive law then refines the loss estimate for those joints only== inside an MPC and whole-body controller. On a real Unitree A1, ==result:linear velocity error is 0.1984 m/s, against 0.3758 with the network alone and 0.3804 with the adaptive law alone==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A worn or overheated motor may still move but deliver only part of the commanded torque. Most fault-tolerant work on legged robots covers joints that fail completely. One weak joint also disturbs the body posture and all other joints, so joint errors alone do not show which joint is at fault.",
+    "proposal": "The method, GRUFD-FTC, splits the task in two. ==new:A GRU network locates the faulty joints and gives a first estimate of the remaining torque share; an adaptive law then corrects that estimate== from joint tracking errors. The result scales the torque in the whole-body controller, which commands more torque to make up for the loss.",
+    "validation": "The full method is compared with each half alone, on a quadruped and a humanoid in simulation and on a real Unitree A1. ==result:On the real robot it has the lowest value in all seven metrics of Table IV==. ==caveat:The faults are software scaling of the motor command, not damaged motors==."
+  },
+  "contributions": [
+    "A GRU-based detector that ==new:locates one or two partially failed joints at the same time== and gives an initial torque retention rate.",
+    "An adaptive fault-tolerant controller that ==new:estimates the retention rate from joint position and velocity errors== and compensates the torque in an MPC and whole-body framework.",
+    "An open dataset of the Unitree A1 with single-joint and double-joint partial failures at various retention rates and body velocities.",
+    "Hardware tests on a Unitree A1 with the same controller parameters as in simulation."
+  ],
+  "terms": [
+    {
+      "term": "Torque retention rate (η)",
+      "definition": "The share of the commanded torque that a joint really delivers. 1 is a healthy joint; smaller values mean a weaker actuator."
+    },
+    {
+      "term": "Partial failure",
+      "definition": "The joint still follows commands but with reduced torque. This differs from a locked or uncontrollable joint."
+    },
+    {
+      "term": "GRUFD",
+      "definition": "The fault detector: a GRU network that maps robot states and commands to 12 retention rates. A joint is called faulty when its filtered rate falls below a threshold."
+    },
+    {
+      "term": "FTC",
+      "definition": "The fault-tolerant controller. It updates the retention rate of a joint from its tracking error and passes it to the dynamics model."
+    },
+    {
+      "term": "GRU-only",
+      "definition": "Baseline in which the network output is used directly for both detection and compensation."
+    },
+    {
+      "term": "FTC-only",
+      "definition": "Baseline without a detector. The adaptive law runs on all joints."
+    },
+    {
+      "term": "MPC and WBC",
+      "definition": "Model predictive control plans body motion and contact forces with a simplified model. Whole-body control turns the plan into joint torques by solving a quadratic program."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.07,
+        "y0": 0.081,
+        "x1": 0.482,
+        "y1": 0.159
+      },
+      "what": "Three photos of the A1 that show the aim of the paper.",
+      "howToRead": "Read left to right: (a) normal walking, (b) a sudden partial failure, (c) motion after compensation. Red spots mark the weak joints.",
+      "finding": "The goal is to go from (b) to (c): find the weak joints, estimate the lost torque and compensate for it.",
+      "originalCaption": "Fig. 1. The control objective of this paper is to handle sudden and unknown joint partial failures occurring during the locomotion of a legged robot ((a)→(b)).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.08,
+        "x1": 0.94,
+        "y1": 0.256
+      },
+      "what": "The GRUFD-FTC framework in training and in deployment.",
+      "howToRead": "Left of the dashed line is offline training: planned joint states, user commands and robot state enter the GRU, whose output is compared with the real rates. Right of the line is deployment, from the GRU through the updating law to the low-level controller and back to the robot.",
+      "finding": "The network flags the faulty joints and supplies the starting value. The adaptive law sits between the detector and the low-level controller and produces the rate that changes the QP.",
+      "originalCaption": "Fig. 2. Overview of the proposed GRUFD-FTC framework, consisting of two phases: training and deployment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.068,
+        "y0": 0.081,
+        "x1": 0.482,
+        "y1": 0.404
+      },
+      "what": "Estimated retention rates on the simulated humanoid when joint 2 fails at 15 s.",
+      "howToRead": "The horizontal axis is time and the vertical axis is the retention rate. The blue dashed or dotted step is the true rate of joint 2. (a) is FTC-only, (b) GRU-only, (c) the detector and (d) the controller of the full method. Compare the yellow line, joint 2, with the step.",
+      "finding": "Only the full method settles near the true value: ==result:joint 2 ends at ~0.53 (Fig. 3) for a true ~0.5 (Fig. 3), while GRU-only keeps oscillating==.",
+      "originalCaption": "Fig. 3. Comparison of three fault tolerant control strategies to estimate torque retention rates on the humanoid robot under a joint 2 fault injected at t = 15s.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.108,
+        "y0": 0.081,
+        "x1": 0.9,
+        "y1": 0.389
+      },
+      "what": "Estimated retention rates of the two baselines on the real A1 in the four fault cases.",
+      "howToRead": "Columns are Cases 1 to 4. The top row is FTC-only and the bottom row is GRU-only. Step lines are the predefined rates; the fault starts at 15 s.",
+      "finding": "FTC-only lowers the rate of many healthy joints, even before the fault. GRU-only picks the right joints but its estimate swings up and down.",
+      "originalCaption": "Fig. 4. Estimated joint torque retention rates on Unitree A1 under two baseline strategies across four fault cases.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.108,
+        "y0": 0.513,
+        "x1": 0.9,
+        "y1": 0.824
+      },
+      "what": "Estimated retention rates of the full method on the real A1 in the same four cases.",
+      "howToRead": "Each case has two panels: the detector output (a, c, e, g) and the controller estimate (b, d, f, h). Case 1 is (a, b), Case 2 (c, d), Case 3 (e, f) and Case 4 (g, h). Compare the estimates with the step lines.",
+      "finding": "The detector output is noisy but dips on the faulty joints. The controller estimates are smooth and stay near the predefined rates, with a visible offset in the two-joint cases.",
+      "originalCaption": "Fig. 5. Estimated joint torque retention rates on the Unitree A1 robot under four different cases within GRUFD-FTC strategy.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "What if a joint gets weak instead of failing completely?",
+      "kind": "intro",
+      "lead": "Most fault-tolerant methods for legged robots assume locked or uncontrollable joints. This paper targets joints that lose only part of their torque, and wants to use the torque that is left.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Collisions, joint malfunctions and motor failures degrade walking and create safety risks. Commercial robots usually respond by shutting down. The authors want the robot to keep walking, and to do so within MPC and whole-body control. Fig. 1 shows the goal.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Earlier work falls into two groups:\n\n- Planning methods design gaits or motions for robots with failed actuators, for example tripod gaits or gaits for locked legs.\n- Learning methods train new policies, for example with joint masking, meta-learning or transformer-based adaptation.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Partial failure is common in practice because of motor overheating or electromagnetic saturation. FT-Net (Luo et al., 2023) did look at reduced torque, but aimed at basic locomotion. Here ==new:the lost torque is actively compensated, and several weak joints are detected and handled at once==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Background and Control Framework",
+      "heading": "A fault is one number per joint, and two modules estimate it",
+      "kind": "background",
+      "lead": "Partial failure is modeled as a scaling of the commanded torque. A detector supplies the first estimate of that scale and a controller refines it while the robot walks.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Control problem"
+        },
+        {
+          "type": "text",
+          "md": "The robot is controlled by a general constrained optimization: find the input that minimizes a stage cost and a terminal cost over a horizon, subject to dynamics, an initial state, equality constraints and inequality constraints. The robot has 12 joints, described by their angles and velocities, plus the pose and velocity of the trunk.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "equation": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Fault model"
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{real}=\\eta\\,\\tau_{cmd},\\qquad \\eta=\\mathrm{diag}\\{\\eta_1,\\dots,\\eta_j\\},\\quad \\eta_j\\in[0,1]",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\tau_{real}",
+              "meaning": "torque the joints really deliver"
+            },
+            {
+              "symbol": "\\tau_{cmd}",
+              "meaning": "commanded torque"
+            },
+            {
+              "symbol": "\\eta",
+              "meaning": "diagonal matrix of torque retention rates"
+            },
+            {
+              "symbol": "\\eta_j",
+              "meaning": "retention rate of joint j; 1 means full torque"
+            }
+          ],
+          "purpose": "Defines partial failure. The same equation is used to create the faults in simulation and on the real robot."
+        },
+        {
+          "type": "text",
+          "md": "The task is to estimate η and raise the command accordingly. ==caveat:Joint position and velocity sensors are assumed to stay accurate during the fault==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "Framework"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 and Algorithm 1 give the loop:\n\n1. The detector estimates 12 retention rates at 50 Hz, and a low-pass filter smooths them.\n2. A joint whose filtered rate is below a threshold is marked as faulty, and its rate initializes the controller.\n3. The controller updates the rate at 100 Hz and writes it into the dynamic model.\n4. The low-level controller computes the torque commands at 500 Hz.",
+          "sources": [
+            {
+              "section": "II-D",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Gait Recurrent Unit Based Fault Detector",
+      "heading": "How does the network find the weak joints?",
+      "kind": "method",
+      "lead": "A GRU network learns from simulated walking data to predict the retention rate of every joint. It runs on the real robot without fine-tuning, and a filter with a threshold turns its output into a fault decision.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Existing learning methods combine detection and handling in one policy, so the motion strategy must be retrained and cannot simply be added to an MPC and whole-body controller. According to the authors, ==new:no earlier learned detector handles partial joint failures in legged robots==.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Faults show up as patterns over time, so a temporal network fits. A Transformer reached a lower loss in the authors' tests, but its inference speed was below 1 Hz. The GRU was chosen because it is light enough for real-time use.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Input: simulated walking data"
+        },
+        {
+          "type": "text",
+          "md": "Data come from Gazebo with the open-source legged_control package, which combines NMPC and WBC. Faults are made by scaling the torque commands as in Eq. (2). Healthy data vary gait, linear velocity and angular velocity. Faulty data vary which joints fail, how many, and the retention rate. The dataset size is not reported.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 3
+            },
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The recorded signals are:\n\n- body angles and body angular velocity\n- measured and desired joint positions and velocities\n- commanded linear and angular body velocity\n- the true retention rates, used as labels",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Processing: training"
+        },
+        {
+          "type": "text",
+          "md": "The network is trained end to end with a mean squared error loss on the retention rates. Retention rates and the number of faulty joints change at random at regular intervals, which is meant to help transfer to the real robot. The hyperparameters are in Table I of the paper; their values could not be read from the material used for this digest.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Output: a fault decision"
+        },
+        {
+          "type": "text",
+          "md": "The output is 12 estimated retention rates. They pass a low-pass filter, and a joint below the threshold of 0.7 is called faulty. ==caveat:A joint that loses less torque than this threshold allows is not detected==.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 4
+            },
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Fault Tolerant Controller",
+      "heading": "How is the estimate corrected and the torque restored?",
+      "kind": "method",
+      "lead": "An adaptive law moves the retention rate of each detected joint according to its tracking error, starting from the detector's value. The updated rate scales the torque in the whole-body controller, which then commands more torque.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Input: tracking errors of the faulty joints"
+        },
+        {
+          "type": "text",
+          "md": "For each joint, the position error and the velocity error are combined into one value. As long as this error persists, the estimated rate keeps changing until it reaches the real rate.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "equation": "3c",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\dot{\\hat{\\eta}}=\\Gamma\\,\\xi(\\tilde q_j,\\dot{\\tilde q}_j),\\qquad \\xi:=\\tilde q_j+\\mu\\dot{\\tilde q}_j,\\qquad \\hat{\\eta}(0)=\\hat{\\eta}_{j,0}",
+          "number": "3c-3d",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\eta}",
+              "meaning": "estimated torque retention rate"
+            },
+            {
+              "symbol": "\\Gamma",
+              "meaning": "positive definite 12 × 12 gain matrix"
+            },
+            {
+              "symbol": "\\xi",
+              "meaning": "composite tracking error, arranged as a diagonal matrix"
+            },
+            {
+              "symbol": "\\tilde q_j",
+              "meaning": "current minus desired joint position"
+            },
+            {
+              "symbol": "\\dot{\\tilde q}_j",
+              "meaning": "current minus desired joint velocity"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "positive weight of the velocity error"
+            },
+            {
+              "symbol": "\\hat{\\eta}_{j,0}",
+              "meaning": "initial estimate from the detector"
+            }
+          ],
+          "purpose": "Refines the retention rate online. It is solved together with the optimal control problem as an extra constraint."
+        },
+        {
+          "type": "text",
+          "md": "The law could run on all joints, so why keep a detector? Healthy joints also have tracking errors under MPC and whole-body control, which makes their estimates drift. Only joints flagged by the detector are updated, and the others stay unchanged.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Processing: the fault enters the dynamics"
+        },
+        {
+          "type": "text",
+          "md": "The full dynamics are split into an unactuated body part and an actuated joint part. The MPC uses only the body part, with body pose, body velocity and joint positions as states, and joint velocities and contact forces as inputs. It contains no joint torque, so the retention rate appears only in the joint part, which the whole-body controller handles.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "equation": "5-7",
+              "page": 4
+            },
+            {
+              "section": "IV-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "M_a(q)\\ddot q+n_a(q,\\dot q)=\\hat{\\eta}\\,\\tau_{cmd}+J_{a,i}^{\\top}(q)\\lambda_i",
+          "number": "6",
+          "symbols": [
+            {
+              "symbol": "M_a",
+              "meaning": "actuated part of the mass matrix"
+            },
+            {
+              "symbol": "n_a",
+              "meaning": "actuated part of the nonlinear terms"
+            },
+            {
+              "symbol": "\\hat{\\eta}",
+              "meaning": "estimated torque retention rate"
+            },
+            {
+              "symbol": "\\tau_{cmd}",
+              "meaning": "commanded joint torque"
+            },
+            {
+              "symbol": "J_{a,i}",
+              "meaning": "actuated part of the foot Jacobian of leg i"
+            },
+            {
+              "symbol": "\\lambda_i",
+              "meaning": "contact force of leg i"
+            }
+          ],
+          "purpose": "Tells the whole-body controller that only part of the command arrives, so it asks for a larger command to get the same motion."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Output: compensated torque"
+        },
+        {
+          "type": "text",
+          "md": "The whole-body controller is a weighted quadratic program over body acceleration, joint acceleration, contact forces and commanded torque. Its constraints are the scaled torque dynamics, actuator saturation, friction cones and stationary contact points. Compensation therefore stays within the motor limits.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Results",
+      "heading": "Are both modules needed, and does it work on a real robot?",
+      "kind": "experiment",
+      "lead": "The combination beats each module alone in nearly every metric, in simulation and on the real A1. It does not react to small losses of performance that stay above the detection threshold.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "GRU-only",
+              "definition": "The network output is used for detection and compensation. A joint is faulty when its filtered rate is below 0.7."
+            },
+            {
+              "name": "FTC-only",
+              "definition": "No detector. The adaptive law estimates the rate of all joints."
+            },
+            {
+              "name": "GRUFD-FTC",
+              "definition": "The proposed method, with μ = 0.2 and Γk = 0.05."
+            },
+            {
+              "name": "Case 1",
+              "definition": "Left front calf, η2 = 0.4, forward speed 0."
+            },
+            {
+              "name": "Case 2",
+              "definition": "Right hind calf, η11 = 0.45, forward speed 0.5 m/s."
+            },
+            {
+              "name": "Case 3",
+              "definition": "Left hind calf, η5 = 0.4, and right front calf, η8 = 0.5; forward speed 0.2 m/s, yaw rate 0.1 rad/s."
+            },
+            {
+              "name": "Case 4",
+              "definition": "Left hind calf, η5 = 0.4, and right hind calf, η11 = 0.5; forward speed 0.5 m/s."
+            },
+            {
+              "name": "Humanoid",
+              "definition": "Simulation only, four fault scenarios at the hip joints 0, 2, 6 and 8. The robot model is not reported."
+            },
+            {
+              "name": "System metrics",
+              "definition": "Mean absolute error (MAE) of angular velocity ω, linear velocity v and their derivatives, plus height error or drift and attitude deviation, over the first 5 seconds after the fault. Lower is better."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The retention rate used to scale the motor command. On the real robot the fault is injected at 15 s and the controller is not told when."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Simulation: accuracy of the estimate"
+        },
+        {
+          "type": "text",
+          "md": "Table II compares the steady-state error and mean squared error of the estimated rate on the quadruped. According to the text, ==result:the full method has the lowest error for one and for two faulty joints, and GRU-only the largest==. ==caveat:FTC-only errors are counted only on the truly faulty joints==, so its false alarms do not show here. The table values could not be read from the material used for this digest.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows a joint 2 fault on the humanoid. FTC-only already lowers the rates of joints 2 and 8 before the fault. GRU-only fluctuates after it. In the full method the detector dips at about 15.5 s, half a second after the fault, and the controller then moves close to the true rate.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Simulation: motion of the whole robot"
+        },
+        {
+          "type": "results",
+          "title": "Quadruped in simulation, first 5 s after the fault",
+          "columns": [
+            "Metric",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.1431",
+              "0.2359",
+              "0.3189"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.0914",
+              "0.1301",
+              "0.1668"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.0512",
+              "0.0840",
+              "0.1107"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0078",
+              "0.0119",
+              "0.0154"
+            ],
+            [
+              "Max height error [m]",
+              "0.0178",
+              "0.0243",
+              "0.0383"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0648",
+              "0.0970",
+              "0.1456"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.1063",
+              "0.1854",
+              "0.2704"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "results",
+          "title": "Humanoid in simulation, first 5 s after the fault",
+          "columns": [
+            "Metric",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.1729",
+              "0.1950",
+              "0.5821"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.1043",
+              "0.1111",
+              "0.2905"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.0574",
+              "0.0580",
+              "0.2730"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0348",
+              "0.0347",
+              "0.1407"
+            ],
+            [
+              "Max drift [m]",
+              "0.0381",
+              "0.0477",
+              "0.3490"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0241",
+              "0.0291",
+              "0.1091"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.0826",
+              "0.0915",
+              "1.0439"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 6,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "On the quadruped the full method leads in every metric: ==result:maximum attitude deviation is 0.1063 rad, against 0.1854 for GRU-only and 0.2704 for FTC-only==. On the humanoid, FTC-only does badly, with a maximum attitude deviation of 1.0439 rad. ==caveat:The lead over GRU-only is small on the humanoid, and GRU-only is slightly better in linear acceleration==.",
+          "sources": [
+            {
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Real robot: estimates"
+        },
+        {
+          "type": "text",
+          "md": "The Unitree A1 ran the method on an Intel NUC with the parameters from simulation. There were 48 experiments: 4 control strategies including a run without failure, 4 fault types and 3 speeds. The robot is several years old and drifts to its right, which makes detection harder. ==caveat:The faults are the command scaling of Eq. (2)==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows why each module alone is not enough. FTC-only blames many healthy joints. GRU-only finds the right joints within approximately 1 second and without false positives, but its estimate is unstable. According to the caption, the detected rates decrease after compensation is applied, so compensation becomes inconsistent and the system oscillates.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the full method in the same cases. The faulty joints are found in all four, and the controller estimates are steady. ==caveat:With two weak joints an offset remains==: the joint set to 0.4 in Case 3 is estimated at ~0.5 (Fig. 5).",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Real robot: motion"
+        },
+        {
+          "type": "results",
+          "title": "Unitree A1 in the real world",
+          "columns": [
+            "Metric",
+            "GRUFD-FTC",
+            "GRU-only",
+            "FTC-only"
+          ],
+          "rows": [
+            [
+              "MAE ω [rad/s]",
+              "0.2263",
+              "0.2875",
+              "0.2799"
+            ],
+            [
+              "MAE v [m/s]",
+              "0.1984",
+              "0.3758",
+              "0.3804"
+            ],
+            [
+              "MAE dω/dt [rad/s²]",
+              "0.1829",
+              "0.2112",
+              "0.2047"
+            ],
+            [
+              "MAE dv/dt [m/s²]",
+              "0.0302",
+              "0.0366",
+              "0.0332"
+            ],
+            [
+              "Max height error [m]",
+              "0.0187",
+              "0.0265",
+              "0.0265"
+            ],
+            [
+              "Mean attitude deviation [rad]",
+              "0.0802",
+              "0.0992",
+              "0.1056"
+            ],
+            [
+              "Max attitude deviation [rad]",
+              "0.1536",
+              "0.1784",
+              "0.1809"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "The full method is best in all seven metrics. The clearest gain is in linear velocity: ==result:0.1984 m/s, against 0.3758 for GRU-only and 0.3804 for FTC-only==. The differences in attitude are smaller. The text also reports the lowest power use, but gives no values.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 6
+            },
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Where the detector does not help"
+        },
+        {
+          "type": "text",
+          "md": "The authors also ran the aged robot without injected faults, stepping in place for 7 s. ==caveat:The detector found nothing, because the wear was too slight to cross the threshold==. FTC-only reduced the drift from 0.28 m to 0.20 m, approximately 28%, though the difference is hard to see by eye.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Works for clear faults, not for slow wear",
+      "kind": "conclusion",
+      "lead": "A detector and an adaptive controller together handle one or two partially failed joints in simulation and on hardware. The threshold that prevents false alarms also hides small degradations.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors name one limitation: during in-place stepping with IMU drift, ==caveat:FTC-only removes part of the drift while the proposed method is less effective==, because its detection depends on a threshold. No specific future work is given.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Split the task: use a learned detector to decide which joint is weak, and a feedback law to decide how weak it is.",
+    "A network that both detects and compensates gives unstable estimates once its own output closes the loop.",
+    "An adaptive law driven by tracking error blames healthy joints unless something restricts it to the faulty ones.",
+    "The fault enters an MPC and whole-body controller as a single scale factor in the joint dynamics, so no locomotion policy has to be retrained.",
+    "A fixed threshold of 0.7 suits sudden, clear faults. Gradual wear needs another mechanism."
+  ],
+  "limitations": [
+    {
+      "text": "Degradation that stays above the detection threshold is missed; without injected faults, FTC-only reduced drift while the detector reported nothing.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware faults are made by scaling the command, so the test matches the fault model exactly. The authors note that the true rate of a really damaged motor may never be known precisely.",
+      "by": "author"
+    },
+    {
+      "text": "All four quadruped cases use calf joints with rates of 0.4 to 0.5. Hip and thigh faults, milder faults and stronger faults are not shown in the paper itself.",
+      "by": "reading"
+    },
+    {
+      "text": "The only baselines are the two halves of the method. There is no comparison with an earlier fault-tolerant controller or with the MPC and whole-body controller without compensation.",
+      "by": "reading"
+    },
+    {
+      "text": "The 48 hardware runs equal 4 strategies × 4 faults × 3 speeds, which suggests one run per combination. No spread, success rate or fall count is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Detection accuracy, false alarm rate and delay are not measured over a test set; they are shown only through example plots.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The text says GRUFD-FTC consistently outperforms both baselines and has the lowest errors in velocities and their derivatives, but Table III gives GRU-only the lower linear acceleration error on the humanoid (0.0347 against 0.0348).",
+    "Section V-B says the method consumes the least power, but Table IV has no power metric and no values are given.",
+    "GRU is expanded as \"Gait Recurrent Unit\", while the text describes the standard gated recurrent unit as a compact RNN variant.",
+    "The humanoid joints are listed as Hip X/Y/Z for indices 0 to 2, but joint 2 is later described as a y-axis hip roll joint. Pitch is assigned to the x-axis and roll to the y-axis, the reverse of the usual convention.",
+    "The Fig. 3 caption calls joint 2 non-faulty, although joint 2 is the joint that fails at 15 s; it is healthy only before that time.",
+    "The controller gain is a 12 × 12 matrix Γ in Section IV, but Section V gives a single value Γk = 0.05 without defining Γk."
+  ]
+}

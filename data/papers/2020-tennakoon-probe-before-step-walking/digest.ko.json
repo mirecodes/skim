@@ -1,0 +1,847 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "헥사포드가 ==new:걷기 주기 안에서 앞다리로 새 발판을 하나씩 시험==하고 가운데 다리와 뒷다리는 시험을 마친 지점만 밟는다. 무너지는 구역이 세 곳인 테스트베드를 5회 모두 건넜지만 ==caveat:약한 지점이 프로브 지점 바로 옆에 있을 때는 5회 중 1회만 성공했다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "어떤 지면은 단단해 보여도 로봇의 무게에 무너지며 카메라나 거리 센서로는 이를 구별하지 못하는 경우가 많다. 무너진 뒤에 반응하면 이미 늦을 수 있다. 기존 프로빙 연구는 대부분 시뮬레이션에 머물렀거나 보행 걸음새와 무관하게 다리 하나만 시험했다.",
+    "proposal": "앞다리 두 개가 로봇이 발판을 확정하기 전에 새 발판을 먼저 눌러 본다. ==new:follow-the-leader 크롤 걸음새 안에 들어간 프로브 컨트롤러==가 다리 작업 공간 한계 안에서 몸통을 프로브 지점 쪽으로 옮기고 붕괴를 감지하며 다른 발판을 요청한다.",
+    "validation": "9.51 kg 헥사포드가 스티로폼, 발사 패널, 종이로 덮은 틈이 있는 하드웨어 테스트베드 위를 걸었다. ==result:프로브가 약한 구역을 직접 밟거나 완전히 비켜 갔을 때는 5회 중 5회를 통과했고 아슬아슬하게 빗나갔을 때는 5회 중 1회만 통과했다==. ==caveat:무너지는 지면에서 다른 보행 방법은 시험하지 않았다==."
+  },
+  "contributions": [
+    "==new:지형 프로빙을 연속적인 보행 주기의 일부로 만든== 프로브 컨트롤러로 붕괴 이후에 할 동작까지 포함한다.",
+    "프로빙을 위한 몸통 위치를 고르는 기하학적 방법으로 ==new:모든 다리의 작업 공간 한계를 지킨다==. 저자들의 이전 프로빙 방법은 이를 무시했다.",
+    "비대칭 스탠스를 갖춘 전진 follow-the-leader 걸음새로 두 앞다리에서 크고 비슷한 프로빙 힘을 얻을 수 있어 선택했다.",
+    "헥사포드 하드웨어 실험으로 방법이 실패하는 지점을 드러내는 사례도 포함한다."
+  ],
+  "terms": [
+    {
+      "term": "Probing step",
+      "definition": "앞다리의 한 걸음과 그 전의 몸통 움직임을 합친 것이다. 다리가 새 발판을 아래로 눌러 시험한다."
+    },
+    {
+      "term": "Non-probing step",
+      "definition": "가운데 다리나 뒷다리가 앞다리가 이미 시험한 발판으로 내딛는 걸음이다."
+    },
+    {
+      "term": "Probing force",
+      "definition": "시험하는 동안 앞다리가 발판에 가하는 수직 방향 힘이다."
+    },
+    {
+      "term": "Follow-the-leader (FTL)",
+      "definition": "뒤쪽 다리가 앞다리의 발판을 다시 쓰는 크롤 전략이다. 한 번에 다리 하나만 움직인다."
+    },
+    {
+      "term": "Support polygon (SP)",
+      "definition": "지지하는 발들이 이루는 다각형이다. 여기서는 다음에 swing할 다리를 항상 제외하므로 시험한 발판이 무너져도 로봇이 안정을 유지한다."
+    },
+    {
+      "term": "Allowable region (AR)",
+      "definition": "무게중심이 갈 수 있는 영역이다. 지지 다각형 안이면서 모든 다리의 원형 작업 공간 안이다."
+    },
+    {
+      "term": "Foothold region",
+      "definition": "프로브 지점과 같은 성질을 가진다고 가정하는 프로브 지점 주변의 원이다. 이 로봇에서 반지름은 7 cm이다."
+    },
+    {
+      "term": "Symmetric and asymmetric stance",
+      "definition": "대칭 스탠스에서는 좌우 발이 같은 선상에 놓인다. 비대칭 스탠스에서는 좌우 발이 반 걸음만큼 어긋난다."
+    },
+    {
+      "term": "Forward and backward sequence",
+      "definition": "전진 순서는 BR-MR-FR-BL-ML-FL이고 후진 순서는 FR-MR-BR-FL-ML-BL이다. F, M, B는 앞, 가운데, 뒤이며 R, L은 오른쪽, 왼쪽이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.556,
+        "y0": 0.197,
+        "x1": 0.862,
+        "y1": 0.347
+      },
+      "what": "잘게 찢은 종이 아래에 숨은 틈 앞에 선 헥사포드이다.",
+      "howToRead": "빨간 화살표는 걷는 방향이다. 검은 화살표는 덮여 있어 보이지만 로봇을 지탱하지 못하는 영역을 가리킨다.",
+      "finding": "겉모습만으로는 틈이 위험하다는 것을 알아볼 수 없다. 로봇은 5회 중 5회 모두 가장자리에서 멈췄다.",
+      "originalCaption": "Fig. 1. Example of collapsible terrain: Wooden floor with a gap covered with shredded paper that a hexapod robot is about to traverse.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.543,
+        "y0": 0.06,
+        "x1": 0.875,
+        "y1": 0.397
+      },
+      "what": "프로브 컨트롤러가 안에 들어 있는 보행 주기의 처리 흐름이다.",
+      "howToRead": "맨 위의 foothold generator에서 시작한다. 왼쪽 회색 부분은 다음 다리를 고르고 non-probing step을 처리하며 오른쪽 흰 상자는 probing step을 처리한다. 하늘색 상자는 무게중심을 옮기고 보라색 상자는 발을 옮긴다.",
+      "finding": "==new:붕괴가 감지되면 새 발판을 요청하는 단계로 되돌아가며== 그 전에 프로브 다리는 이전 발판으로 돌아온다. 안전한 발판일 때만 걸음새가 이어진다.",
+      "originalCaption": "Fig. 2. Process flow showing how the probe controller is integrated into the walk cycle controller and handles functions related to the probing step. Foot tip forces and foot tip positions are given as inputs to safely pose the robot (Sec. IV). The outputs are colour-coded to match the relevant process.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.53,
+        "y0": 0.4545,
+        "x1": 0.89,
+        "y1": 0.584
+      },
+      "what": "probing step 전과 non-probing step 전에 몸통이 움직이는 방식이다.",
+      "howToRead": "윗줄은 probing step이고 아랫줄은 non-probing step이며 각각 왼쪽에서 오른쪽으로 읽는다. 빨간 점은 무게중심이고 검은 점은 지지 다각형의 도심이며 파란 점은 시험할 발판이다. 점선은 이전의 몸통과 다리 위치를 나타낸다.",
+      "finding": "프로빙 전에는 몸통이 발판 쪽으로 기울어 프로브 다리에 무게를 더 싣는다. 다른 걸음 전에는 지지 다각형의 도심으로 이동한다.",
+      "originalCaption": "Fig. 3. The robot is posed towards the probe point (top) in the probe step. For the non-probing step, the robot is posed towards the centroid of the SP before leg swing (bottom). Here, the red polygon represents the SP. The previous body position and the leg position are showed in dashed lines.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.6,
+        "y0": 0.06,
+        "x1": 0.822,
+        "y1": 0.22
+      },
+      "what": "무게중심이 움직일 수 있는 영역이다.",
+      "howToRead": "두 축은 모두 로봇 지지 평면 위의 위치이며 단위는 미터이다. 삼각형은 발이고 빨간 윤곽선은 지지 다각형이며 각 원은 다리 하나의 작업 공간이다. 하늘색 원은 프로빙하는 발의 것이다. 초록색 영역은 이들이 모두 겹치는 부분이다.",
+      "finding": "허용 영역은 지지 다각형보다 훨씬 작다. 라벨 A, B, C는 목표점을 찾기 위해 탐색하는 가장자리, 교점, 잘린 가장자리 후보를 나타낸다.",
+      "originalCaption": "Fig. 4. Allowable region (AR) to move the CoM. The triangles indicate the robot's feet with the SP represented in red. The circles represent Wci. The probing foot's Wc is indicated in light blue.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.066,
+        "x1": 0.453,
+        "y1": 0.213
+      },
+      "what": "무너지는 구역이 있는 두 테스트베드이다.",
+      "howToRead": "패널 (a)는 첫 번째 실험이고 (b)는 두 번째 실험이다. 빨간 화살표는 무너지는 부분을 가리키며 (a)에서는 스티로폼 판이고 (b)에서는 발사 패널 하나이다.",
+      "finding": "(a)에서는 흰 스티로폼이 주변의 흰 나무 패널과 구별하기 어렵다.",
+      "originalCaption": "Fig. 6. Collapsible Styrofoam sheets (a) and balsa panels (b) are placed strategically for the robot to step on in the testbed.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.521,
+        "y0": 0.059,
+        "x1": 0.902,
+        "y1": 0.186
+      },
+      "what": "약한 패널이 프로브 지점에 대해 놓일 수 있는 위치이다.",
+      "howToRead": "(a)에서 s는 보폭이고 k는 보폭 시작점에서 약한 패널까지의 거리이며 d는 패널 폭이고 t는 foothold region(빨간색)의 반지름이다. 패널 (b), (c), (d)는 구역 (I), (II), (III)을 보여 준다.",
+      "finding": "(c)에서는 프로브가 단단한 지면에 닿지만 ==caveat:안전하다고 가정한 영역은 여전히 약한 패널과 겹친다==. 이 경우가 실패하는 경우이다.",
+      "originalCaption": "Fig. 7. Effects of varying the location of the collapsible region within the robot stride was observed (a). An instance of the probe foot landing on regions (I), (II and (III) are shown in (b), (c) and (d).",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "로봇은 왜 지면을 믿기 전에 먼저 만져 봐야 하는가?",
+      "kind": "intro",
+      "lead": "무너질 수 있는 지면은 그렇지 않은 지면과 겉모습이 같은 경우가 많아 시각만으로는 부족하다. 이 논문은 다리로 지면을 시험하는 일을 일반 보행의 일부로 만든다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다리 달린 로봇은 수색 구조, 행성 탐사, 농업, 광업에 적합하다. 이런 곳에서는 지면이 로봇을 지탱하지 못할 수 있다. 눈 밑의 구멍, 얇은 얼음, 낙엽으로 덮인 숲 바닥이 그 예이다. Fig. 1은 실험실 버전으로 잘게 찢은 종이 아래에 숨은 틈을 보여 준다. 어둠, 먼지, 연기는 시각적 감지를 더욱 어렵게 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "동물은 시각이 소용없을 때 촉각을 쓰며 로봇도 다리를 같은 방식으로 쓸 수 있다. 저자들은 이미 다리 하나로 하는 프로빙을 연구한 적이 있다. 빠져 있던 것은 ==new:보행 걸음새의 일부로서의 프로빙을 실제 로봇에서 보여 주는 일==이다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 프로빙 방법은 무엇을 남겨 두었는가?",
+      "kind": "related",
+      "lead": "외란 뒤에 균형을 회복하는 방법은 안전한 발판이 적고 멀리 떨어져 있을 때 어려움을 겪는다. 기존 프로빙 방법은 시뮬레이션에 머물렀거나 걸음새에 통합된 적이 없다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "동적으로 안정한 사족 로봇은 적당히 거칠고 단단한 지면과 미끄러움을 잘 처리한다. 저자들은 발판이 드문 곳에서는 정적으로 안정한 걸음새를 쓰는 더 느리고 신중한 접근이 필요하다고 주장한다. 로봇이 이미 약한 지면 위에 서 있다면 그것조차 늦을 수 있으므로 지면을 먼저 시험해야 한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 연구는 세 갈래이다.\n\n- Krotkov는 발의 변위 및 수직 힘을 지형의 강성과 연관 지었지만 붕괴를 겨냥하지는 않았다.\n- Leg-grope walking [7], [20], [21]은 붕괴를 프로빙한다. 붕괴 이후에 일어나는 일은 다루지 않으며 힘 분포는 시뮬레이션으로만 검증했다.\n- 저자들의 이전 방법 [6]은 프로빙 전에 경사 하강법으로 몸통을 좋은 자세로 옮긴다. 이는 걸음새의 일부가 아니었고 다리 작업 공간 한계를 무시해서 목표 자세에 닿지 못할 수 있었다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "크롤 걸음새는 한 번에 다리 하나를 움직이며 follow-the-leader 걸음과 쉽게 짝지을 수 있다. 이 논문은 [6]을 작업 공간 한계로 확장한 다음 이런 걸음새와 결합한다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Walking with Terrain Probing",
+      "heading": "앞다리가 시험하고 나머지 다리가 따라간다",
+      "kind": "method",
+      "lead": "앞다리 두 개만 프로빙하고 가운데 다리와 뒷다리는 시험을 마친 발판을 다시 쓴다. 보행 주기 안의 프로브 컨트롤러가 시험, 붕괴, 재시도를 처리한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "입력은 발끝의 수직 힘, 발끝 위치, 후보 발판이다. 출력은 발끝의 목표 위치와 방향, 그리고 무게중심(CoM)의 목표 위치이다. CoM은 몸통 중앙에 있다고 가정한다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 전체 루프를 보여 준다. 걸음새 순서가 다음에 swing할 다리를 정한다. 앞다리의 probing step은 다음 순서로 진행된다.\n\n1. CoM을 지지 다각형의 도심으로 옮긴다. 정적으로 안정한 시작 자세이다.\n2. CoM을 프로브 지점 쪽으로 옮긴다.\n3. 앞다리를 발판으로 swing하고 아래로 누른다.\n4. 발판이 버티면 그곳에 다리의 스탠스 위치와 방향을 설정한다.\n5. 발판이 무너지면 이를 보고하고 ==new:다리를 이전 발판으로 되돌린 뒤 다른 발판으로 이 단계를 반복한다==.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "가운데 다리나 뒷다리에서는 CoM이 지지 다각형의 도심으로 이동하고 다리는 시험을 마친 발판으로 swing한다. Fig. 3은 두 가지 몸통 움직임을 비교한다.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Posing the Robot and Probing",
+      "heading": "몸통은 어디로 가야 하며 붕괴는 어떻게 알아차리는가?",
+      "kind": "method",
+      "lead": "몸통은 프로브 지점에 가장 가까운 도달 가능한 점으로 이동하며 이로써 프로빙 다리에 무게가 더 실린다. 이후 붕괴는 저자들의 이전 연구에서 가져온 방법으로 힘과 발 변위를 바탕으로 분류한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "도달 가능한 목표점 찾기"
+        },
+        {
+          "type": "text",
+          "md": "목표는 probing step에서는 프로브 지점이고 나머지 걸음에서는 지지 다각형의 도심이다. CoM이 항상 목표에 닿을 수는 없으므로 ==new:목표를 모든 다리가 닿을 수 있는 영역으로 제한한다==. 이 영역은 Fig. 4에 나와 있다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "AR \\in \\bigcap_{i}^{n} W_{c_i} \\cap SP, \\qquad c_i = f_i - b_i",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "AR",
+              "meaning": "무게중심의 허용 영역"
+            },
+            {
+              "symbol": "n",
+              "meaning": "다리 수"
+            },
+            {
+              "symbol": "W_{c_i}",
+              "meaning": "CoM을 제한하는 다리 i의 원형 작업 공간이다. 반지름은 다리 길이를 지지 평면에 투영한 값이며 오차 여유로 줄일 수 있다"
+            },
+            {
+              "symbol": "SP",
+              "meaning": "다음 swing 다리를 제외하고 계산한 지지 다각형"
+            },
+            {
+              "symbol": "c_i",
+              "meaning": "다리 i의 작업 공간 원의 중심(본문에서 정의하며 번호는 없음)"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "로봇 베이스 좌표계에서 다리 i의 발끝까지의 위치 벡터"
+            },
+            {
+              "symbol": "b_i",
+              "meaning": "로봇 베이스 좌표계에서 다리 i의 어깨(coxa) 관절까지의 위치 벡터"
+            }
+          ],
+          "purpose": "로봇이 안정을 유지하고 어떤 다리도 과도하게 뻗지 않도록 CoM이 갈 수 있는 곳을 정의한다."
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "목표가 영역 안에 있으면 그대로 쓴다. 그렇지 않으면 정해진 순서대로 후보를 시도한다.\n\n- Case A: 작업 공간 원의 가장자리에서 가장 가까운 유효한 점.\n- Case B: 원들의 유효한 교점.\n- Case C: 원을 가로지르는 지지 다각형 가장자리에서 가장 가까운 유효한 점.\n\n영역은 볼록하다고 가정한다. 탐색은 Matlab에서 무작위 목표와 발 위치로 확인했으며 결과는 보고하지 않는다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "몸통을 안전하게 옮기기"
+        },
+        {
+          "type": "text",
+          "md": "몸통은 [6]처럼 경사 하강법으로 조금씩 움직인다. 발판을 프로빙하는 동안 쓴 최대 힘이 그 발판의 한계가 되는데 그 이상으로는 시험한 적이 없기 때문이다. 이후의 움직임은 이 한계 아래에 머물러야 한다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "S=\\begin{cases}K\\cdot\\frac{\\Phi}{|\\Phi|} & \\text{if } \\Phi>K\\\\ \\Phi & \\text{if } \\Phi\\le K\\end{cases},\\qquad \\Phi=G_{goal}+G_{polygon}+G_{foot\\,tip}+G_{polygonF}",
+          "number": "2-3",
+          "symbols": [
+            {
+              "symbol": "S",
+              "meaning": "한 걸음에서의 CoM 변위"
+            },
+            {
+              "symbol": "K",
+              "meaning": "걸음 크기를 제한하는 경험적 상수이며 값은 보고되지 않음"
+            },
+            {
+              "symbol": "\\Phi",
+              "meaning": "전체 gradient"
+            },
+            {
+              "symbol": "G_{goal}",
+              "meaning": "CoM을 목표점으로 끌어당기는 퍼텐셜"
+            },
+            {
+              "symbol": "G_{polygon}",
+              "meaning": "CoM을 지지 다각형 가장자리에서 밀어내는 퍼텐셜"
+            },
+            {
+              "symbol": "G_{foot\\,tip}, G_{polygonF}",
+              "meaning": "각 발판이 시험된 힘 아래에 머물도록 하는 퍼텐셜"
+            }
+          ],
+          "purpose": "지지 다각형을 벗어나거나 발판에 과부하를 주지 않고 몸통을 목표로 옮긴다."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "프로빙과 붕괴 감지"
+        },
+        {
+          "type": "text",
+          "md": "다리는 중력 방향으로 누른다. 누르는 동작은 네 가지 특징으로 설명한다. 최대 프로빙 힘, 그 힘에서의 발 변위, 프로빙이 끝날 때의 변위와 힘이다. [6]의 SVM을 무너지는 표면(스티로폼, 이탄 판, 얇은 얼음)과 무너지지 않는 표면(단단한 나무, 단단한 얼음, 자갈, 모래)으로 학습시켰다. ==caveat:이 논문은 분류 정확도를 보고하지 않는다==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "The Gait and Stance",
+      "heading": "발을 어긋나게 둔 전진 순서가 프로빙에 가장 적합하다",
+      "kind": "method",
+      "lead": "다리의 순서와 발의 배치가 앞다리가 가할 수 있는 힘의 크기를 결정한다. 저자들은 비대칭 스탠스를 갖춘 전진 순서를 택했으며 이 선택을 Section VII-C에서 검증한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "걸음 순서는 BR-MR-FR-BL-ML-FL이다. 오른쪽의 뒤, 가운데, 앞다리 순이고 왼쪽도 같다. 후진 순서 FR-MR-BR-FL-ML-BL보다 몸통을 덜 제한하므로 CoM이 프로브 지점에 더 가까이 갈 수 있다.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "VII-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "대칭 스탠스에서는 왼쪽과 오른쪽 앞다리가 서로 다른 힘으로 누른다. ==result:좌우 발을 반 걸음만큼 어긋나게 두면 프로빙 힘이 고르게 된다==.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "VII-C",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Implementation",
+      "heading": "실제 헥사포드에서 돌리려면 무엇이 필요했는가?",
+      "kind": "method",
+      "lead": "이 방법은 위치 제어 서보와 모터 토크로 추정한 힘을 쓰는 헥사포드에서 동작한다. 모터 과부하를 피하는 두 가지 조치를 두었고 각 probing step마다 고를 수 있는 발판은 두 개이다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "하드웨어"
+        },
+        {
+          "type": "text",
+          "md": "로봇은 다리마다 자유도가 5개이며 30개의 Dynamixel MX-106 서보로 구동된다. 질량은 9.51 kg이고 몸통 크기는 50 cm×28 cm이다. 직접적인 힘 측정은 없다. 발의 힘은 모터 토크로부터 역 Jacobian과 보정 곡선을 거쳐 구한다. 소프트웨어는 Intel Core i5 PC에서 ROS로 실행된다.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "모터 과부하 피하기"
+        },
+        {
+          "type": "text",
+          "md": "지면 마찰 때문에 발에 위치 오차가 남으며 서보 루프는 이를 없애려고 토크를 계속 높인다. 두 가지 조치가 도움이 된다.\n\n- 프로빙하는 발은 몸통의 움직임이 끝날 때까지 이전 발판에 머물러서 앞발과 가운데 발이 부하를 나눠 갖는다.\n- 몸통이 움직인 뒤마다 발을 들지 않고 위치 오차에 비례하게 발 목표를 이동시킨다.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-C",
+          "text": "발판 고르기"
+        },
+        {
+          "type": "text",
+          "md": "두 발이 한 곳을 공유할 수 없으므로 뒤따르는 발은 약 2 cm 떨어져 착지한다. 발 위치 정확도까지 더하면 foothold region은 반지름 7 cm의 원이 된다. ==caveat:시험한 지점이 버티면 원 전체가 안전하다고 가정한다==.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "조회 테이블이 고정된 전진 속도에 맞는 발판을 제공하며 이 속도의 값은 보고되지 않는다. 첫 번째 발판은 다른 앞발보다 15 cm 앞에 있으며 붕괴 후 로봇이 비대칭 스탠스로 돌아가는 것도 가능하게 한다. 두 번째 발판은 첫 번째보다 10 cm 뒤에 있다. 둘 다 무너지면 로봇은 멈춘다.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 4
+            },
+            {
+              "section": "VI-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Experimental Results",
+      "heading": "프로빙은 로봇을 안전하게 지키는가 그리고 언제 실패하는가?",
+      "kind": "experiment",
+      "lead": "로봇은 스티로폼 테스트베드를 5회 모두 건넜고 숨은 틈 앞에서도 5회 모두 멈췄다. 약한 구역이 프로브 바로 아래가 아니라 안전하다고 가정한 원 안에 있을 때 대체로 실패했다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method tested",
+              "definition": "전진 순서와 비대칭 스탠스를 쓰는 follow-the-leader 프로빙 걸음새이다. Section VII-A와 VII-B에는 비교 방법이 없다."
+            },
+            {
+              "name": "Exp. A: styrofoam testbed",
+              "definition": "150 cm × 100 cm 플랫폼에 두께 1 cm 스티로폼으로 덮은 속 빈 구역이 세 곳 있다. 같은 시작 위치에서 5회 실행했다."
+            },
+            {
+              "name": "Exp. A: hidden gap",
+              "definition": "잘게 찢은 종이로 덮은 틈이다. 5회 실행했다. 원하는 결과는 가장자리에서 멈추는 것이다."
+            },
+            {
+              "name": "Exp. B: varying position",
+              "definition": "두께 0.1 cm 발사 패널로 덮은 구역이 하나 있다. 보폭 s=30 cm, 패널 폭 d=5 cm, 발판 반지름 t=7 cm이다. 구역 (I), (II), (III) 각각에서 5회씩 실행했다."
+            },
+            {
+              "name": "Exp. C: gait comparison",
+              "definition": "전진 또는 후진 순서와 대칭 또는 비대칭 스탠스를 조합한 네 가지를 평평한 콘크리트 바닥에서 시험했다. 보폭은 전진 30 cm, 후진 25 cm이다."
+            },
+            {
+              "name": "Success (A, styrofoam)",
+              "definition": "마주친 모든 붕괴를 감지하고 넘어짐, 지지 발의 힘 한계 초과, 작업 공간 한계 초과, 모터 과토크가 없다."
+            },
+            {
+              "name": "Success (B)",
+              "definition": "모든 다리가 무너지는 구역을 빠지지 않고 통과하며 같은 힘, 작업 공간, 토크 조건으로 평가한다."
+            },
+            {
+              "name": "Metrics (C)",
+              "definition": "각 앞다리의 평균 프로빙 힘과 진행 방향으로 잰 CoM에서 프로브 지점까지의 평균 거리이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "무너지는 구역의 위치는 제작 과정에서 알려져 있다. 발의 힘은 모터 토크로 추정하며 외부 힘 기준값은 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "VII",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VII-A",
+          "text": "숨은 약한 지점 위를 걷기"
+        },
+        {
+          "type": "text",
+          "md": "첫 번째 테스트베드는 Fig. 6a에 있다. 로봇은 평균 안정 여유 15.1 cm로 5회를 모두 완주했고 힘, 작업 공간, 토크 경보는 발생하지 않았다. 한 실험에서는 스티로폼 판이 뚫리지 않아 붕괴가 기록되지 않았다. 그러자 다른 다리들이 그 위를 안전하게 걸었으며 저자들은 이를 올바른 판단으로 센다.",
+          "sources": [
+            {
+              "section": "VII-A",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "종이로 덮은 틈에서는 로봇이 5회 중 5회 가장자리에서 멈췄고 빠지지 않았다. 이는 이 방법이 위험 요소를 눈으로 보는 데 의존하지 않음을 보여 준다.",
+          "sources": [
+            {
+              "section": "VII-A",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VII-B",
+          "text": "보폭 안에서 약한 지점 옮기기"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7은 k로 세 가지 경우를 정의한다. k는 프로브 보폭의 시작점에서 약한 패널까지의 거리이다. 구역 (I)에서는 프로브가 패널에 닿는다. 구역 (II)에서는 빗나가지만 7 cm 원이 패널과 겹친다. 구역 (III)에서는 둘 다 빗나간다.",
+          "sources": [
+            {
+              "section": "VII-B",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "section": "VII-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "약한 패널의 위치별 통과 성공 횟수",
+          "columns": [
+            "Region",
+            "Range of k",
+            "Probe foot",
+            "Foothold region",
+            "Success"
+          ],
+          "rows": [
+            [
+              "(I)",
+              "s − d < k ≤ s",
+              "패널 위",
+              "겹침",
+              "5/5"
+            ],
+            [
+              "(II)",
+              "s − (d + t) < k ≤ s − d",
+              "빗나감",
+              "겹침",
+              "1/5"
+            ],
+            [
+              "(III)",
+              "0 ≤ k ≤ s − (d + t)",
+              "빗나감",
+              "빗나감",
+              "5/5"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VII-B",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "실패한 실행에서는 앞다리가 단단한 지면을 찾았지만 가운데 다리나 뒷다리가 그 지점에서 약간 벗어나 착지해 패널을 깼다. ==caveat:로봇은 매번 빠졌고 회복하지 못했다==. 원 안의 지면이 균일하다는 가정은 구역 (II)에서 성립하지 않는다.",
+          "sources": [
+            {
+              "section": "VII-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VII-C",
+          "text": "걸음새와 스탠스 검증"
+        },
+        {
+          "type": "results",
+          "title": "프로빙 힘과 CoM에서 프로브 지점까지의 거리",
+          "columns": [
+            "Gait",
+            "Force left (N)",
+            "Force right (N)",
+            "Distance left (cm)",
+            "Distance right (cm)"
+          ],
+          "rows": [
+            [
+              "Forward symmetric",
+              "47.80",
+              "34.97",
+              "44.7",
+              "54.1"
+            ],
+            [
+              "Forward asymmetric (chosen)",
+              "60.44",
+              "58.27",
+              "47.0",
+              "47.4"
+            ],
+            [
+              "Backward symmetric",
+              "31.50",
+              "21.92",
+              "50.8",
+              "56.2"
+            ],
+            [
+              "Backward asymmetric",
+              "38.06",
+              "31.23",
+              "52.9",
+              "53.1"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:선택한 걸음새는 60.44 N과 58.27 N으로 프로빙하며 후진 비대칭 걸음새는 38.06 N과 31.23 N이다==. 전진 순서에서는 CoM이 프로브 지점에 더 가까이 올 수 있다. 발을 어긋나게 두면 양쪽도 비슷해지는데 붕괴 감지가 힘 프로파일에 의존하므로 이것이 중요하다.",
+          "sources": [
+            {
+              "section": "VII-C",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "거리만으로는 힘을 설명할 수 없다. 전진 대칭 걸음새는 왼쪽에서 비대칭 걸음새(47.0 cm)보다 더 가깝지만(44.7 cm) 더 약하게 누른다. 저자들은 스탠스마다 체중 분포가 다르다고 언급하며 ==caveat:이 표를 전체적인 경향의 근거로만 제시한다==.",
+          "sources": [
+            {
+              "section": "VII-C",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VIII",
+      "originalHeading": "Conclusions",
+      "heading": "균일한 발판에서는 안전하며 더 촘촘한 프로빙은 앞으로의 과제이다",
+      "kind": "conclusion",
+      "lead": "프로빙을 보행 걸음새에 넣을 수 있으며 각 발판이 균일할 때는 로봇을 안전하게 지킨다. 발판 안의 약한 지점은 해결되지 않았으며 더 많은 프로빙이 필요하다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 국소적으로 발판이 균일한 지형에 이 걸음새를 권한다. 향후 연구에서는 각 발판 안의 여러 지점(예를 들어 경계)을 프로빙하거나 모든 다리로 프로빙할 수 있으며 후자는 더 안전하지만 훨씬 느리다. 운동학적 특이점을 피하는 제약은 고르지 않은 발판에서 도움이 될 수 있다.",
+          "sources": [
+            {
+              "section": "VIII",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 방법이 크롤할 수 있는 모든 다리 여러 개 달린 로봇에 적용되리라 기대한다. ==caveat:시험한 것은 헥사포드뿐이다==.",
+          "sources": [
+            {
+              "section": "VIII",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "앞다리만 프로빙한다면 다른 다리는 프로브가 닿은 곳에 착지해야 한다. 그 착지점들 사이의 간격이 방법 전체의 안전을 좌우한다.",
+    "프로빙 힘은 발판에 대해 알려진 범위를 제한하므로 이후의 걸음이 시험한 값 이상으로 발판에 하중을 주어서는 안 된다.",
+    "프로빙하는 다리를 지지 다각형에서 빼 두면 시험이 실패해도 로봇이 안정을 유지한다.",
+    "다리 순서와 발의 어긋남은 쓸 수 있는 프로빙 힘을 크게 바꾸므로 걸음새는 센싱과 함께 설계해야 한다.",
+    "발의 어긋남이 더 크거나 발 위치 정확도가 나빠지면 foothold region이 더 커져야 하며 따라서 발판당 프로브를 한 번보다 많이 해야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "발판은 프로브 지점으로부터 7 cm 안에서 균일하다고 가정한다. 이 가정이 거짓이었을 때는 5회 중 1회만 성공했다.",
+      "by": "author"
+    },
+    {
+      "text": "모든 다리로 프로빙하면 더 보수적이지만 훨씬 느리다.",
+      "by": "author"
+    },
+    {
+      "text": "무너지는 테스트베드에서 다른 방법은 하나도 실행하지 않았으며 프로빙 없는 같은 걸음새도 마찬가지이다. 따라서 이점은 어떤 것과 비교해도 측정되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "조건마다 실행은 5회뿐이며 약한 구역은 평평한 플랫폼 위에 손으로 배치했다. 자연스럽거나 울퉁불퉁한 무너지는 지면은 시험하지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "보행 속도, 프로브당 소요 시간, 감지기의 오류율이 보고되지 않아 프로빙의 비용과 붕괴를 놓칠 위험을 알 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "전진 걸음새와 후진 걸음새는 서로 다른 보폭(30 cm와 25 cm)을 썼고 Table I은 분산이나 걸음 수 없이 평균만 제시한다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section VII-C는 비대칭 스탠스에 Fig. 5a를 걸음새 순서에 Fig. 5b를 인용하지만 캡션은 (a)를 대칭 스탠스에 (b)를 비대칭 스탠스에 (c)를 걸음새 타이밍에 배정한다.",
+    "서론은 로봇이 무너지는 구간이 있는 지형을 일관되고 안전하게 가로지른다고 말하지만 Section VII-B는 구역 (II)에서 5회 중 1회 성공이라고 보고한다.",
+    "결론은 안전과 보행 효율 사이의 좋은 절충을 주장하지만 속도, 시간, 에너지는 보고되지 않는다.",
+    "Eq. 1은 허용 영역이 교집합과 같아야 하는 자리에 원소 기호를 쓰고 Eq. 2는 전체 gradient의 크기가 아니라 gradient 자체를 K와 비교한다."
+  ]
+}

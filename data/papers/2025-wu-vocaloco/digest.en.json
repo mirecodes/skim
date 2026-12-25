@@ -1,0 +1,796 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "For each locomotion skill, small CNNs read a local heightfield and ==new:predict the chance of safe progress and the cost of transport==; the cheapest skill that passes the safety threshold runs. In simulated stair tests, ==result:the robot stops before steps that are too high, where a single end-to-end policy gets stuck or crashes==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A single end-to-end policy for all terrain tends to fail outside its training terrain and gives little insight into its decisions. Using several specialized policies avoids this, but then something has to choose the right one from the terrain ahead.",
+    "proposal": "VOCALoco adds a selection layer above a set of pretrained policies. ==new:Supervised CNNs predict viability and cost of transport for every policy==. Unsafe policies are discarded, and the one with the lowest predicted cost is executed.",
+    "validation": "Stair ascent and descent are tested in simulation with 100 rollouts per step height against a rough-terrain policy, then on a real ANYmal-D without retuning. ==result:At 22.5 cm steps it crashes less than the baseline or reaches 100% success==. ==caveat:The hardware result is a demonstration without success rates==."
+  },
+  "contributions": [
+    "A skill selector that ==new:predicts viability and cost of transport per policy from the heightfield==, instead of learning the choice with reinforcement learning.",
+    "A modular structure in which the predictions can be inspected and ==new:new skills are added without retraining the existing networks==.",
+    "Training entirely in simulation with automatically generated labels.",
+    "Validation on ANYmal-D in simulation and zero-shot on the real robot."
+  ],
+  "terms": [
+    {
+      "term": "Viability",
+      "definition": "The likelihood that a skill moves the robot forward over a fixed 1.5 m horizon without a base collision. A value between 0 and 1."
+    },
+    {
+      "term": "Cost of transport (CoT)",
+      "definition": "Energy needed to move a unit of weight over a unit of distance. Lower is more efficient."
+    },
+    {
+      "term": "Heightfield",
+      "definition": "A 31×11 grid of terrain heights with 10 cm spacing, covering 2 m ahead of the base, 1 m behind it and 1 m of width."
+    },
+    {
+      "term": "Skill / low-level policy",
+      "definition": "A locomotion controller specialized for one terrain type: walk, ascend stairs or descend stairs, later also climb tall obstacles and cross gaps."
+    },
+    {
+      "term": "Viability threshold",
+      "definition": "The minimum predicted viability a skill needs to be considered: 0.95 for walk, 0.925 for ascend and 0.925 for descend."
+    },
+    {
+      "term": "Stop Activated",
+      "definition": "The state in which the viability module judges the terrain unviable and keeps the robot from moving on."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The rough-terrain ANYmal-D policy of Rudin et al. (2021), one policy for all terrain with no risk detection."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.075,
+        "y0": 0.068,
+        "x1": 0.925,
+        "y1": 0.224
+      },
+      "what": "The VOCALoco pipeline from policy training to skill selection.",
+      "howToRead": "Read left to right. Pink is low-level policy training, black is data collection, solid blue boxes are the two learned modules, and dashed blue boxes are a worked example of the selection.",
+      "finding": "Viability filters first and cost decides second. In the example, descend is rejected as unsafe and ascend is marked as the choice over walk, although the printed inequality gives walk the lower cost.",
+      "originalCaption": "Fig. 2: In VOCALoco, we start by training low-level locomotion policies: a walking policy, an ascending policy, and a descending policy. Then, we perform rollouts with these policies, collecting data that will train the high-level policies: the viability and the CoT modules.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 4,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.068,
+        "x1": 0.922,
+        "y1": 0.208
+      },
+      "what": "The simulated terrains for training, data collection and evaluation.",
+      "howToRead": "Panel 1 is policy training, 2 to 4 are data collection, 5 and 6 are the evaluation scenes, and 7 to 10 are terrain types. In 5 and 6 the green dot is the start and the star is the target.",
+      "finding": "The evaluation scenes include the transitions between flat ground and stairs, where a skill switch is needed.",
+      "originalCaption": "Fig. 3: Simulation terrains. (1) An example of a low-level locomotion policy training environment. The red dots denote the boundaries of the terrain cell that each robot cannot cross. (2) Policy rollouts on different terrain types to gather data for the high-level modules. (3) Descending staircase environment. (4) Ascending staircase environment. (5, 6) Evaluation environments. The terrains with transitions from flat to stairs and vice versa. The green dot represents the spawn position of the robot, and the star represents the target. (7) Rough terrain. (8) Stairs up. (9) Stairs down. (10) Discrete terrain.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.068,
+        "x1": 0.908,
+        "y1": 0.292
+      },
+      "what": "Predicted and measured viability of the three skills against step height.",
+      "howToRead": "Top is ascending stairs, bottom is descending stairs. Green is walk, orange is ascend, pink is descend. Solid lines are predictions and dashed lines are measurements; compare each pair.",
+      "finding": "The matching specialist stays viable to much higher steps than the other two skills, and predictions follow the measured trend.",
+      "originalCaption": "Fig. 5: The collected and the predicted viability across terrains with different step heights for (Top) ascending staircase environment (Figure 3.3) and (Bottom) descending staircase environment (Figure 3.4).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.072,
+        "x1": 0.462,
+        "y1": 0.292
+      },
+      "what": "Predicted and measured cost of transport against step height.",
+      "howToRead": "Same layout and colours as Fig. 5. A curve ends where the skill is no longer at least 90% viable.",
+      "finding": "Cost rises with step height, and walking is the cheapest skill on very low steps.",
+      "originalCaption": "Fig. 6: The collected and predicted CoT across terrains with different step heights for (Top) ascending staircase environment (Figure 3.3) and (Bottom) descending staircase environment (Figure 3.4). We only plot data points if the policy is viable during rollouts (with threshold = 90%).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.069,
+        "x1": 0.895,
+        "y1": 0.291
+      },
+      "what": "Success rate of VOCALoco and the baseline against step height.",
+      "howToRead": "Top is ascent, bottom is descent. Green is VOCALoco, pink is the baseline. The dashed vertical line marks where VOCALoco stops, and the grey area is terrain it refuses.",
+      "finding": "==result:VOCALoco halts at the height where the baseline's success rate starts to fall==.",
+      "originalCaption": "Fig. 7: Success rate of executing policies on terrains from (top) Figure 3.5 and (bottom) Figure 3.6. We perform 100 rollouts per step height and the error bars represent the standard deviation, and plot the success rate across increasing difficulty against the baseline [21]. Stop Activated indicates that our viability module has determined the terrain is unviable and prevented the robot from moving.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.508,
+        "y0": 0.425,
+        "x1": 0.922,
+        "y1": 0.602
+      },
+      "what": "A simulated obstacle course run with five skills.",
+      "howToRead": "From top to bottom: the course, viability per skill, cost per skill, and the skill that runs. All plots share the time axis in seconds.",
+      "finding": "The selector uses the two added skills, climb tall and cross gap, alongside the original three.",
+      "originalCaption": "Fig. 8: Predicted viability, CoT, and final skill to execute on the ANYmal robot on an obstacle course in simulation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F9",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.078,
+        "y0": 0.069,
+        "x1": 0.922,
+        "y1": 0.327
+      },
+      "what": "Real ANYmal-D climbing and descending a three-step staircase.",
+      "howToRead": "Left half is ascent, right half is descent. Rows show camera frames, heightfields, then viability, cost and selected skill over time. Green is walk, orange is ascend, pink is descend.",
+      "finding": "The robot walks on flat ground and switches to the matching stair skill only around the steps.",
+      "originalCaption": "Fig. 9: Real-world deployment of ANYmal-D on a staircase with three 12cm steps. Snapshots 1-3 show ascent and 4-6 show descent. The rows represent (top) raw frames, (middle) extracted heightfields, and (bottom) viability and CoT predictions. Viability remains above threshold at each policy switch, and CoT curves correctly identify the most efficient policy, confirming smooth, reliable transitions.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why select among specialist policies instead of training one?",
+      "kind": "intro",
+      "lead": "End-to-end policies degrade outside their training terrain and are hard to inspect. The paper keeps several specialist policies and learns to judge which one is safe and cheap on the terrain ahead.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Deep reinforcement learning has driven much of the recent progress in legged locomotion on hard terrain. Most of it uses one end-to-end policy, which gives little insight into why the robot acts as it does. Specialist policies are easier to control and examine, but they need a reliable way to switch.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Earlier gait-switching work mostly reacts to base speed on flat or slightly uneven ground. The authors target switching on unstructured terrain, and ==new:replace a learned reinforcement-learning selector with supervised prediction of safety and energy==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do earlier skill-switching methods leave open?",
+      "kind": "related",
+      "lead": "Perceptive policies, traversability estimation and gait switching each cover part of the problem. None of the cited works, according to the authors, predicts both viability and energy per skill from perception to choose a skill on varied terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Perceptive reinforcement learning:** handles difficult terrain, but usually with one policy that is hard to interpret or adapt.\n- **ANYmal Parkour (Hoeller et al.):** also hierarchical, but its high-level selector is itself a reinforcement-learning policy.\n- **Geometric traversability:** simulated rollouts give free labels. VOCALoco uses this idea separately for each policy.\n- **Energy-driven gait switching:** links cost of transport to gait choice, mainly as a function of speed on easy ground.\n- **Shafiee et al.:** study viability as a trigger for gait changes on terrain with consecutive gaps.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The difference claimed here is that ==new:viability and cost are explicit outputs, estimated from perception for each skill==.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Problem Statement and Definitions",
+      "heading": "Choose the cheapest skill among those that are safe",
+      "kind": "background",
+      "lead": "The robot has K policies and a local heightfield, and must pick the most energy-efficient policy among the viable ones. Viability means forward progress without a base collision, which is narrower than a full traversability analysis.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "State and terrain input"
+        },
+        {
+          "type": "text",
+          "md": "The robot state contains joint positions, velocities and torques, base velocities, and a heightfield. The heightfield reaches 2 m forward, 1 m backward and 1 m across at 10 cm spacing, which gives a 31×11 matrix. The rear part covers the ground under the hind legs so that the robot does not get stuck.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The skills may come from reinforcement learning, imitation or trajectory optimization. The method places no restriction on how they were made.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Viability"
+        },
+        {
+          "type": "text",
+          "md": "Viability is the likelihood that a skill moves the robot forward over a fixed horizon without a base collision. The authors avoid the word traversability because they only judge progress over that horizon.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 2
+            },
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Cost of transport"
+        },
+        {
+          "type": "equation",
+          "tex": "c=\\frac{\\sum_{t=0}^{T}\\boldsymbol{\\tau}_t^{\\top}\\dot{\\mathbf{q}}_t\\,\\Delta t}{m g d}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "c",
+              "meaning": "cost of transport"
+            },
+            {
+              "symbol": "T",
+              "meaning": "number of timesteps needed for the task"
+            },
+            {
+              "symbol": "\\boldsymbol{\\tau}_t",
+              "meaning": "joint torques at time t"
+            },
+            {
+              "symbol": "\\dot{\\mathbf{q}}_t",
+              "meaning": "joint velocities at time t"
+            },
+            {
+              "symbol": "\\Delta t",
+              "meaning": "simulation timestep"
+            },
+            {
+              "symbol": "m",
+              "meaning": "mass of the robot"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravity constant"
+            },
+            {
+              "symbol": "d",
+              "meaning": "distance travelled during T"
+            }
+          ],
+          "purpose": "Measures joint energy per unit weight and distance. It provides the training labels for the cost module."
+        },
+        {
+          "type": "text",
+          "md": "==caveat:Each policy is assumed to be energy-efficient on the terrain it was trained on==. The selection by cost relies on this.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Methodology",
+      "heading": "From simulated rollouts to a two-stage skill choice",
+      "kind": "method",
+      "lead": "Rollouts of each policy on random terrain provide labels for viability and cost, and one CNN per policy and quantity learns them. At runtime the selector removes skills below their viability threshold and takes the cheapest one left.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the pipeline: train the skills, roll them out to collect data, train the two modules, then select.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Low-level policies"
+        },
+        {
+          "type": "text",
+          "md": "Three policies are trained with PPO in Legged Gym: walk on flat terrain, ascend stairs and descend stairs.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Data collection"
+        },
+        {
+          "type": "text",
+          "md": "Isaac Gym generates flat and uneven ground, ascending stairs and descending stairs at varying difficulty, as shown in Fig. 3. The robot spawns at a random pose. After 1 second the pose is kept only if the base is near its intended position, the yaw is right and there is no base collision.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "The two labels are collected differently:\n\n- **Viability:** the policy moves at 0.6 m/s over the horizon. Reaching the target within 4 seconds without a base collision is a success. The label is the success rate over N rollouts from the same pose; the value of N is not reported.\n- **Cost of transport:** one rollout per heightfield, measured after the first 0.5 s to leave out acceleration. Rollouts with a base crash are excluded.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The horizon is 1.5 m. A shorter one would describe nearby terrain better but cause too many switches. Heightfield values receive uniform noise from -10 cm to 10 cm, and the centre height is subtracted from all cells.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Learned modules"
+        },
+        {
+          "type": "text",
+          "md": "For each policy, one function maps the heightfield to a viability between 0 and 1, and another maps it to a positive cost. Both are trained as regression problems, so ==new:no reinforcement learning is needed for the high-level choice==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Skill selection"
+        },
+        {
+          "type": "equation",
+          "tex": "k^{*}=\\arg\\min_{k\\,:\\,\\mathcal{V}^{k}(\\mathbf{H})\\ge\\epsilon_{v,k}}\\ \\mathcal{C}^{k}(\\mathbf{H})",
+          "symbols": [
+            {
+              "symbol": "k^{*}",
+              "meaning": "index of the skill to execute"
+            },
+            {
+              "symbol": "\\mathcal{V}^{k}",
+              "meaning": "predicted viability of skill k"
+            },
+            {
+              "symbol": "\\mathcal{C}^{k}",
+              "meaning": "predicted cost of transport of skill k"
+            },
+            {
+              "symbol": "\\mathbf{H}",
+              "meaning": "local heightfield"
+            },
+            {
+              "symbol": "\\epsilon_{v,k}",
+              "meaning": "viability threshold of skill k"
+            }
+          ],
+          "purpose": "Selects the cheapest safe skill. The paper gives this rule in words; the formula is a restatement."
+        },
+        {
+          "type": "text",
+          "md": "Cost of transport is usually a reward term during training. Here ==new:it is predicted at runtime to compare pretrained skills==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "Does it choose well, and does it know when to stop?",
+      "kind": "experiment",
+      "lead": "The predictions follow the measured trends, and the selector refuses stairs on which the baseline fails. Two more skills were added without retraining, and the same setup ran on a real robot, although the hardware evidence is qualitative.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "VOCALoco",
+              "definition": "Three skills (walk, ascend, descend) with one viability CNN and one cost CNN each, six CNNs in total."
+            },
+            {
+              "name": "Baseline",
+              "definition": "The rough-terrain ANYmal-D policy of Rudin et al. (2021). One policy, no risk detection."
+            },
+            {
+              "name": "Module test",
+              "definition": "Ascending and descending stairs in 2.5 cm height increments, 500 samples per step height."
+            },
+            {
+              "name": "System test",
+              "definition": "Flat ground, stairs up or down, then flat ground again, in simulation. 100 rollouts per step height."
+            },
+            {
+              "name": "Success",
+              "definition": "The robot reaches the target. Terrain that VOCALoco refuses is marked Stop Activated."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Empirical viability and cost of transport from simulated rollouts of each policy."
+            },
+            {
+              "name": "Hardware",
+              "definition": "ANYmal-D on a staircase with three steps of around 12 cm, with joystick commands between 0.5 and 0.6 m/s."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Setup"
+        },
+        {
+          "type": "text",
+          "md": "The walking policy trains on 60% flat, 20% discrete and 20% rough terrain. Each stair policy trains on 75% stairs and 25% rough or discrete terrain. Other settings and similar rewards come from the baseline work.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Each CNN has 3 convolutional layers with 4, 8 and 8 channels and 3×3 kernels, one max pooling layer, and 2 fully connected layers of 128 neurons. Only the viability network ends in a sigmoid. Training uses mean-squared error and SGD with learning rate 0.005, momentum 0.9 and 100k samples per network.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "On an NVIDIA 4090, 100K samples take around 4 hours for viability and 12 minutes for cost, and training takes around 12 minutes. With parallel jobs, data collection and training take 8-10 hours in total.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Three details matter at runtime:\n\n- **Occlusion:** hidden cells are filled column by column, from back to front, with the last valid height. Otherwise the viability estimate can become too conservative near the top of stairs.\n- **Thresholds:** 0.95 for walk, 0.925 for ascend and 0.925 for descend. Higher values cause more needless stops, lower values more unsafe attempts.\n- **Smoothing:** the modules run at 50 Hz, and a skill is executed only when the last 10 predictions agree.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Prediction quality"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 compares predicted and measured viability. Viability falls with step height for all skills, and most slowly for the skill made for that staircase. ==caveat:The paper prints no error or calibration metric==, so agreement has to be judged from the curves.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6 shows the cost of transport, which rises with step height. ==result:Walking costs less than the ascend and descend policies on very low steps==, which the authors attribute to lower swing trajectories. This gives the selector a reason to walk whenever walking is safe.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Stairs in simulation"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 compares success rates. ==result:VOCALoco halts at unviable stairs, while the baseline keeps going and gets stuck or crashes==. At 22.5 cm it shows fewer crashes or reaches a 100% success rate, which the authors credit to more robust low-level policies.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "7",
+              "page": 6
+            },
+            {
+              "section": "V-C",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "Success rate near and beyond the stopping height",
+          "columns": [
+            "Task",
+            "Step height",
+            "VOCALoco",
+            "Baseline"
+          ],
+          "rows": [
+            [
+              "Ascent",
+              "22.5 cm",
+              "~0.97 (Fig. 7)",
+              "~0.88 (Fig. 7)"
+            ],
+            [
+              "Ascent",
+              "~25 cm (Fig. 7)",
+              "Stopped",
+              "~0.55 (Fig. 7)"
+            ],
+            [
+              "Ascent",
+              "~30 cm (Fig. 7)",
+              "Stopped",
+              "~0 (Fig. 7)"
+            ],
+            [
+              "Descent",
+              "22.5 cm",
+              "~1.0 (Fig. 7)",
+              "~0.97 (Fig. 7)"
+            ],
+            [
+              "Descent",
+              "~25 cm (Fig. 7)",
+              "Stopped",
+              "~0.87 (Fig. 7)"
+            ],
+            [
+              "Descent",
+              "~30 cm (Fig. 7)",
+              "Stopped",
+              "~0.56 (Fig. 7)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "7",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "Below 22.5 cm both methods succeed almost always. The gain is therefore mainly in refusing hard stairs, not in climbing higher ones. ==caveat:On descent it also refuses steps that the baseline still completes in most rollouts==.",
+          "sources": [
+            {
+              "figure": "7",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Adding skills"
+        },
+        {
+          "type": "text",
+          "md": "The authors add climbing tall obstacles and crossing gaps, each with its own viability and cost networks. ==new:None of the existing networks is retrained==. The robot then completes a simulated course with a wall and a gap of 0.5 meters, as shown in Fig. 8. Success over repeated runs is not reported.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "8",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "V-E",
+          "text": "Real robot"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 9 shows the deployment, with no parameters changed from simulation. On flat ground all skills are viable, so the cheapest one, walk, runs. At the stairs only ascend stays viable and is selected. On the way down, descend is selected on the steps and walk on the flat.",
+          "sources": [
+            {
+              "section": "V-E",
+              "figure": "9",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F9"
+        },
+        {
+          "type": "text",
+          "md": "The switch back to walking happens while the hind legs are still on the last step. The authors saw no failure from this, because the walking policy lifts the hind legs high enough. ==caveat:The number of hardware trials and their success rate are not reported==.",
+          "sources": [
+            {
+              "section": "V-E",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Discrete switching works; blending skills comes next",
+      "kind": "conclusion",
+      "lead": "Predicting viability and cost per skill is enough to switch between specialist policies in simulation and on ANYmal-D. The authors want to replace hard switching with a mixture of policies.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The planned extension is policy mixing, for example with a multi-expert composition approach, to make transitions between skills smoother and more continuous.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Filtering by safety first and then ranking by energy gives a selection rule that can be inspected at runtime.",
+    "Simulated rollouts label viability and cost for any policy, so a selector can be trained with plain supervised regression.",
+    "A viability estimate also tells the robot when no skill is suitable, so it can stop instead of failing.",
+    "One pair of networks per skill makes it possible to add skills without touching the existing ones.",
+    "Small runtime details, such as filling occluded cells and requiring 10 agreeing predictions, support stable switching."
+  ],
+  "limitations": [
+    {
+      "text": "Skills are switched discretely. The authors name policy mixing as future work for smoother transitions.",
+      "by": "author"
+    },
+    {
+      "text": "The only baseline is one general rough-terrain policy. There is no comparison with another skill selector, such as the reinforcement-learning one the paper aims to simplify.",
+      "by": "reading"
+    },
+    {
+      "text": "Energy use of the whole system is never compared with the baseline, and there is no ablation without the cost module, so the efficiency benefit is not quantified.",
+      "by": "reading"
+    },
+    {
+      "text": "Refused stairs are shown as stops and not counted as failures or needless stops. In simulation both tasks stop near 22.5 cm, although Fig. 5 shows the matching skill still about as viable as its threshold at higher steps.",
+      "by": "reading"
+    },
+    {
+      "text": "Hardware evidence in the paper is one staircase with steps of around 12 cm, well below the stopping height, so the stop behaviour is not shown on the real robot.",
+      "by": "reading"
+    },
+    {
+      "text": "Thresholds, horizon and window length are set by hand, and no sensitivity study is reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The Fig. 3 caption calls panel 3 descending stairs and panel 4 ascending stairs, while the captions of Figs. 5 and 6 and Section V-B use Figure 3.3 for ascending and Figure 3.4 for descending.",
+    "Section V-B says the ascend policy crashed in more than 10% of cases at every height on descending stairs, but Fig. 5 (bottom) shows its measured viability near 1 at the lowest steps.",
+    "The heightfield is defined with dimensions h×w in Section III-A and w×h in Section IV-C."
+  ]
+}

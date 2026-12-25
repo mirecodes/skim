@@ -1,0 +1,989 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A legged robot learns what safe ground looks like ==new:only from image patches where its feet have stood, using color and geometry==, and treats everything else as unsafe. Normalizing flow on fixed autoencoder features with RGB, gravity-aligned depth and surface normals ==result:reaches 95.14 AUROC, against 94.51 for the best autoencoder and 89.30 for the best Deep SVDD==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Outdoors, geometry alone misjudges terrain: mud and water look flat, and tall grass looks like an obstacle. Classifiers with a fixed set of classes are overconfident on things they never saw, and collecting examples of unsafe terrain means making the robot fail.",
+    "proposal": "Learn the distribution of terrain the robot has already walked on and flag whatever does not fit. ==new:Training uses only self-supervised positive patches of RGB, depth and surface normals==. The paper compares an autoencoder, Deep SVDD and Real-NVP normalizing flow for this job.",
+    "validation": "The methods are compared after training on 10 000 patches from about 2.5 hours of ANYmal walking, using test patches from one Sun sortie at a different site. A second test starts from only 500 of these patches, adds data from new conditions step by step, and evaluates in sun, twilight, rain, wet and fire conditions. ==result:The best model reaches 95.14 AUROC in Sun, while the same method with RGB only gets 64.34==. ==caveat:The evaluation is offline on patches; no closed-loop navigation is tested==."
+  },
+  "contributions": [
+    "A comparison of autoencoder, Deep SVDD and Real-NVP variants over 13 sensor modality combinations, on ==new:self-supervised data from a walking robot==.",
+    "A detector that ==new:trains the feature embedding directly by maximizing the log-likelihood of a normalizing flow==. In the tests, fixing the pretrained embedding works better with most inputs.",
+    "A test of how the detector improves as patches from new weather and light conditions are added.",
+    "A public release of the dataset and code."
+  ],
+  "terms": [
+    {
+      "term": "Anomaly detection",
+      "definition": "Learning what normal data look like and flagging samples that do not fit. Here normal means terrain the robot has stepped on."
+    },
+    {
+      "term": "Positive sample",
+      "definition": "A 32 × 32 image patch of traversable terrain. A false positive is therefore unsafe terrain that is called safe."
+    },
+    {
+      "term": "AUROC",
+      "definition": "Area under the curve of true-positive rate against false-positive rate, over all thresholds. The paper prints it on a scale of 0 to 100."
+    },
+    {
+      "term": "TPR @ 5% FPR",
+      "definition": "Share of safe patches accepted when the threshold lets 5% of unsafe patches through. The authors see it as a good operating point for navigation."
+    },
+    {
+      "term": "Deep SVDD",
+      "definition": "A network trained to map all normal samples close to one fixed center in feature space. Distance from the center is the anomaly score."
+    },
+    {
+      "term": "Normalizing flow, Real-NVP",
+      "definition": "An invertible network that maps an unknown distribution to a simple one, so that the exact likelihood of a sample can be computed. Real-NVP uses only scaling and translation steps."
+    },
+    {
+      "term": "Fixed Features",
+      "definition": "The feature encoder is pretrained as part of an autoencoder and then frozen. Only the flow is trained afterwards."
+    },
+    {
+      "term": "Modalities RGB, D, G, N, A",
+      "definition": "RGB: color. D: raw depth. G: gravity-aligned depth. N: gravity-aligned surface normals. A: angle of the surface normal."
+    },
+    {
+      "term": "Sortie",
+      "definition": "One recording run of the robot along the test path under one condition."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.066,
+        "x1": 0.925,
+        "y1": 0.219
+      },
+      "what": "The pipeline from multi-modal image to a safe or unsafe decision.",
+      "howToRead": "Read left to right: multi-modal input, feature generator, distribution of traversed terrain in feature space, then the normalizing flow. Samples inside the distribution are safe and those outside are unsafe.",
+      "finding": "The flow turns the irregular cloud of safe features into a simple distribution, so an exact likelihood can serve as the score.",
+      "originalCaption": "Fig. 2: Multi-modal input images are projected into a feature space to form a distribution of safe terrain features. Normalizing flow is used to transform this distribution and facilitate exact likelihood computation.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.067,
+        "x1": 0.493,
+        "y1": 0.194
+      },
+      "what": "Test AUROC and training loss over 150 epochs for the three Real-NVP training schemes.",
+      "howToRead": "Left is AUROC on the test set, right is the training loss; both use epochs on the horizontal axis. Blue is no pretraining, green is pretrained, red is pretrained with a fixed feature generator. Compare the order of the curves in the two panels.",
+      "finding": "The red scheme has the highest loss and also the highest AUROC. ==caveat:A better fit to the training data does not mean better detection==.",
+      "originalCaption": "Fig. 3: Training curves of NVP methods show that high likelihood of the training distribution does not correlate to high discriminative performance on the test set. Blue - No Pretraining, Green - Pretrained, Red - Pretrained + fixed feature generator",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.068,
+        "x1": 0.494,
+        "y1": 0.529
+      },
+      "what": "Camera images next to the anomaly masks of the best model in four scenes.",
+      "howToRead": "Left column is the RGB image, right column the mask. Green is classified as safe and red as anomalous. Rows are concrete in sun, grass in sun, reflections in rain, and fire.",
+      "finding": "The wall, the taller plants, the reflections on wet ground and the fire are marked red, while most plain ground stays green.",
+      "originalCaption": "Fig. 4: Qualitative results of anomaly detection in different environments. (a)+(b) Depth information helps to classify an ambiguous texture as obstacle. (c)+(d) While short grass is present in the training set, taller vegetation is not and gets classified as outlier. (e)+(f) Specular reflections which are not in the training set are classified as outliers. (g)+(f) Fire as an unknown obstacle is clearly identified.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.303,
+        "x1": 0.925,
+        "y1": 0.662
+      },
+      "what": "ROC curves in five conditions as training data are added step by step.",
+      "howToRead": "Each panel is one test condition, with false-positive rate on the horizontal axis and true-positive rate on the vertical axis. Darker blue means more training data. The dashed line marks 5% FPR. Compare where the curves cross it.",
+      "finding": "The curves move up and left with more data in Sun, Twilight, Rain and Wet. Fire is already near its best with the base set.",
+      "originalCaption": "Fig. 5: ROC curves for NVP Fixed Features RGB+D on test sets trained with incrementally more data. The 5%FPR threshold is indicates by a dashed grey line. The curves shift towards the left with more data, which implies improved performance at low false-positive rates. Note that a low false-positive rate is our desired operating domain as false positives can cause catastrophic failure.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why learn only from terrain that was safe?",
+      "kind": "intro",
+      "lead": "Outdoor terrain cannot be judged from geometry alone, and examples of unsafe terrain are dangerous to collect and never complete. The paper therefore models safe terrain and treats anything unfamiliar as unsafe.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Natural ground is often not rigid, which breaks two usual assumptions:\n\n- Flat does not mean safe. Deep sand, mud and water look flat but can end a mission.\n- Geometry does not mean obstacle. A robot can push through grass and small bushes.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The robot therefore needs semantic information as well. Manual labels scale badly, and people often misjudge what a given robot can cross. Self-supervision from robot experience gives many safe examples, but unsafe examples would require provoking failures and would still not cover every hazard.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Anomaly detection needs only the safe examples. Earlier uses in navigation relied on extra classifiers, assumed constant terrain appearance or ignored geometry. This work ==new:relies on anomaly detection alone and combines appearance with geometry==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What do existing traversability methods miss?",
+      "kind": "related",
+      "lead": "Geometric methods fail on compliant terrain, and semantic methods with fixed classes fail on unfamiliar scenes. Earlier anomaly detection for navigation was limited in scope or in its assumptions.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors group earlier work as follows:\n\n- **Geometric maps** work well in man-made places but do not capture compliant terrain.\n- **Semantic segmentation** works close to its training domain. Weather alone can change how a class looks.\n- **Weakly and self-supervised traversability** reduces labeling but keeps binary classification with fixed classes, which is overconfident on unfamiliar data.\n- **Anomaly detection for navigation** exists for indoor, planetary and agricultural use, with a reduced scope, an additional binary classifier or an assumed consistent appearance, respectively.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors' previous work predicted terrain properties from images using footholds as labels. It did not say whether the terrain can be crossed at all, and this paper adds that missing part.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "From footholds to a safe or unsafe image mask",
+      "kind": "method",
+      "lead": "Patches around past footholds train a shared encoder and one of three anomaly scores. The networks are fully convolutional, so the same model then produces a mask for a whole image, which is projected to 3D for planning.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Data collection"
+        },
+        {
+          "type": "text",
+          "md": "ANYmal is teleoperated while a camera records images and the robot records where its feet touch the ground. Visual SLAM puts camera poses and footholds into one frame. All footholds are then projected into all images, and the patches at these points become positive training samples without manual labels. The basic pipeline comes from the authors' earlier work.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Shared encoder"
+        },
+        {
+          "type": "text",
+          "md": "All methods use the same encoder. It has three convolution blocks with kernel size 5 and leaky ReLU. The first two end in max pooling of size 2, and the last ends in a convolution with kernel size 1. Channels go from the input depth to 32, 64, 128 and 128. On a full image the output has about a quarter of the input width and height, with one feature vector per cell. A threshold on the anomaly score gives the class.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 2
+            },
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B1",
+          "text": "Score 1: autoencoder"
+        },
+        {
+          "type": "text",
+          "md": "A decoder rebuilds the patch from the low-dimensional feature vector. It is expected to rebuild familiar terrain well and unfamiliar terrain badly, so the reconstruction error is both the loss and the score.",
+          "sources": [
+            {
+              "section": "III-B1",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{AE}(y)=C_{AE}(y)=\\frac{1}{n}\\sum_{n}\\left(f'(y)-x\\right)^2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "input image patch"
+            },
+            {
+              "symbol": "y",
+              "meaning": "feature vector from the encoder, y = f(x)"
+            },
+            {
+              "symbol": "f'",
+              "meaning": "decoder network"
+            },
+            {
+              "symbol": "n",
+              "meaning": "number of elements averaged over (not defined explicitly in the paper)"
+            },
+            {
+              "symbol": "L_{AE}, C_{AE}",
+              "meaning": "training loss and anomaly score"
+            }
+          ],
+          "purpose": "Scores a patch by how badly it is reconstructed in image space."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B2",
+          "text": "Score 2: Deep SVDD"
+        },
+        {
+          "type": "text",
+          "md": "The encoder is trained to place all safe patches near a fixed center, which is set by a first forward pass of the untrained network. The hard version minimizes the squared distance to the center. The soft version also learns a radius and penalizes samples outside it. Both use the squared distance to the center as the score.",
+          "sources": [
+            {
+              "section": "III-B2",
+              "equation": "2-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{Soft}(y)=R^2+\\frac{1}{\\nu}\\max\\{0,\\lVert y-c\\rVert_2^2-R^2\\},\\qquad L_{Hard}(y)=C_{SVDD}=\\lVert y-c\\rVert_2^2",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "y",
+              "meaning": "feature vector of a patch"
+            },
+            {
+              "symbol": "c",
+              "meaning": "fixed, non-zero center of the hypersphere"
+            },
+            {
+              "symbol": "R",
+              "meaning": "radius of the hypersphere, learned with the encoder"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "weight of the penalty for samples outside the sphere (not defined in the paper)"
+            },
+            {
+              "symbol": "C_{SVDD}",
+              "meaning": "anomaly score for both versions"
+            }
+          ],
+          "purpose": "Pulls safe terrain into one compact ball, so that distance from its center signals an anomaly."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B3",
+          "text": "Score 3: embedding and Real-NVP"
+        },
+        {
+          "type": "text",
+          "md": "Flows on raw images would need deep models and much data. The authors therefore run the flow on the encoder's low-dimensional features, as shown in Fig. 2. ==new:Encoder and flow can be trained together by maximizing the log-likelihood of safe terrain==. The flow has 6 affine coupling layers, with scaling and translation computed by an MLP with two hidden layers.",
+          "sources": [
+            {
+              "section": "III-B3",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III-B3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "L_{NVP}(y)=C_{NVP}(y)=-\\log\\left(p_Z(g(y))\\right)-\\log\\left(\\left|\\det\\frac{\\partial g(y)}{\\partial y^T}\\right|\\right)",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "y",
+              "meaning": "feature vector of a patch"
+            },
+            {
+              "symbol": "g",
+              "meaning": "invertible flow that maps y to z of the same dimension"
+            },
+            {
+              "symbol": "p_Z",
+              "meaning": "chosen prior distribution on z whose log-likelihood is easy to compute"
+            },
+            {
+              "symbol": "\\det\\,\\partial g/\\partial y^T",
+              "meaning": "determinant of the Jacobian of the flow; in Real-NVP its log is a sum of the scaling factors"
+            },
+            {
+              "symbol": "L_{NVP}, C_{NVP}",
+              "meaning": "training loss and anomaly score"
+            }
+          ],
+          "purpose": "Gives the exact negative log-likelihood of a patch under the learned distribution of safe terrain. It is both the loss and the score."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Input modalities"
+        },
+        {
+          "type": "text",
+          "md": "Besides RGB and raw depth, three inputs are derived from depth and the robot's orientation: gravity-aligned depth, gravity-aligned surface normals, and the angle of the normal. Infrared is not used because it differs between camera models. For depth and normals, the two horizontal axes are merged into one value.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "7-9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p=R_{oc}\\,K^{-1}\\begin{bmatrix}u\\\\v\\\\1\\end{bmatrix}d,\\qquad d_g=\\begin{bmatrix}\\sqrt{p_x^2+p_y^2}\\\\p_z\\end{bmatrix},\\qquad n_g=\\begin{bmatrix}\\sqrt{n_x^2+n_y^2}\\\\n_z\\end{bmatrix}",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "u, v",
+              "meaning": "pixel coordinates"
+            },
+            {
+              "symbol": "d",
+              "meaning": "depth at that pixel"
+            },
+            {
+              "symbol": "K",
+              "meaning": "camera intrinsics"
+            },
+            {
+              "symbol": "R_{oc}",
+              "meaning": "camera orientation in the gravity-aligned odometry frame, from the state estimator"
+            },
+            {
+              "symbol": "p",
+              "meaning": "3D point after rotation, with components p_x, p_y, p_z"
+            },
+            {
+              "symbol": "d_g",
+              "meaning": "gravity-aligned depth: horizontal and vertical distance"
+            },
+            {
+              "symbol": "n_g",
+              "meaning": "gravity-aligned normal: horizontal and vertical part of the surface normal n"
+            }
+          ],
+          "purpose": "Expresses geometry relative to gravity instead of the camera. The angle A is the arctangent of the vertical over the horizontal part of the normal."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Output and use in navigation"
+        },
+        {
+          "type": "text",
+          "md": "The network gives an anomaly mask for the full image. The depth channel projects the mask to 3D points, which are collected in a 2D grid map for path planning. ==caveat:This step is only outlined; the paper reports no planning or navigation result==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Which score and which sensors separate safe from unsafe terrain?",
+      "kind": "experiment",
+      "lead": "Real-NVP on fixed pretrained features with RGB, gravity-aligned depth and normals gives the best AUROC, though the autoencoder with normals comes close. Adding a few hundred patches from new conditions raises performance in all five, most of all in rain.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A, IV-B",
+          "text": "Setup"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Autoencoder",
+              "definition": "Reconstruction error as the score."
+            },
+            {
+              "name": "SVDD Soft, SVDD Hard",
+              "definition": "Deep SVDD with a learned radius or with plain distance. Each starts from random weights (No Pretraining) or from autoencoder weights (Pretrained)."
+            },
+            {
+              "name": "NVP",
+              "definition": "Real-NVP on encoder features: No Pretraining, Pretrained, or Fixed Features, where the pretrained encoder is frozen."
+            },
+            {
+              "name": "Training data",
+              "definition": "10 000 positive patches of 32 × 32 pixels from about 2.5 hours of walking in a park, a forest and farmland, sunny or overcast. Camera: Realsense ZR300."
+            },
+            {
+              "name": "Test data",
+              "definition": "A search-and-rescue training site, recorded with a Realsense D435. Around 500 positive and negative patches per sortie."
+            },
+            {
+              "name": "Conditions",
+              "definition": "Sun, Twilight, Rain, Wet (sunlit ground after rain) and Fire (sunlight with a controlled fire in view). Sun and Twilight have two sorties, Rain has a shorter second one, Wet and Fire have one."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Safe: patches at real footholds. Unsafe: 500 patches per sortie labeled by hand, used only for evaluation."
+            },
+            {
+              "name": "Metrics",
+              "definition": "AUROC, and the true-positive rate at 5% false-positive rate."
+            },
+            {
+              "name": "Training",
+              "definition": "350 epochs of autoencoder pretraining where used, then 150 epochs. Adam, learning rate 1e-4, same hyperparameters as the original Deep SVDD paper."
+            }
+          ],
+          "source": {
+            "section": "IV-A, IV-B",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Methods and modalities"
+        },
+        {
+          "type": "results",
+          "title": "AUROC in Sun, mean ± standard deviation over 10 runs",
+          "columns": [
+            "Input",
+            "Autoencoder",
+            "SVDD Soft, no pretraining",
+            "SVDD Hard, no pretraining",
+            "SVDD Soft, pretrained",
+            "SVDD Hard, pretrained",
+            "NVP, no pretraining",
+            "NVP, pretrained",
+            "NVP, fixed features"
+          ],
+          "rows": [
+            [
+              "RGB",
+              "38.97±0.39",
+              "18.55±2.85",
+              "58.46±12.89",
+              "60.09±6.14",
+              "70.57±3.95",
+              "73.52±0.85",
+              "76.16±2.95",
+              "64.34±0.68"
+            ],
+            [
+              "D",
+              "76.07±0.30",
+              "80.04±1.88",
+              "79.72±2.38",
+              "48.89±6.42",
+              "78.67±2.02",
+              "77.69±2.46",
+              "31.14±0.93",
+              "81.41±0.05"
+            ],
+            [
+              "RGB+D",
+              "63.92±0.73",
+              "47.87±7.03",
+              "50.40±8.41",
+              "51.96±17.67",
+              "71.79±4.09",
+              "72.35±3.02",
+              "74.84±3.48",
+              "84.64±0.21"
+            ],
+            [
+              "RGB+G",
+              "68.44±0.29",
+              "59.58±5.39",
+              "70.77±13.20",
+              "41.57±27.75",
+              "74.64±4.56",
+              "85.69±1.43",
+              "83.12±3.21",
+              "87.12±0.85"
+            ],
+            [
+              "RGB+N",
+              "92.92±0.20",
+              "60.63±30.35",
+              "43.39±6.22",
+              "40.00±3.41",
+              "53.44±9.55",
+              "86.45±0.86",
+              "45.04±13.28",
+              "93.12±1.00"
+            ],
+            [
+              "RGB+A",
+              "67.79±0.08",
+              "20.27±7.26",
+              "63.17±6.89",
+              "36.09±33.44",
+              "69.44±4.81",
+              "90.06±1.10",
+              "68.43±12.04",
+              "87.69±0.14"
+            ],
+            [
+              "D+N",
+              "92.81±0.09",
+              "75.40±24.53",
+              "57.76±7.20",
+              "89.30±1.50",
+              "62.27±10.90",
+              "83.93±1.18",
+              "49.72±10.93",
+              "90.08±0.97"
+            ],
+            [
+              "D+A",
+              "79.91±0.11",
+              "80.63±2.55",
+              "61.91±0.56",
+              "49.43±1.47",
+              "70.10±3.59",
+              "77.44±0.71",
+              "55.69±2.78",
+              "84.12±0.57"
+            ],
+            [
+              "G+A",
+              "80.72±0.17",
+              "56.94±21.08",
+              "71.07±7.44",
+              "52.79±20.09",
+              "78.53±7.80",
+              "87.47±0.42",
+              "80.14±1.45",
+              "86.29±0.84"
+            ],
+            [
+              "RGB+D+N",
+              "94.17±0.27",
+              "44.28±21.54",
+              "51.99±2.13",
+              "52.48±5.61",
+              "54.28±5.62",
+              "85.50±2.28",
+              "46.29±14.02",
+              "94.99±0.41"
+            ],
+            [
+              "RGB+D+A",
+              "76.19±0.44",
+              "44.13±12.67",
+              "55.39±14.01",
+              "41.16±20.11",
+              "69.45±5.57",
+              "89.45±1.23",
+              "82.16±3.77",
+              "90.11±0.71"
+            ],
+            [
+              "RGB+G+N",
+              "94.51±0.04",
+              "38.95±35.13",
+              "61.76±4.43",
+              "38.35±10.48",
+              "62.28±3.63",
+              "87.53±2.10",
+              "50.42±11.81",
+              "95.14±1.47"
+            ],
+            [
+              "RGB+G+A",
+              "78.77±0.54",
+              "58.44±10.18",
+              "73.67±9.14",
+              "33.76±28.66",
+              "75.25±5.44",
+              "92.85±0.26",
+              "80.06±2.36",
+              "91.60±0.16"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 11,
+              "col": 8,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "**Methods.** ==result:NVP with fixed features beats the autoencoder on 12 of 13 inputs and Deep SVDD on all but RGB alone==. The authors explain that SVDD assumes a single compact cluster and may ignore some modalities, while a flow can model any distribution. ==caveat:With RGB+G+N the lead over the autoencoder is 0.63, less than one standard deviation of NVP==.",
+          "sources": [
+            {
+              "section": "IV-C1",
+              "table": "I",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Pretraining.** ==caveat:Pretraining without freezing the encoder is unreliable: AUROC falls to 50.42 with RGB+G+N==. Fig. 3 shows why the loss does not reveal this. The fixed-feature model ends with the highest loss but the best AUROC, ~0.96 (Fig. 3), while the pretrained unfrozen model drops to ~0.33 (Fig. 3). The authors assume that a trainable encoder drops parts of the true distribution because a simpler one is easier to fit.",
+          "sources": [
+            {
+              "section": "IV-C1",
+              "figure": "3",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "**Geometry.** Surface normals help far more than depth in any form. For NVP with fixed features, ==result:RGB+N reaches 93.12, against 84.64 with raw depth and 87.12 with gravity-aligned depth==. The convolution layers seem unable to work out normals from depth by themselves. The normal angle, common in analytical methods, helps less and reaches 87.69.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**Color.** RGB alone is weak because concrete walls and asphalt have almost the same texture. Added to geometry, it helps to tell grass from rigid obstacles and fills in where depth is missing. For NVP with fixed features, ==result:adding RGB to D+N raises AUROC from 90.08 to 94.99==.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows masks from the best model. It flags a wall that looks like the road, a fire it has never seen, and reflections on wet ground. ==caveat:Taller vegetation is also flagged because the training set contains only short grass==: the detector reports what is unfamiliar, which is not always unsafe.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Adding data from new conditions"
+        },
+        {
+          "type": "text",
+          "md": "This test uses NVP with fixed features and RGB+D, without the derived geometry. The base set is cut from 10 000 to 500 patches. Then 500 patches each from one Sun, one Twilight and one Rain sortie are added in turn. The other sortie of each condition is the test set, and Wet and Fire are only ever tested. Training lasts 10 epochs.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "AUROC as training data accumulate, NVP fixed features with RGB+D",
+          "columns": [
+            "Test condition",
+            "Base (500)",
+            "+Sun",
+            "+Twilight",
+            "+Rain"
+          ],
+          "rows": [
+            [
+              "Sun",
+              "83.12",
+              "84.94",
+              "87.99",
+              "88.91"
+            ],
+            [
+              "Twilight",
+              "86.83",
+              "88.86",
+              "93.64",
+              "95.10"
+            ],
+            [
+              "Rain",
+              "62.79",
+              "69.90",
+              "82.69",
+              "88.30"
+            ],
+            [
+              "Wet",
+              "72.99",
+              "75.23",
+              "78.68",
+              "80.61"
+            ],
+            [
+              "Fire",
+              "95.98",
+              "96.14",
+              "95.93",
+              "96.89"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Rain gains the most, from 62.79 to 88.30 AUROC==. Sun also ends at 88.91, above the 84.64 obtained with the full 10 000 patches in Table I. ==caveat:Wet, a condition with no training data of its own, stays lowest at 80.61==. Fire is easy from the start because bright flames and black smoke dominate the unsafe patches.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            },
+            {
+              "figure": "5",
+              "page": 8
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 shows the effect at the operating point that matters for safety. In Rain, ==result:TPR @ 5% FPR rises from ~5% (Fig. 5) to ~53% (Fig. 5)==. In Sun it ends at ~57% (Fig. 5), against a printed 43% with the full base set. Twilight and Rain data help this measure more than Sun data, even when testing in Sun. ==caveat:At this strict threshold, much safe terrain in Sun, Rain and Wet is still rejected==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 6
+            },
+            {
+              "figure": "5",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Inference time"
+        },
+        {
+          "type": "results",
+          "title": "Inference on an Nvidia Jetson Xavier (15W mode), RGB+G+N, 848 × 480 input",
+          "columns": [
+            "Quantity",
+            "Autoencoder",
+            "SVDD",
+            "Real-NVP"
+          ],
+          "rows": [
+            [
+              "Time [ms]",
+              "9.4",
+              "4.6",
+              "42.9"
+            ],
+            [
+              "Rate [Hz]",
+              "106.1",
+              "216.6",
+              "23.3"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "All three run in real time on mobile hardware. ==caveat:Real-NVP takes 42.9 ms, more than four times the 9.4 ms of the autoencoder==. The paper does not say whether computing the surface normals is included.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "Safe terrain alone is enough to train on, but failures could sharpen the limit",
+      "kind": "conclusion",
+      "lead": "The authors conclude that a feature embedding with normalizing flow detects unknown obstacles in varied conditions and improves as data are added. Color, depth and surface normals together work best.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors name three next steps:\n\n- Active exploration, so that the robot collects new data and widens its operating range by itself.\n- Using rare failure experiences to sharpen the decision boundary in ambiguous places.\n- A larger receptive field, to reason about scenes with translucent and reflective objects.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Footholds projected into camera images give free positive labels, and positives alone can train a useful traversability detector.",
+    "Feed surface normals explicitly. The network did not recover them from depth, and they brought the largest gain.",
+    "With a flow on learned features, freeze the pretrained encoder. Training both together can improve the likelihood and harm detection.",
+    "An autoencoder with surface normals is a strong, simple alternative: 94.51 AUROC at 9.4 ms, against 95.14 at 42.9 ms.",
+    "A few hundred patches from varied weather and light can be worth more than thousands from similar conditions."
+  ],
+  "limitations": [
+    {
+      "text": "Only safe terrain is used for training, so the boundary can be unclear in ambiguous places. The authors suggest adding sparse failure experiences.",
+      "by": "author"
+    },
+    {
+      "text": "The receptive field is small, which limits reasoning about translucent and reflective objects.",
+      "by": "author"
+    },
+    {
+      "text": "No closed-loop navigation is evaluated. The claim of safe navigation rests on offline patch classification and four example images.",
+      "by": "reading"
+    },
+    {
+      "text": "The main comparison uses a single Sun sortie from one site, with around 500 patches per class. The best input set, RGB+G+N, is not tested numerically in the other conditions.",
+      "by": "reading"
+    },
+    {
+      "text": "There is no supervised classifier or purely geometric traversability method as a baseline, although the paper argues against both.",
+      "by": "reading"
+    },
+    {
+      "text": "Unsafe patches are chosen and labeled by hand, so AUROC depends on that choice. It also hides the strict operating point, where TPR was only 43% in Sun with the full base set.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-C says RGB alone is worse than any combination with geometry. Table I shows this for the autoencoder and NVP with fixed features, but not for several others. For example, pretrained NVP scores 76.16 with RGB and 45.04 with RGB+N.",
+    "Section IV-C says adding RGB improves any geometric combination. For the autoencoder it lowers D from 76.07 to 63.92, D+A from 79.91 to 76.19 and G+A from 80.72 to 78.77.",
+    "Section IV-C says the Real-NVP approaches clearly outperform the autoencoder. In Table I the autoencoder beats both NVP variants without fixed features on every input that contains surface normals.",
+    "Section IV-D reports an increase for all conditions with more data, but Fire drops from 96.14 to 95.93 when Twilight data are added, slightly below the base value of 95.98.",
+    "The abstract and conclusion name RGB, depth and surface normals as the best input. The bold entry in Table I uses gravity-aligned depth (95.14); raw depth gives 94.99.",
+    "The Fig. 4 caption refers to the fire pair as (g)+(f); the panels are (g) and (h).",
+    "Section III calls the decision criterion the log-likelihood, but Eq. 6 sets it equal to the loss, which is the negative log-likelihood."
+  ]
+}

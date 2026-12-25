@@ -1,0 +1,658 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "DreamRiser는 넘어진 사족보행 로봇을 다시 일으켜 세우는 단일 학습 정책이며 ==new:고유수용 감각만으로 추정한 지형 정보==를 사용한다. 시뮬레이션에서 ==result:레벨 5 계단의 성공률은 ~81%(Fig. 2)로 이 추정을 쓰지 않는 정책의 ~51%(Fig. 2)보다 높다==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "사족보행 로봇은 아무도 바로 세워 줄 수 없는 어수선한 장소에서 여전히 넘어진다. 기존의 학습 기반 복구 컨트롤러는 대체로 평평한 바닥을 대상으로 설계되고 시연되었으며 계단, 경사면, 물건 더미는 다루지 않았다.",
+    "proposal": "저자들은 보행 컨트롤러 DreamWaQ의 암묵적 지형 추정을 넘어짐 복구에 가져온다. ==new:하나의 정책이 추정된 몸체 속도와 잠재 지형 벡터를 입력으로 받으며==, 몸체가 곧게 서는 것뿐 아니라 발이 지면에 닿는 것에도 보상을 받는다.",
+    "validation": "네 가지 시뮬레이션 지형을 열 단계 난이도로 나누어 일반 RL 베이스라인과 비교하고 Unitree A1과 Go1 로봇에서 실행한다. ==result:난이도 레벨 5 이상에서 계단, 경사면, 블록 지형 모두 베이스라인보다 높은 성공률을 유지한다==. ==caveat:실물 실험은 스냅샷으로만 제시되며 시행 횟수와 성공률은 없다==."
+  },
+  "contributions": [
+    "==new:지형 센서 없이 지형에 맞게 동작을 조정하는== 복구 정책 프레임워크이며 계단, 경사면, 블록, 거친 지면을 다룬다.",
+    "==new:몸체가 곧게 서는 것에 더해 모든 발이 지면에 닿을 것을 요구하는== 복구의 정의.",
+    "열 단계 난이도의 시뮬레이션과 하중 유무를 포함한 실제 로봇에서의 평가."
+  ],
+  "terms": [
+    {
+      "term": "DreamRiser",
+      "definition": "복구 정책을 학습하는 제안 프레임워크이다. 정책 네트워크, 가치 네트워크, CENet을 함께 학습한다."
+    },
+    {
+      "term": "DreamWaQ",
+      "definition": "같은 연구 그룹의 이전 보행 컨트롤러이다. 고유수용 감각으로 지형 특성을 암묵적으로 추론하며 DreamRiser의 기반이 된다."
+    },
+    {
+      "term": "CENet",
+      "definition": "Context-aided estimator network이다. 변분 추론으로 몸체 속도와 주변 지형을 나타내는 잠재 상태를 추정한다."
+    },
+    {
+      "term": "Implicit terrain imagination",
+      "definition": "지형을 명시적 지도가 아니라 고유수용 감각에서 추론한 학습된 잠재 벡터로 표현하는 방식이다."
+    },
+    {
+      "term": "Asymmetric actor-critic",
+      "definition": "가치 네트워크가 정책에는 주어지지 않는 시뮬레이터의 특권 정보를 보는 학습 구성이다."
+    },
+    {
+      "term": "Baseline",
+      "definition": "CENet과 asymmetric actor-critic 없이 기본적인 end-to-end RL로 학습한 정책이다. 논문은 이를 Lee et al. (2019)로 인용한다."
+    },
+    {
+      "term": "Success rate",
+      "definition": "시뮬레이션 로봇 중 5초 안에 안정적으로 곧게 선 자세에 도달한 로봇의 비율이다."
+    },
+    {
+      "term": "t-SNE",
+      "definition": "고차원 벡터를 2차원으로 투영해 보여 주는 방법이다. 군집 사이의 거리는 정성적인 단서일 뿐이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "result",
+      "page": 3,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.062,
+        "x1": 0.915,
+        "y1": 0.211
+      },
+      "what": "DreamRiser와 베이스라인의 난이도 레벨별 복구 성공률.",
+      "howToRead": "왼쪽 패널은 DreamRiser이고 오른쪽 패널은 베이스라인이다. x축은 1에서 10까지의 난이도이고 y축은 퍼센트 단위의 성공률이다. 각 선은 지형 하나를 나타내며 열 개 시드에 대한 표준편차가 음영으로 표시된다. 두 패널의 y축이 맞지 않으므로 높이가 아니라 값을 비교해야 한다.",
+      "finding": "==result:DreamRiser는 모든 지형에서 레벨 6 근처까지 높게 유지되지만 베이스라인은 경사면과 계단에서 일찍 떨어지고 discrete 지형에서는 레벨 4 이후 떨어진다==. DreamRiser는 모든 지형에서 레벨 8 이후 급격히 떨어지며 베이스라인도 rough 지형에서 그렇다.",
+      "originalCaption": "Fig. 2: Recovery success rate on different environments. The lines indicate mean of the success rates, while shaded regions indicate the standard deviation of the success rates from ten random seeds.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "scene",
+      "page": 4,
+      "crop": {
+        "x0": 0.118,
+        "y0": 0.063,
+        "x1": 0.87,
+        "y1": 0.495
+      },
+      "what": "다섯 가지 환경에서 실제 로봇이 복구하는 스냅샷.",
+      "howToRead": "각 행은 하나의 실험이며 시간은 왼쪽에서 오른쪽으로 흐른다. 행은 (a) 스펀지, (b) 불규칙한 요철, (c) 상자 더미, (d)와 (e) 등에 하중을 실은 경우이다. 빨간 상자는 저자들이 적응적이라고 부르는 다리 동작을 표시한다. 녹색 점은 로봇의 왼쪽을, 주황색 점은 오른쪽을 나타낸다.",
+      "finding": "다리 동작은 환경마다 다르다. (a)와 (b)에서는 고관절을 넓게 벌리고 (c)에서는 다리를 접었다가 휘두르며 (d)와 (e)에서는 다리를 조금만 움직인다.",
+      "originalCaption": "Fig. 3: Recovery motion using the policy learned with DreamRiser. Red boxes in the snapshots highlight the adaptive recovery motion. The recovery controller enabled the robot to recover its pose in various terrains such as (a) sponge, (b) irregular bumps, (c) piles of boxes, and (d)-(e) with payloads on top of the robot. The recovery motion is not limited to a single predefined motion but instead allows for adaptive and dynamic adjustments by quickly assessing the terrain properties.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.51,
+        "y0": 0.566,
+        "x1": 0.915,
+        "y1": 0.725
+      },
+      "what": "복구 중 기록한 잠재 상태의 2차원 t-SNE 투영.",
+      "howToRead": "왼쪽은 DreamRiser이고 오른쪽은 베이스라인이다. 각 점은 잠재 상태 하나이며 표면에 따라 색이 다르다. 빨강은 단단한 바닥, 파랑은 스펀지, 초록은 잔디밭, 주황은 플라스틱 상자이다. 색이 분리되는지를 보면 된다.",
+      "finding": "DreamRiser에서는 대부분의 플라스틱 상자 점이 나머지와 멀리 떨어진 별도의 군집을 이루고 단단한 바닥, 스펀지, 잔디는 대체로 서로 가깝다. 베이스라인에서는 단단한 바닥 점이 하나의 호를 따라 놓이고 다른 색은 그 주변과 아래에 흩어져 섞여 있다.",
+      "originalCaption": "Fig. 4: Two–dimensional t-SNE plot for qualitative embedding analysis of our proposed DreamRiser and baseline approach. Latent embeddings from DreamRiser have better disentanglement than the baseline, as shown by more distinct cluster points in the plot.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "거친 지형에서 일어서는 문제는 왜 아직 풀리지 않았는가?",
+      "kind": "intro",
+      "lead": "학습 기반 보행 컨트롤러는 견고하지만 여전히 넘어지며 알려진 복구 컨트롤러는 평평한 바닥용으로 만들어졌다. 논문은 지형을 암묵적으로 감지하는 단일 복구 정책을 제안한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "사족보행 로봇은 외진 장소에서 점검과 탐사에 쓰인다. 매우 어수선한 환경에서 완벽한 성공률은 불가능하므로 로봇은 스스로 빠르게 일어날 수 있어야 한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기존의 학습 기반 복구 컨트롤러 두 가지를 다룬다.\n\n- Lee et al. (2019)는 몸 뒤집기와 일어서기를 별도 정책으로 나눈 계층 구조를 쓴다. 평평한 실험실 바닥에서만 시험되었다.\n- Smith et al. (2022)는 모션 모방으로 학습한 단일 정책을 실제 환경에서 보행을 미세 조정하는 동안의 리셋 단계로 쓴다. 비교적 평평한 표면에서 주로 작동한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "DreamRiser는 이 공백을 메우려는 방법이다. 저자들의 보행 프레임워크 DreamWaQ를 확장하여 ==new:복구 정책이 넘어진 로봇 주변 지형을 암묵적으로 인지하도록 한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology of DreamRiser",
+      "heading": "로봇 자신의 몸 신호로 지형을 추론하는 단일 정책",
+      "kind": "method",
+      "lead": "정책은 고유수용 감각, 추정 속도, 잠재 지형 벡터를 열두 개의 관절 목표로 변환한다. 특권 지형 데이터를 쓰는 가치 네트워크와 발 접촉 보상이 학습을 형성한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A, II-B",
+          "text": "과제: 로봇은 언제 복구된 것으로 보는가?"
+        },
+        {
+          "type": "text",
+          "md": "문제는 부분 관측 마르코프 결정 과정으로 모델링한다. 목표는 어떤 보행 컨트롤러든 이어받을 수 있는 상태이다. 두 조건이 이를 정의한다. 모든 발이 지면에 닿아야 하고 몸체가 곧게 서야 한다.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            },
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==new:발 접촉 조건이 이 과제를 기존 복구 연구와 구분 짓는다==. 울퉁불퉁한 지면에서는 최종 자세가 완전히 곧지 않을 수 있으며 안정적인 접촉은 보행을 시작하기 전에 로봇이 다시 넘어지는 것을 막는 데 도움이 된다.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "입력: 고유수용 감각과 CENet 추정값"
+        },
+        {
+          "type": "text",
+          "md": "등으로 누운 로봇은 카메라나 지형 지도를 쓸 수 없는 경우가 많아 고유수용 감각만 남는다. DreamWaQ에서 가져온 CENet은 변분 추론으로 몸체 속도와 주변 지형의 잠재 상태를 추정한다. 정책과 함께 학습한다. 논문은 CENet의 구조와 손실 함수를 다시 설명하지 않는다.",
+          "sources": [
+            {
+              "section": "II-C",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "정책은 세 가지 입력을 받는다.\n\n- 몸체 각속도, 몸체 좌표계의 중력 벡터, 속도 명령, 관절 각도, 관절 속도, 이전 행동을 담은 252개 값의 관측\n- 추정 몸체 속도 3개 값\n- 잠재 상태 32개 값",
+          "sources": [
+            {
+              "section": "II-C.1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "학습: 더 많은 것을 보는 가치 네트워크"
+        },
+        {
+          "type": "text",
+          "md": "가치 네트워크는 학습에만 쓰인다. 정책의 관측에 더해 외란 힘과 높이 맵이 주어진다.",
+          "sources": [
+            {
+              "section": "II-C.2",
+              "equation": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{s}_t = \\begin{bmatrix} \\mathbf{o}_t & \\mathbf{v}_t & \\mathbf{d}_t & \\mathbf{h}_t \\end{bmatrix}^T",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{s}_t",
+              "meaning": "시간 t에서 가치 네트워크의 특권 관측"
+            },
+            {
+              "symbol": "\\mathbf{o}_t",
+              "meaning": "고유수용 관측"
+            },
+            {
+              "symbol": "\\mathbf{v}_t",
+              "meaning": "몸체 속도"
+            },
+            {
+              "symbol": "\\mathbf{d}_t",
+              "meaning": "몸체에 무작위로 가해지는 외란 힘"
+            },
+            {
+              "symbol": "\\mathbf{h}_t",
+              "meaning": "로봇 주변을 스캔한 높이 맵"
+            }
+          ],
+          "purpose": "가치 네트워크가 보는 입력을 정의한다. 높이 맵과 외란은 정책에 직접 주어지지 않는다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "출력: 선 자세 주변의 관절 목표"
+        },
+        {
+          "type": "text",
+          "md": "행동은 관절당 오프셋 하나씩 12개 값이다. 이를 고정된 몸 뒤집기 완료 자세에 더하며 이는 학습을 쉽게 한다. PD 컨트롤러가 목표 각도를 토크로 바꾼다.",
+          "sources": [
+            {
+              "section": "II-C.3",
+              "equation": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\boldsymbol{\\theta}_{\\text{target}} = \\boldsymbol{\\theta}_{\\text{stand}} + \\mathbf{a}_t",
+          "number": "2",
+          "symbols": [
+            {
+              "symbol": "\\boldsymbol{\\theta}_{\\text{target}}",
+              "meaning": "PD 컨트롤러에 보내는 목표 관절 각도"
+            },
+            {
+              "symbol": "\\boldsymbol{\\theta}_{\\text{stand}}",
+              "meaning": "몸 뒤집기를 마친 로봇의 기본 관절 각도"
+            },
+            {
+              "symbol": "\\mathbf{a}_t",
+              "meaning": "시간 t의 정책 행동"
+            }
+          ],
+          "purpose": "정책 출력을 관절 목표로 바꾼다. 행동이 0이면 선 자세이다."
+        },
+        {
+          "type": "subheading",
+          "number": "II-D",
+          "text": "보상"
+        },
+        {
+          "type": "text",
+          "md": "보상은 다섯 항의 가중합이다. 곧게 서는 정도와 발 접촉은 목표 쪽으로 끌어당긴다. 작은 페널티 세 개는 과격한 동작을 억제한다.",
+          "sources": [
+            {
+              "section": "II-D",
+              "table": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "보상 항과 가중치",
+          "columns": [
+            "Reward",
+            "Equation",
+            "Weight"
+          ],
+          "rows": [
+            [
+              "Base uprightness",
+              "1 − g_z (g_z: 몸체 좌표계 중력의 z 성분)",
+              "1.0"
+            ],
+            [
+              "Foot contact",
+              "c_foot (접촉 시 1, 비접촉 시 0)",
+              "1.0"
+            ],
+            [
+              "Joint accelerations",
+              "관절 가속도의 제곱",
+              "−10⁻⁶"
+            ],
+            [
+              "Joint power",
+              "|토크| × |관절 속도|",
+              "−10⁻⁵"
+            ],
+            [
+              "Action rate",
+              "(a_t − a_{t−1})²",
+              "−0.05"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 0,
+              "kind": "new"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 2
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "II-E",
+          "text": "지형 커리큘럼"
+        },
+        {
+          "type": "text",
+          "md": "각 에피소드가 시작될 때 로봇은 다양한 자세로 discrete 지형에 떨어진다. 레벨은 열 단계이다. 높이 범위는 [0, 0.1]에서 [0, 1.0]까지 커지며 최댓값은 레벨마다 10 cm씩 오른다. 목표는 학습 지형 밖에서도 작동하는 정책이다.",
+          "sources": [
+            {
+              "section": "II-E",
+              "page": 2
+            },
+            {
+              "section": "II-E",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Experiments",
+      "heading": "지형을 추론하면 로봇이 일어서는 데 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "시뮬레이션에서 지형을 인지하는 정책은 계단, 경사면, 블록에서 일반 베이스라인을 뚜렷하게 앞서고 rough 지형에서는 거의 비슷하다. 실제 로봇에서는 제시된 다섯 환경에서 일어서지만 논문은 그 성공률을 제시하지 않는다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "DreamRiser",
+              "definition": "CENet과 특권 데이터를 보는 가치 네트워크를 갖춘 제안 정책이다."
+            },
+            {
+              "name": "Baseline",
+              "definition": "CENet과 asymmetric actor-critic 없이 기본적인 end-to-end RL로 학습한 정책이다. 논문은 이를 Lee et al. (2019)로 인용한다."
+            },
+            {
+              "name": "Rough",
+              "definition": "레벨이 오를수록 커지는 지형 노이즈이며 범위는 [−0.5, 0.5] m이다."
+            },
+            {
+              "name": "Discrete",
+              "definition": "평지 위에 무작위로 배치한 블록이며 상자 크기 범위는 [−0.5, 0.5] m이다."
+            },
+            {
+              "name": "Slopes",
+              "definition": "레벨이 오를수록 커지는 경사각이며 범위는 [10.0, 30.0] deg이다."
+            },
+            {
+              "name": "Stairs",
+              "definition": "폭이 고정되고 레벨이 오를수록 각도가 커지는 계단이며 범위는 [10.0, 30.0] deg이다."
+            },
+            {
+              "name": "Success",
+              "definition": "5초 안에 안정적으로 곧게 선 자세에 도달하는 것이다. 같은 환경에 1,000대의 로봇을 배치하고 결과는 열 개의 무작위 시드에 대해 평균한다."
+            },
+            {
+              "name": "Real-world tests",
+              "definition": "하중이 있는 경우와 없는 경우의 Unitree A1과 Go1이며 스냅샷으로 판단한다. 시행 횟수는 보고되지 않는다."
+            }
+          ],
+          "source": {
+            "section": "III-C",
+            "page": 3
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "III-A, III-B",
+          "text": "학습과 배포"
+        },
+        {
+          "type": "text",
+          "md": "학습은 Isaac Gym에서 legged robot gym 라이브러리, 4,096개의 병렬 에이전트, PPO로 진행한다. 클리핑 범위는 0.2, generalized advantage estimation 계수는 0.95, 할인율은 0.99이며 학습률은 Adam과 함께 10⁻³이다. RTX 3080Ti가 달린 데스크톱 PC에서 실행했다. 학습 시간은 보고되지 않는다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "하드웨어로의 전이를 돕기 위해 다음 값들을 무작위화한다.\n\n- 하중: [−1, 2] kg\n- Kp, Kd, 모터 세기 계수: 각각 [0.9, 1.1]\n- 무게중심 이동: [−50, 50] mm",
+          "sources": [
+            {
+              "table": "II",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "로봇에서는 정책과 CENet이 온보드 Jetson NX에서 50 Hz로 실행된다. PD 컨트롤러는 200 Hz로 실행되며 Kp = 28, Kd = 0.7이다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "시뮬레이션의 성공률"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2는 난이도에 따른 성공률을 보여 준다. 논문에는 이에 대한 수치가 인쇄되어 있지 않으므로 아래 표는 추정값이다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "난이도 레벨(L) 5, 7, 10의 복구 성공률 추정값 (Fig. 2)",
+          "columns": [
+            "Terrain",
+            "DreamRiser L5",
+            "Baseline L5",
+            "DreamRiser L7",
+            "Baseline L7",
+            "DreamRiser L10",
+            "Baseline L10"
+          ],
+          "rows": [
+            [
+              "Rough",
+              "~90%",
+              "~91%",
+              "~88%",
+              "~86%",
+              "~32%",
+              "~33%"
+            ],
+            [
+              "Discrete",
+              "~87%",
+              "~73%",
+              "~83%",
+              "~61%",
+              "~32%",
+              "~25%"
+            ],
+            [
+              "Slopes",
+              "~88%",
+              "~62%",
+              "~73%",
+              "~51%",
+              "~31%",
+              "~22%"
+            ],
+            [
+              "Stairs",
+              "~81%",
+              "~51%",
+              "~71%",
+              "~44%",
+              "~24%",
+              "~15%"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "2",
+            "page": 3
+          }
+        },
+        {
+          "type": "text",
+          "md": "성능 향상은 지형에 따라 다르다. ==result:레벨 7 계단에서 DreamRiser는 ~71%(Fig. 2)에 도달하며 베이스라인은 ~44%(Fig. 2)이다==. 반면 rough 지형에서는 모든 레벨에서 둘이 거의 같다. ==caveat:레벨 10에서는 DreamRiser도 대부분의 시행에서 실패하며 최고 ~32%(Fig. 2)에 그친다==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "실제 로봇에서의 복구"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 실제 실험을 보여 준다. 정책은 지형이나 하중을 전달받지 않지만 동작은 그에 따라 달라진다.\n\n- 스펀지와 불규칙한 요철(a, b): 왼쪽 앞다리가 고관절에서 깊게 벌어져 몸체를 들어 올리고 왼쪽 뒷다리가 휘둘러 회전을 시작하며 오른쪽 다리들이 무게를 지탱한다.\n- 상자 더미(c): 로봇은 모든 다리를 접어 딛을 표면을 찾은 뒤 빠르게 휘둘러 구른다.\n- 하중이 있는 경우(d, e): 짐에 부딪히지 않도록 다리를 최대한 적게 움직인다. 접촉한 다리가 먼저 지지점을 찾고 나머지 다리가 휘둘러 몸체를 굴린다.",
+          "sources": [
+            {
+              "section": "III-D",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "이 실험은 정책이 시뮬레이션에서 하드웨어로 전이됨을 보여 준다. ==caveat:실제 로봇에 대해서는 성공률, 시행 횟수, 복구 시간, 베이스라인이 제시되지 않는다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "잠재 상태는 무엇을 인코딩하는가?"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 복구 중 잠재 상태를 기록해 Fig. 4와 같이 2차원으로 투영했다. ==result:DreamRiser의 상태는 베이스라인보다 표면별로 더 뚜렷하게 군집을 이룬다==. 상자는 다른 표면과 멀리 떨어져 있으며 저자들은 이를 Fig. 3(c)의 다른 동작과 연결한다. ==caveat:이 비교는 시각적일 뿐이며 분리도 점수는 없다==.",
+          "sources": [
+            {
+              "section": "III-E",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusion",
+      "heading": "복구는 여러 지형에서 작동하지만 아직 보행과 결합되지 않았다",
+      "kind": "conclusion",
+      "lead": "저자들은 학습된 정책이 시뮬레이션과 하드웨어 모두에서 다양한 지형의 로봇 자세를 복구한다고 결론짓는다. 넘어짐 감지와 보행과 복구 사이의 전환은 이후 과제로 남겨 둔다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "다음 계획은 복구를 넘어짐 감지기 및 보행 정책과 함께 학습하는 것이다. 목표는 걷다가 실패를 알아차리고 빠르게 대응하는 하나의 정책이다.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "고유수용 감각으로 학습한 지형 추정은 보행뿐 아니라 일어서는 데도 유용하다. 계단, 경사면, 블록에서 가장 큰 도움이 된다.",
+    "구조화되지 않은 rough 지형에서는 일반 RL 베이스라인도 비슷한 성능을 내므로 추가 추정기의 이점은 주로 구조화된 장애물에서 나타난다.",
+    "곧게 서는 것과 함께 발 접촉에 보상을 주면 보행 컨트롤러가 시작할 수 있는 최종 자세를 겨냥하게 된다.",
+    "선 자세 주변의 관절 목표를 내는 단일 정책이면 충분하다. 몸 뒤집기와 일어서기를 위한 별도 정책은 필요하지 않다.",
+    "하드웨어 부분은 측정된 성공률이 아니라 시연으로 받아들여야 한다."
+  ],
+  "limitations": [
+    {
+      "text": "복구는 아직 넘어짐 감지기나 보행 정책과 통합되지 않았으며 저자들도 이를 향후 과제로 밝힌다.",
+      "by": "author"
+    },
+    {
+      "text": "실제 로봇 실험은 정성적이다. 시행 횟수, 실패, 복구 시간, 베이스라인 비교는 보고되지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "베이스라인에는 CENet과 특권 가치 네트워크가 모두 없으므로 둘 중 어느 쪽이 성능 향상의 원인인지 결과로는 알 수 없다. 발 접촉 보상이나 커리큘럼에 대한 ablation도 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "발표된 계층형 또는 모방 기반 복구 컨트롤러를 원래 형태로 비교한 결과가 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "성공은 5초 안에 안정적으로 곧게 선 자세를 뜻한다. 초록에서는 신속하고 안전한 복구를 주장하지만 복구 속도, 발 접촉, 충격, 관절 부하는 측정하지 않는다.",
+      "by": "reading"
+    },
+    {
+      "text": "CENet 구조, 손실 함수, 관측 이력 길이가 제시되지 않아 방법을 재현하려면 DreamWaQ 논문이 필요하다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "나열된 관측 구성 요소는 12관절 로봇에서 45개 값이 되며 252는 45의 배수가 아니다. 252는 6 × 42이며 속도 명령을 뺀 6단계 스택이라면 들어맞는다. 논문은 이 크기를 설명하지 않는다.",
+    "베이스라인은 Lee et al. (2019)로 인용되는데 서론은 이를 별도 정책의 계층 구조로 설명하는 반면 Section III-C는 기본적인 end-to-end RL로 설명한다.",
+    "Section III-C는 베이스라인에 CENet이 없다고 하지만 Fig. 4는 베이스라인의 잠재 임베딩을 보여 준다. 논문은 이것이 어느 층에서 나왔는지 밝히지 않는다.",
+    "Section II-B는 복구 상태에 모든 발의 접촉을 요구하지만 Section III-C의 성공 기준은 안정적으로 곧게 선 자세만 언급한다.",
+    "Table II는 Kp, Kd, 모터 세기 계수에 물리 단위(Nm/rad, Nms/rad, Nm)를 붙이지만 [0.9, 1.1]이라는 범위는 단위 없는 배율처럼 보인다."
+  ]
+}

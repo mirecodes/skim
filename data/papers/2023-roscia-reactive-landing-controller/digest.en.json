@@ -1,0 +1,795 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "While a quadruped falls, the controller ==new:keeps moving the feet to where a spring-pendulum model says the body will come to rest==, using only proprioception. In simulation it ==result:lands with horizontal velocities up to 3.0 m/s, beyond a fixed-feet controller in every direction==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A quadruped that falls or leaps while moving sideways or forward must stop both its vertical and horizontal motion on landing. Earlier landing methods mostly treat vertical falls, need references computed before take-off, or are too slow for short drops.",
+    "proposal": "The controller assumes at every step that touchdown is about to happen. ==new:It re-plans the landing motion and shifts the feet accordingly, without knowing the ground distance or flight time==. Once all feet touch, it tracks the last plan with whole-body control.",
+    "validation": "Thousands of simulated drops compare it with a controller that holds the feet still, and the 12 kg Unitree Go1 is dropped by hand. ==result:With sensor noise, 0.875 of simulated landings from 0.80 m succeed==. ==caveat:Hardware tests have no success rate, no measured horizontal velocities and no baseline==."
+  },
+  "contributions": [
+    "A real-time landing controller for all horizontal directions that ==new:needs neither the absolute robot position nor the touchdown time==.",
+    "Landings in simulation with ==result:up to 3.0 m/s horizontal velocity, a larger range than with feet held still==, plus drops of the real Go1.",
+    "A map of the limits in horizontal velocity, trunk angle and angular rate, although the planning model ignores rotation."
+  ],
+  "terms": [
+    {
+      "term": "LC",
+      "definition": "Landing Controller, the proposed method."
+    },
+    {
+      "term": "TD (touchdown)",
+      "definition": "The first instant at which all feet are in contact with the ground. It separates the flying phase from the landing phase."
+    },
+    {
+      "term": "VHSIP",
+      "definition": "Variable Height Springy Inverted Pendulum. The CoM is a point mass above a fixed virtual foot; its height follows a spring-damper and its horizontal motion follows a pendulum."
+    },
+    {
+      "term": "Virtual foot (CoP)",
+      "definition": "The point u on the ground where the combined contact force acts. The feet are placed so that their centre lies on it."
+    },
+    {
+      "term": "Capture point",
+      "definition": "The virtual foot position for which the CoM comes to rest exactly above it, meaning that the orbital energy is zero."
+    },
+    {
+      "term": "Terrain frame",
+      "definition": "A horizontal frame a distance l0 below the CoM during flight, frozen after touchdown. Planning in it removes the need for absolute position."
+    },
+    {
+      "term": "Kinematic adjustment",
+      "definition": "Moving the feet in flight so that they form a rectangle parallel to the ground, centred on the optimal virtual foot."
+    },
+    {
+      "term": "pWBC",
+      "definition": "Projection-based whole-body control, which turns the desired body wrench into ground forces and joint torques after touchdown."
+    },
+    {
+      "term": "Naive approach",
+      "definition": "The baseline. It is the same controller, but the feet stay at a constant position in the terrain frame during flight."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.542,
+        "y0": 0.189,
+        "x1": 0.888,
+        "y1": 0.397
+      },
+      "what": "Four frames of a real Go1 drop from about 0.8 m with forward velocity.",
+      "howToRead": "Read left to right, then top to bottom: held by a person, released, touchdown, standing.",
+      "finding": "The robot moves its legs during the fall and ends in a standing posture.",
+      "originalCaption": "Fig. 1. Based only on proprioceptive measures, during a fall the proposed LC adjusts the limbs posture in order to drive the robot to stable standing configuration after TD, avoiding bounces, feet slippage and undesirable contacts with the ground.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.105,
+        "y0": 0.08,
+        "x1": 0.9,
+        "y1": 0.294
+      },
+      "what": "The control loop (a) and the VHSIP model it plans with (b).",
+      "howToRead": "In (a), solid arrows are always active and dashed arrows only after touchdown. The orange box is the landing controller. Rates are printed next to the blocks. In (b), the sphere is the CoM and u is the virtual foot.",
+      "finding": "In flight the plan drives foot positions through inverse kinematics. After touchdown the last plan drives the whole-body controller.",
+      "originalCaption": "Fig. 2. (a) Overview of the LC framework. When the robot is in the flying phase, the virtual foot location is continuously re-optimized using the template model VHSIP, and the feet are shifted accordingly. Once landing is detected, the last computed trajectory for the CoM and trunk orientation is tracked. The dashed branches are active only after TD is detected. (b) The 3D VHSIP model used to describe the robot dynamics after TD.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.585,
+        "y0": 0.066,
+        "x1": 0.845,
+        "y1": 0.217
+      },
+      "what": "The frames used for planning, drawn on a tilted robot in flight.",
+      "howToRead": "C is the CoM frame, T the terrain frame and W the world frame. The pink rectangle joins the four feet and u is the virtual foot. Red, green and blue are the X, Y and Z axes.",
+      "finding": "The feet stay in a horizontal plane although the trunk is tilted, and their rectangle is shifted along the CoM velocity.",
+      "originalCaption": "Fig. 3. The CoM frame C has the origin at the robot CoM and encapsulates the trunk orientation. The terrain frame T is the horizontal reference frame for which the CoM has coordinates c = [0 0 l0]^T when the robot is in air. After TD, T is kept fix. Respectively, red, green and blue segments denote the X, Y, and Z axes. The robot is performing the kinematic adjustment since its orientation is not horizontal and ċ has a non-null horizontal component.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.078,
+        "x1": 0.915,
+        "y1": 0.266
+      },
+      "what": "Simulated limits in horizontal velocity (a), success rate under noise (b) and angular limits (c).",
+      "howToRead": "In (a) and (b), the angle is the direction of motion, with 0 degrees forward, and the radius is speed in m/s. In (a), solid lines are the proposed controller, dashed lines the naive one, and colours are drop heights. In (b), darker blue means more successful landings.",
+      "finding": "==result:The solid regions are larger than the dashed ones in all directions and at all four drop heights==. Under noise, failures gather at high forward velocity.",
+      "originalCaption": "Fig. 4. Simulation results. (a) Polar plot of the limit magnitudes of ċ0^{x,y} for our LC (solid lines) and for the naive approach (dashed lines) with different drop heights. The angles represent the direction of ċ0^{x,y} with respect to the X_T-axis, i.e., atan2(ċ0^y, ċ0^x). (b) Success rates dropping the Go1 robot from 0.80 m with various initial horizontal velocities. White noise affects measured joint velocities, measured joint torques and initial horizontal velocities. (c) Angular perturbations limits dropping Go1 from 0.6 m height and with 1.0 m/s forward velocity. The asymmetry of the robot inertia causes the roll angle and rate bounds to be not symmetric.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.075,
+        "x1": 0.496,
+        "y1": 0.44
+      },
+      "what": "Signals from the real drop shown in Fig. 1.",
+      "howToRead": "Top: CoM position and pitch, with the reference in dark and the measurement in light colours. Middle: ground forces on the left front and left hind foot. Bottom: torques of the left legs with limits in grey. The black vertical line is detected touchdown.",
+      "finding": "The CoM and pitch settle after touchdown without a second flight phase, and the torques stay under their limits.",
+      "originalCaption": "Fig. 5. Experimental results. Desired and actual CoM and pitch trajectories expressed in T-frame (top); desired and estimated GRFs exerted on the left front foot (left center) and on the left hind foot (right center); measured torques for the left legs (bottom). The upper actuation limit for both hip abduction/adduction (haa) and hip flexion/extension (hfe) mechanisms is τ1, for knee flexion/extension (kfe) one is τ2. Lower limits are mirrored. The vertical lines denote the detection of the TD.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why is landing with horizontal velocity still unsolved?",
+      "kind": "intro",
+      "lead": "Most landing methods handle vertical falls or depend on a plan made before take-off. This paper aims for a controller that reacts during the fall, uses only onboard body sensing and copes with horizontal motion.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Earlier work leaves different gaps:\n\n- **Reorientation** with flywheels, tails or heavy boots turns the body toward the ground, but adds weight or complexity.\n- **Offline trajectory optimization** gives impressive jumps, but often ignores landing and suffers when the flight lasts longer or shorter than planned.\n- **Reinforcement learning and heuristic methods** were shown in low gravity, or lack guarantees based on a model.\n- **Online optimization with a neural warm start** (Jeon et al., 2022) handles tilted but only vertical falls. It may wait 300 ms for a solution, which equals a fall of about 0.5 m.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the goal: a robot thrown forward should end up standing. The paper sets four requirements for the time after touchdown:\n\n- R1: no bounce.\n- R2: the trunk does not hit the ground.\n- R3: the robot reaches a stable stand.\n- R4: the feet do not slip.",
+          "sources": [
+            {
+              "section": "I-A",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "The idea is to describe the robot after touchdown with a simple spring-pendulum model. The model is cheap enough that ==new:the landing plan can be recomputed throughout the fall, so touchdown may come at any moment==. The authors claim the first quadruped recovery from falls with up to 3 m/s horizontal velocity using only proprioception.",
+          "sources": [
+            {
+              "section": "I-A",
+              "page": 2
+            },
+            {
+              "section": "I-B",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Modeling and Problem Formulation",
+      "heading": "What model describes the robot after touchdown?",
+      "kind": "background",
+      "lead": "The robot becomes a point mass whose height follows a spring-damper and whose horizontal motion follows an inverted pendulum. Landing then means choosing stiffness, damping and virtual foot position so that the mass stops above the virtual foot.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "The VHSIP model"
+        },
+        {
+          "type": "text",
+          "md": "Two assumptions simplify the dynamics: the ground is flat and horizontal, and the angular momentum barely changes. The horizontal CoM acceleration then depends only on the distance to the virtual foot and on the vertical motion. X and Y are decoupled and are solved in the same way.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\ddot{c}^{x,y}=\\omega^2(t)\\,(c^{x,y}-u),\\quad \\omega^2=\\frac{g^z+\\ddot{c}^z}{c^z},\\qquad m\\ddot{c}^z+d\\dot{c}^z+k(c^z-l_0)=F^z",
+          "number": "2-3",
+          "symbols": [
+            {
+              "symbol": "c^{x,y},\\,c^z",
+              "meaning": "horizontal and vertical CoM position"
+            },
+            {
+              "symbol": "u",
+              "meaning": "virtual foot, i.e. centre of pressure, assumed constant after touchdown"
+            },
+            {
+              "symbol": "\\omega",
+              "meaning": "time-varying pendulum frequency"
+            },
+            {
+              "symbol": "g^z",
+              "meaning": "gravity acceleration"
+            },
+            {
+              "symbol": "m",
+              "meaning": "robot mass"
+            },
+            {
+              "symbol": "k,\\,d",
+              "meaning": "virtual stiffness and damping"
+            },
+            {
+              "symbol": "l_0",
+              "meaning": "spring rest height"
+            },
+            {
+              "symbol": "F^z",
+              "meaning": "external vertical force, zero when the joint controller compensates gravity"
+            }
+          ],
+          "purpose": "Defines the VHSIP. The vertical motion is solved first and gives the frequency for the horizontal motion."
+        },
+        {
+          "type": "text",
+          "md": "Whether the CoM stops above the virtual foot depends on its orbital energy. If positive, it passes over the foot; if negative, it turns back; if zero, it comes to rest above it. The foot position with zero energy is the capture point. With varying height it has no explicit formula, so the method computes it numerically.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "Problem statement"
+        },
+        {
+          "type": "text",
+          "md": "Given a robot in free fall with negligible angular velocity and unknown height, find k, d and u that satisfy R1 to R4. Then find joint torques that produce the resulting CoM motion.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Methodology",
+      "heading": "Plan for touchdown now, move the feet, repeat",
+      "kind": "method",
+      "lead": "Each cycle estimates the velocity, plans a full landing as if touchdown were immediate, and moves the feet to match. When contact is detected, the latest plan is tracked with ground forces that respect friction.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the loop. Inputs are joint positions, velocities and torques plus IMU data. The output is a joint torque command: a joint PD law in flight, with the whole-body controller added after touchdown.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "All planning happens in the terrain frame of Fig. 3, which sits a distance l0 below the CoM and is reset every cycle in flight. ==new:The CoM is therefore always at height l0 when touchdown occurs, so no absolute position is needed==. Only the velocity must be estimated.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "III-F",
+          "text": "Input: velocity estimate"
+        },
+        {
+          "type": "text",
+          "md": "In flight, the IMU acceleration is corrected for bias and gravity and summed by a leaky integrator, which limits drift over the short fall. After touchdown, leg odometry gives CoM position and velocity.",
+          "sources": [
+            {
+              "section": "III-F",
+              "equation": "13",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Vertical reference"
+        },
+        {
+          "type": "text",
+          "md": "To avoid bounces, the damping is set to the critical value d = 2√(km), so the height has a closed form. Two bounds fix the stiffness. The first, k1, keeps the lowest CoM height above a clearance. The second, k2, is meant to limit the settling time to tc. The controller uses k = max{k1, k2}. ==caveat:The printed formula for k2 appears to be inverted== (see the paper issues).",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "5",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "c^z(t)=e^{\\lambda(t-t_{TD})}(t-t_{TD})\\,\\dot{c}^z_{TD}+l_0,\\quad \\lambda=-\\sqrt{k/m},\\qquad k\\ge k_1=\\frac{m}{\\left(e(\\Delta^z-l_0)\\right)^2}\\,(\\dot{c}^z_{TD})^2",
+          "number": "5b",
+          "symbols": [
+            {
+              "symbol": "c^z(t)",
+              "meaning": "reference CoM height"
+            },
+            {
+              "symbol": "t_{TD}",
+              "meaning": "touchdown time"
+            },
+            {
+              "symbol": "\\dot{c}^z_{TD}",
+              "meaning": "vertical velocity at touchdown, negative"
+            },
+            {
+              "symbol": "\\lambda",
+              "meaning": "double pole of the critically damped system"
+            },
+            {
+              "symbol": "l_0",
+              "meaning": "CoM height at touchdown and at rest"
+            },
+            {
+              "symbol": "\\Delta^z",
+              "meaning": "minimum allowed CoM height"
+            },
+            {
+              "symbol": "e",
+              "meaning": "Euler's number"
+            },
+            {
+              "symbol": "k,\\,m",
+              "meaning": "virtual stiffness and robot mass"
+            }
+          ],
+          "purpose": "Gives a height reference without bounce and the smallest stiffness that keeps the trunk off the ground."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Horizontal reference"
+        },
+        {
+          "type": "text",
+          "md": "With the vertical motion known, the horizontal model is linear but time-varying. The controller discretizes it with forward Euler and penalizes three things: final distance between CoM and virtual foot, final CoM velocity, and distance of the virtual foot from the frame origin. Substituting the dynamics leaves a quadratic problem in one scalar per axis with a direct solution.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "6-8",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\min_{x_k,u^x}\\; w_p|C_p x_N-u^x|^2+w_v|C_v x_N|^2+w_u|u^x|^2\\;\\;\\text{s.t.}\\;x_{k+1}=\\bar{A}_k x_k+\\bar{B}_k u^x\\;\\Rightarrow\\; u^x_o=-\\frac{Q_{xu}^T}{Q_u}x_0",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "x_k",
+              "meaning": "horizontal CoM position and velocity at step k"
+            },
+            {
+              "symbol": "x_0,\\,x_N",
+              "meaning": "state at touchdown and at the end of the horizon"
+            },
+            {
+              "symbol": "u^x,\\,u^x_o",
+              "meaning": "virtual foot position along X and its optimum"
+            },
+            {
+              "symbol": "C_p,\\,C_v",
+              "meaning": "select position and velocity from the state"
+            },
+            {
+              "symbol": "w_p,\\,w_v,\\,w_u",
+              "meaning": "positive weights"
+            },
+            {
+              "symbol": "\\bar{A}_k,\\,\\bar{B}_k",
+              "meaning": "discretized dynamics, which depend on the vertical motion"
+            },
+            {
+              "symbol": "Q_u,\\,Q_{xu}",
+              "meaning": "cost terms after the dynamics are substituted"
+            }
+          ],
+          "purpose": "Finds where the virtual foot must be so that the CoM stops above it. It replaces the missing explicit capture point formula."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Angular reference"
+        },
+        {
+          "type": "text",
+          "md": "The model has no rotation. If the trunk lands tilted, a separate Euler angle reference brings it back to horizontal in the same time as the vertical motion.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "9",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Output in flight: foot positions"
+        },
+        {
+          "type": "text",
+          "md": "The feet are placed on a rectangle parallel to the ground, and its centre is shifted to the optimal virtual foot. A gradual blend avoids abrupt leg motion that would turn the trunk. Closed-form inverse kinematics gives joint targets, tracked by a joint PD law with gravity compensation.",
+          "sources": [
+            {
+              "section": "III-D",
+              "equation": "10-11",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p_{i,d}(t)=p_{i,0}+\\alpha(t)\\,u_o",
+          "number": "10",
+          "symbols": [
+            {
+              "symbol": "p_{i,d}",
+              "meaning": "desired position of foot i in the terrain frame"
+            },
+            {
+              "symbol": "p_{i,0}",
+              "meaning": "position of foot i in the home posture"
+            },
+            {
+              "symbol": "\\alpha(t)",
+              "meaning": "linear blend from 0 to 1"
+            },
+            {
+              "symbol": "u_o",
+              "meaning": "optimal virtual foot position"
+            }
+          ],
+          "purpose": "Turns the planned virtual foot into four foot targets. The naive baseline lacks this shift."
+        },
+        {
+          "type": "subheading",
+          "number": "III-E",
+          "text": "Touchdown detection"
+        },
+        {
+          "type": "text",
+          "md": "Ground forces are estimated from motor torques and leg dynamics. A foot is in contact when its vertical force exceeds a small threshold, and touchdown is declared when all feet are in contact. The threshold value is not reported.",
+          "sources": [
+            {
+              "section": "III-E",
+              "equation": "12",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-G",
+          "text": "Output after touchdown: ground forces"
+        },
+        {
+          "type": "text",
+          "md": "PD feedback on CoM and orientation, gravity compensation and acceleration feedforward add up to a desired body wrench. A quadratic program distributes it over the four feet inside linearized friction cones, which addresses slip (R4). The forces are then mapped to joint torques.",
+          "sources": [
+            {
+              "section": "III-G",
+              "equation": "14",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Results",
+      "heading": "How fast and how tilted can the robot be and still land?",
+      "kind": "experiment",
+      "lead": "In simulation, shifting the feet widens the range of survivable horizontal velocities in every direction, up to 3.0 m/s. The real Go1 lands from manual throws, but the paper gives only one detailed example and no hardware statistics.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed LC",
+              "definition": "The full controller, with the feet shifted to the optimal virtual foot during flight."
+            },
+            {
+              "name": "Naive approach",
+              "definition": "Same vertical reference, joint PD gains and pWBC gains, but the feet stay at a constant position in the terrain frame. Simulation only."
+            },
+            {
+              "name": "Robot and software",
+              "definition": "Unitree Go1 Edu, 12 kg, simulated and controlled through Locosim. Control runs at 500 Hz and references are computed at 250 Hz."
+            },
+            {
+              "name": "Parameters",
+              "definition": "l0 = 0.27 m, clearance 0.10 m, maximum settling time 1.2 s. Cost weights, horizon, gains and friction coefficient are not reported."
+            },
+            {
+              "name": "Velocity limits",
+              "definition": "Drops from 1.00, 0.80, 0.50 and 0.35 m at 0.0 to 4.0 m/s in steps of 0.1 m/s, with directions every π/6 rad."
+            },
+            {
+              "name": "Noise test",
+              "definition": "Drops from 0.80 m, 10 runs per velocity. White noise with standard deviation 0.05 rad/s (joint velocity), 0.2 Nm (torque) and 0.2 m/s (initial horizontal velocity)."
+            },
+            {
+              "name": "Angular test",
+              "definition": "Drops from 0.60 m at 1.0 m/s forward. One angle or rate is varied at a time, in steps of 5° or 5°/s."
+            },
+            {
+              "name": "Success",
+              "definition": "The feet make contact and the robot comes to a standstill, with joint velocities below a threshold, without bouncing."
+            }
+          ],
+          "source": {
+            "section": "IV-A to IV-D",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Limits on horizontal velocity"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4a compares the two controllers. ==result:The proposed one tolerates larger horizontal velocities in all directions and from all heights, up to 3.0 m/s==. For scale, Go1 trots at up to 3.7 m/s. The regions are uneven because of the robot's mass distribution and joint limits. ==caveat:The 3.0 m/s is a maximum, and the limit varies strongly with direction and drop height==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "figure": "4a",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Robustness to noise"
+        },
+        {
+          "type": "text",
+          "md": "==result:With noisy measurements the overall success rate is still 0.875==. Fig. 4b shows that ==caveat:failures are not spread evenly but gather at high forward velocity==. The naive approach was not reported under noise.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "4b",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Angular perturbations"
+        },
+        {
+          "type": "text",
+          "md": "The planning model ignores rotation, yet the controller lands from clearly tilted starts. ==caveat:Each limit was found with all other perturbations at zero, so combined tilts are untested==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "4c",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Largest single angular perturbation that still lands (simulation, 0.60 m, 1.0 m/s forward)",
+          "columns": [
+            "Initial value",
+            "Min",
+            "Max",
+            "Unit"
+          ],
+          "rows": [
+            [
+              "Roll angle",
+              "-40",
+              "35",
+              "°"
+            ],
+            [
+              "Pitch angle",
+              "-45",
+              "15",
+              "°"
+            ],
+            [
+              "Roll rate",
+              "-460",
+              "455",
+              "°/s"
+            ],
+            [
+              "Pitch rate",
+              "-365",
+              "215",
+              "°/s"
+            ],
+            [
+              "Yaw rate",
+              "-3035",
+              "3000",
+              "°/s"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "4c",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "Experiments on the real robot"
+        },
+        {
+          "type": "text",
+          "md": "Go1 was thrown by hand from various heights forward, backward, left and right. Fig. 5 shows the drop from about 0.8 m with forward velocity. After touchdown the CoM dips to ~0.2 m (Fig. 5) and the pitch returns from ~-0.5 rad (Fig. 5) to about level. The authors state that joint velocities and torques never reached their limits in any test.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "5",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "text",
+          "md": "The naive approach was not tried on hardware, because it often failed in simulation and could damage the robot. ==caveat:The number of throws, their velocities and the success rate are not reported==; the paper refers to its video.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 7
+            },
+            {
+              "section": "IV-E",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusions",
+      "heading": "A simple model suffices on flat ground; rotation and terrain remain open",
+      "kind": "conclusion",
+      "lead": "Tracking a critically damped spring model and shifting the feet in flight is enough for landing in any horizontal direction on flat ground. Large rotations, unreachable foot targets and uneven or soft ground are left for later.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors stress that the controller reacts fast enough for drops below 0.5 m and needs no motion capture.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned extensions:\n\n- a model that includes changes in angular momentum;\n- a backup plan for when the optimal virtual foot is out of reach or outside the area spanned by the feet;\n- landing on sloped and soft ground.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 7
+            },
+            {
+              "section": "V",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Assuming at every step that touchdown is imminent removes the need to know height or flight time.",
+    "Planning in a horizontal frame attached to the CoM removes the need for absolute position; only velocity must be estimated.",
+    "Where the feet are at touchdown decides how much horizontal velocity can be absorbed. The baseline differs only in this.",
+    "Critical damping gives a closed-form landing trajectory, and stiffness follows from clearance and settling time.",
+    "The controller can be a starting point for fall recovery, but it needs a fallback when the target foot position is infeasible."
+  ],
+  "limitations": [
+    {
+      "text": "The model neglects changes in angular momentum, which limits the horizontal velocities and angular perturbations it can handle.",
+      "by": "author"
+    },
+    {
+      "text": "There is no backup plan when a large horizontal velocity puts the optimal virtual foot out of reach or outside the feet's support area.",
+      "by": "author"
+    },
+    {
+      "text": "The method assumes flat, horizontal ground; sloped and soft surfaces are future work.",
+      "by": "author"
+    },
+    {
+      "text": "The only baseline is the same controller without foot shifting. No comparison with a published landing method is given.",
+      "by": "reading"
+    },
+    {
+      "text": "Hardware evidence is one plotted drop and a video. Trial count, throw velocities and success rate are missing, so the 3.0 m/s limit is supported only in simulation.",
+      "by": "reading"
+    },
+    {
+      "text": "The stated success test covers standstill and bouncing but not foot slip or trunk contact, although these are requirements R2 and R4.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Angular limits differ: Section I-B gives roll from -40° to 30° and pitch rate from -440°/s to 210°/s, while Fig. 4c gives -40° to 35° and -365°/s to 215°/s.",
+    "The settling-time bound is printed as k ≤ k2 = m(tc/7)². Settling at t = 7/√(k/m) ≤ tc instead implies k ≥ m(7/tc)², which also fits the later choice k = max{k1, k2}.",
+    "The angular reference in Eq. (9) is zero at touchdown and contains no initial angle, although it is meant to start from a tilted trunk.",
+    "Section I-B mentions simulation and hardware together with 3 m/s, while the abstract limits that figure to simulation.",
+    "Section IV-D calls 0.60 m about 2.5 times the standing height, but with l0 = 0.27 m the ratio is about 2.2.",
+    "The conclusion cites 500 Hz as the reaction rate, while Section IV-A says that landing references are computed at 250 Hz and interpolated."
+  ]
+}

@@ -1,0 +1,1110 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A small 1D CNN ==new:classifies which feet are in firm contact from joint, IMU and kinematics data alone==, and an invariant Kalman filter uses those contacts for odometry. On three Mini Cheetah test sequences ==result:the false positive rate is 1.45% to 2.82%, against 10.95% to 37.07% for the two baselines==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Proprioceptive odometry corrects the IMU with leg kinematics, which only works if the filter knows which feet are standing still on the ground. Many robots have no contact sensors, and adding them often means redesigning the hardware.",
+    "proposal": "==new:A convolutional network replaces the contact sensor==. It maps a 150-step window of proprioception to one of 16 contact states, and a contact-aided invariant extended Kalman filter (InEKF) uses the result as its no-slip constraint. Training labels are generated offline from foot height.",
+    "validation": "About one million samples were recorded on a real Mini Cheetah over eight terrains, and a Cassie-series biped was used as a second robot. ==result:Average accuracy per leg is 97.08% to 98.18%, against at most 91.59% for the baselines==. ==caveat:Odometry is judged only from trajectory plots; no error in meters or percent is reported==."
+  },
+  "contributions": [
+    "A lightweight network that ==new:estimates contact for state estimation without force or contact sensors==.",
+    "Open-source Mini Cheetah contact data sets over eight terrains, with labels generated automatically from foot height.",
+    "A quadruped version of the contact-aided InEKF with an LCM interface, released as open source.",
+    "Experiments with the combined estimator on a real Mini Cheetah, compared with ORB SLAM2 or motion capture."
+  ],
+  "terms": [
+    {
+      "term": "InEKF",
+      "definition": "Invariant extended Kalman filter. An EKF whose state lives on a matrix Lie group; here it follows the contact-aided version of Hartley et al."
+    },
+    {
+      "term": "Contact state",
+      "definition": "Four bits, one per foot in the order RF, LF, RH, LH. 1 means firm contact and 0 means no contact. Read as a binary number, it gives a class from 0 to 15."
+    },
+    {
+      "term": "16-class accuracy",
+      "definition": "Share of samples in which all four legs are correct at the same time. It is stricter than the accuracy per leg."
+    },
+    {
+      "term": "FPR",
+      "definition": "False positive rate, FP/(FP+TN): how often a foot without contact is reported as in contact. The authors call these errors fatal for the filter, because a moving foot is then treated as fixed."
+    },
+    {
+      "term": "FNR",
+      "definition": "False negative rate, FN/(FN+TP): how often a real contact is missed."
+    },
+    {
+      "term": "GRF",
+      "definition": "Ground reaction force. Here it is estimated from the equation of motion and joint torque commands, not measured."
+    },
+    {
+      "term": "Hip frame",
+      "definition": "The robot's own frame in which foot positions and velocities are expressed. Foot height in this frame is the source of the training labels."
+    },
+    {
+      "term": "ORB SLAM2",
+      "definition": "A visual SLAM system run on RGB-D images. It serves as the approximate ground-truth trajectory on every terrain except grass."
+    },
+    {
+      "term": "LCM",
+      "definition": "Lightweight Communications and Marshalling, the message system that connects sensors, network and filter."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.105,
+        "x1": 0.815,
+        "y1": 0.268
+      },
+      "what": "The full state estimator, and one outdoor run next to ORB SLAM2.",
+      "howToRead": "Left: sensor data flow from the blue boxes into the yellow contact network and the green filter. Right: top view of the path in meters; the dashed line is ORB SLAM2 and the solid line is the InEKF with estimated contacts.",
+      "finding": "IMU and encoder data feed both the network and the filter. ==result:The InEKF keeps producing a path after ORB SLAM2 fails== partway through the asphalt and forest run.",
+      "originalCaption": "Figure 1: Left: Proposed state estimator. The deep contact estimation network (Yellow) takes joint encoders, IMU, and kinematics data as input and classifies the contact state for the quadruped robot. For state estimation, the estimated contacts, the IMU, and joint encoders data are fused inside a contact-aided invariant extended Kalman filter. Right: The trajectories of the Invariant EKF and ORB SLAM2 in an asphalt and forest data set. The proposed state estimator can serve as reliable odometry when visual SLAM systems fail.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.175,
+        "y0": 0.1,
+        "x1": 0.82,
+        "y1": 0.252
+      },
+      "what": "The contact estimation network.",
+      "howToRead": "Read left to right: sensors, the six input signals, two convolution blocks (yellow) that each end in max pooling (red), three fully connected layers (purple), and the contact state S.",
+      "finding": "Two convolution blocks with 64 and 128 channels extract features over time, and three fully connected layers map them to 16 classes.",
+      "originalCaption": "Figure 2: The architecture of the contact estimation network. The network takes in measurements from encoders and an IMU and outputs the contact state of the robot. The structure consists of 2 blocks and 3 fully connected layers. In each block, there are 2 one-dimensional convolution layers and 1 one-dimensional max pooling. The second convolution layer in each block is applied with a dropout mechanism to prevent overfitting.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.162,
+        "x1": 0.82,
+        "y1": 0.335
+      },
+      "what": "The Mini Cheetah used for recording and the eight ground types.",
+      "howToRead": "Left: the robot with its camera in the forest. Right: one photo per terrain, named below each picture.",
+      "finding": "The terrains range from flat asphalt and concrete to loose pebbles, rocks, grass and leaf-covered forest ground.",
+      "originalCaption": "Figure 3: (a) Robot configuration for all data sets except grass. Additional RGB-D images are recorded using an Intel D455 camera mounted on the robot. The images are used in ORB SLAM2 to generate ground truth trajectories. (b) Different ground types in the contact data set.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.09,
+        "x1": 0.82,
+        "y1": 0.405
+      },
+      "what": "InEKF trajectories on the concrete short loop with four contact sources, plus ORB SLAM2.",
+      "howToRead": "Top left is the top view and top right a zoom into it. Bottom left shows each axis over time. Axes follow the camera frame, so y is height and points down. Compare the y panel first.",
+      "finding": "==result:With learned contacts the height stays close to the run with ground-truth contacts, while both baselines drift== by ~1.6 m to ~2 m (Fig. 4).",
+      "originalCaption": "Figure 4: Concrete short loop test sequence. Top Left: The bird’s-eye view of the trajectories. The estimated trajectory is mapped to the camera frame (Y pointing downward, and Z pointing forward). Using the estimated contacts, the InEKF can reproduce a similar trajectory to that used ground truth contacts. Top Right: Zoomed-in of the bird’s-eye view. The baseline contact estimation methods yield zig-zag trajectories, while the proposed method generates a smoother trajectory. Bottom Left: This figure shows that the gait cycle and GRF thresholding methods produce a significant height (Y) drift in the InEKF state estimator. Bottom Right: Robot configuration in this experiment.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "mechanism",
+      "page": 11,
+      "crop": {
+        "x0": 0.18,
+        "y0": 0.474,
+        "x1": 0.805,
+        "y1": 0.865
+      },
+      "what": "Automatically generated contact labels on the height signal of the right front foot.",
+      "howToRead": "The blue line is foot height in the hip frame over time. Green marks the samples labeled as contact. The red circle marks a bounce at touchdown.",
+      "finding": "Labels cover the low part between two swings and leave out the short bounce just after touchdown.",
+      "originalCaption": "Figure 5: An example of labeled ground truth contacts (in green) overlapped with foot height measurements (in blue) in the hip frame. As seen in the figure, the initial \"jump\" in the signal is removed from contact ground truth labels.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F8",
+      "role": "result",
+      "page": 14,
+      "crop": {
+        "x0": 0.22,
+        "y0": 0.375,
+        "x1": 0.775,
+        "y1": 0.618
+      },
+      "what": "Side view of the grass test sequence against motion capture.",
+      "howToRead": "The horizontal axis is y and the vertical axis is height z, both in meters. The robot starts near y = 0 and moves left. The dashed line is motion capture; the closer a line stays to it, the better.",
+      "finding": "==result:The learned contacts stay near motion capture in height, while the gait cycle run climbs== to ~1.2 m (Fig. 8).",
+      "originalCaption": "Figure 8: A side-view of the trajectories on the grass test sequence. The InEKF trajectory with gait cycle contact detection methods have a significant drift in the height (Z) axis.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F12",
+      "role": "result",
+      "page": 16,
+      "crop": {
+        "x0": 0.195,
+        "y0": 0.372,
+        "x1": 0.815,
+        "y1": 0.613
+      },
+      "what": "The longest run, from a sidewalk onto a sloping asphalt road.",
+      "howToRead": "Top view in meters, starting at the top near (0, 0). The dashed line is ORB SLAM2 and the solid line is the InEKF with estimated contacts. Look at the gap at the lower end.",
+      "finding": "The two paths agree at first, then separate. ==caveat:At the end they are ~18 m apart (Fig. 12)== on a path of around 100 m.",
+      "originalCaption": "Figure 12: Trajectory of a test set with both sidewalk and asphalt road. the robot starts from the sidewalk, turns and walks into a sloping asphalt road. The total length of this path is around 100 m.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "How can a robot without contact sensors know when its feet are fixed?",
+      "kind": "intro",
+      "lead": "Leg odometry needs reliable contact information, but many legged robots cannot measure contact. The paper learns contact from signals the robot already has and feeds it to an invariant Kalman filter.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Cameras fail in darkness, fog or snow. Estimators that use only the robot's own sensors do not have this problem and can run at 100 to 2000 Hz. They usually combine an IMU with leg odometry, so errors in kinematics or contact directly affect the pose.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Not every robot has contact sensors or springs, and adding them is difficult. The authors therefore ==new:train a network on joint encoder, kinematics and IMU data to supply the contact events==. The goal is odometry for localization and mapping, not fast feedback for a controller.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the complete system. The network outputs the contact state, and the filter combines it with IMU and encoder data to estimate pose and velocity.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Related Work",
+      "heading": "Earlier contact detectors need thresholds, periodic gaits or force sensors",
+      "kind": "related",
+      "lead": "Model-based detectors depend on noisy force estimates or on the planned gait. Earlier learning methods either need force sensors at the feet or must be retrained for each gait and terrain.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Earlier methods and the weakness the authors see in each:\n\n- **Force thresholding** estimates the GRF from the equation of motion. The estimate is noisy, especially on light robots.\n- **Generalized momentum** filters that estimate, but still needs an empirical cut-off frequency.\n- **Hidden Markov models** fuse dynamics and kinematics. They aim to detect touchdown early for control, not whole contact intervals.\n- **Kalman fusion with the gait schedule** assumes periodic leg phases, which uneven ground can break.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Among data-driven methods, logistic regression on the GRF needs separate training for each gait, load and terrain. Two clustering methods for humanoids assume wrench or force sensors at the end-effectors. The proposed network is meant to ==new:avoid contact sensors and still cover several gaits and terrains with one model==.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 2
+            },
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Preliminaries",
+      "heading": "How does the filter use a contact event?",
+      "kind": "background",
+      "lead": "The filter keeps the position of every standing foot in its state and assumes that this point does not move. A foot is added when contact starts and removed when it ends, so a wrong contact becomes a wrong constraint.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "**Input.** IMU angular velocity and acceleration, joint encoder angles, and the contact state of each leg. All measurements are modeled with white Gaussian noise.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**State.** The filter estimates orientation, velocity and position of the body in the world frame, plus the position of each foot in contact. When a leg touches down, its foot position is computed with forward kinematics and added to the state. When contact ends, it is marginalized out.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\frac{d}{dt}R_t=R_t(\\tilde\\omega_t-w_t^g)_\\times,\\quad \\frac{d}{dt}v_t=R_t(\\tilde a_t-w_t^a)+g,\\quad \\frac{d}{dt}p_t=v_t,\\quad \\frac{d}{dt}d_t=R_t h_R(\\tilde\\alpha_t)(-w_t^v)",
+          "symbols": [
+            {
+              "symbol": "R_t, v_t, p_t",
+              "meaning": "orientation, velocity and position of the body (IMU) frame in the world frame"
+            },
+            {
+              "symbol": "d_t",
+              "meaning": "position of a foot in contact, in the world frame"
+            },
+            {
+              "symbol": "\\tilde\\omega_t, \\tilde a_t",
+              "meaning": "measured angular velocity and linear acceleration"
+            },
+            {
+              "symbol": "w_t^g, w_t^a",
+              "meaning": "gyroscope and accelerometer noise"
+            },
+            {
+              "symbol": "w_t^v",
+              "meaning": "contact velocity noise, which allows small foot slip"
+            },
+            {
+              "symbol": "\\tilde\\alpha_t",
+              "meaning": "joint encoder measurement"
+            },
+            {
+              "symbol": "h_R",
+              "meaning": "orientation of the contact frame in the body frame, from forward kinematics"
+            },
+            {
+              "symbol": "g",
+              "meaning": "gravity vector"
+            },
+            {
+              "symbol": "(\\cdot)_\\times",
+              "meaning": "3 × 3 skew-symmetric matrix of a vector"
+            }
+          ],
+          "purpose": "Prediction step. The IMU drives the body motion, and a standing foot stays in place apart from slip noise."
+        },
+        {
+          "type": "equation",
+          "tex": "h_p(\\tilde\\alpha_t)=R_t^{\\mathsf T}(d_t-p_t)+J_p(\\tilde\\alpha_t)\\,w_t^{\\alpha}",
+          "symbols": [
+            {
+              "symbol": "h_p",
+              "meaning": "foot position relative to the body, from forward kinematics"
+            },
+            {
+              "symbol": "R_t, p_t, d_t",
+              "meaning": "body orientation, body position and foot contact position in the world frame"
+            },
+            {
+              "symbol": "\\tilde\\alpha_t",
+              "meaning": "joint encoder measurement"
+            },
+            {
+              "symbol": "J_p",
+              "meaning": "analytical Jacobian of the forward kinematics"
+            },
+            {
+              "symbol": "w_t^{\\alpha}",
+              "meaning": "encoder noise"
+            }
+          ],
+          "purpose": "Correction step. The kinematic distance between body and fixed foot corrects the pose. It is valid only while the foot is really in contact."
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Contact Estimation",
+      "heading": "A window of 150 steps in, one of 16 contact states out",
+      "kind": "method",
+      "lead": "A small 1D CNN classifies the contact state of all four feet from recent proprioception. Its labels come from an offline algorithm that reads contact intervals from foot height, so no contact sensor is needed for training either.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "4.1",
+          "text": "Input: 54 values over 150 steps"
+        },
+        {
+          "type": "text",
+          "md": "Each time step gives a vector of 54 values:\n\n- 12 joint angles and 12 joint velocities\n- 3 linear accelerations and 3 angular velocities from the IMU\n- 12 foot position values and 12 foot velocity values in the hip frame, from forward kinematics\n\nJoint torques are recorded in the data set but are not an input.",
+          "sources": [
+            {
+              "section": "4.1",
+              "page": 4
+            },
+            {
+              "section": "4.3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "D_n=\\begin{bmatrix}z_{n-w}^{\\mathsf T} & z_{n-w+1}^{\\mathsf T} & \\cdots & z_n^{\\mathsf T}\\end{bmatrix}^{\\mathsf T},\\qquad z_n=[\\,q_n\\;\\dot q_n\\;a_n\\;\\omega_n\\;p_{fn}\\;v_{fn}\\,]",
+          "symbols": [
+            {
+              "symbol": "D_n",
+              "meaning": "network input at time n, a w × 54 array"
+            },
+            {
+              "symbol": "w",
+              "meaning": "window size, 150 for Mini Cheetah"
+            },
+            {
+              "symbol": "z_n",
+              "meaning": "measurements at time n"
+            },
+            {
+              "symbol": "q_n, \\dot q_n",
+              "meaning": "joint angles and joint velocities"
+            },
+            {
+              "symbol": "a_n, \\omega_n",
+              "meaning": "IMU linear acceleration and angular velocity"
+            },
+            {
+              "symbol": "p_{fn}, v_{fn}",
+              "meaning": "foot positions and velocities in the hip frame"
+            }
+          ],
+          "purpose": "Stacks past measurements so that the network can use how the signals change over time."
+        },
+        {
+          "type": "subheading",
+          "number": "4.2",
+          "text": "Network"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the layers. Each of the two blocks has two 1D convolutions along the time axis with ReLU, then a max pooling layer that halves the length. Three fully connected layers follow, with outputs of 2048, 512 and 16. Dropout is applied to the second convolution of each block and to the first two fully connected layers.",
+          "sources": [
+            {
+              "section": "4.2",
+              "figure": "2",
+              "page": 4
+            },
+            {
+              "section": "8.1",
+              "table": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "**Output.** The four contact bits are read as a binary number, so [0 1 1 0] becomes class 6. One class describes all four feet at once, and the network is trained with cross-entropy over the 16 classes.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 3
+            },
+            {
+              "section": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L(P_i)=-\\log\\frac{\\exp(P_i)}{\\sum_j \\exp(P_j)}",
+          "symbols": [
+            {
+              "symbol": "L",
+              "meaning": "training loss for one sample"
+            },
+            {
+              "symbol": "P_i",
+              "meaning": "network output for the ground-truth contact state"
+            },
+            {
+              "symbol": "P_j",
+              "meaning": "network output for contact state j"
+            }
+          ],
+          "purpose": "Cross-entropy loss that trains the network to pick the correct one of 16 contact states."
+        },
+        {
+          "type": "subheading",
+          "number": "4.3",
+          "text": "Data and automatic labels"
+        },
+        {
+          "type": "text",
+          "md": "The data were recorded on a Mini Cheetah on the eight terrains in Fig. 3, with 3 gaits and different loads. The robot was also held in the air while running the same gaits, which gives examples without any contact. The IMU runs at 1000 Hz; the other signals are recorded at 500 Hz and upsampled. The set has 1,013,441 samples, and ==caveat:concrete alone supplies 465,144 of them==.",
+          "sources": [
+            {
+              "section": "4.3",
+              "table": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "Labels are made offline. The foot height in the hip frame is low-pass filtered, local minima and maxima are found, and the minima between two peaks are joined into one contact interval. The labels are generated automatically from foot height. As Fig. 5 shows, filtering also removes the bounce after touchdown. The algorithm uses future samples, so it cannot run on the robot in real time.",
+          "sources": [
+            {
+              "section": "4.3",
+              "page": 5
+            },
+            {
+              "section": "8.2",
+              "figure": "5",
+              "page": 11
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Experimental Results",
+      "heading": "Are the learned contacts accurate enough for odometry?",
+      "kind": "experiment",
+      "lead": "The network makes far fewer false contact detections than force thresholding or the gait schedule, and the filter then drifts less in height. The odometry benefit is shown only in plots, without error values.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed",
+              "definition": "The two-block network. Trained for 30 epochs with batch size 30 and learning rate 10^-4, in 1.5 hours on an RTX 3090."
+            },
+            {
+              "name": "GRF thresholding",
+              "definition": "GRF estimated from the equation of motion, low-pass filtered and compared with a fixed threshold. Torque commands replace measured torque, because motor current is not accessible."
+            },
+            {
+              "name": "Gait cycle",
+              "definition": "The contact schedule commanded by the MIT controller, used directly as the contact estimate."
+            },
+            {
+              "name": "Test sequences",
+              "definition": "Concrete short loop, grass and forest. Some sequences are reserved for testing; the remaining data are split 70% training, 15% validation and 15% testing."
+            },
+            {
+              "name": "Contact metrics",
+              "definition": "16-class accuracy, accuracy per leg, FPR and FNR. \"Leg average\" is the average over the four legs."
+            },
+            {
+              "name": "Contact ground truth",
+              "definition": "Labels from the offline foot-height algorithm. On Cassie, thresholded force from the leg springs."
+            },
+            {
+              "name": "Trajectory reference",
+              "definition": "Motion capture on grass and ORB SLAM2 elsewhere. The InEKF with ground-truth contacts is a second reference."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "5.1",
+          "text": "Accuracy on all test data"
+        },
+        {
+          "type": "text",
+          "md": "The network reaches 93.88% accuracy over the 16 states and 97.82% per leg on average. The FPR is 1.82% and the FNR is 2.88%. The authors watch the FPR most closely, because a false contact tells the filter that a moving foot is fixed.",
+          "sources": [
+            {
+              "section": "5.1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.2",
+          "text": "Comparison with other detectors"
+        },
+        {
+          "type": "results",
+          "title": "Contact detection on three test sequences (leg average, %)",
+          "columns": [
+            "Sequence",
+            "Method",
+            "Accuracy",
+            "FPR",
+            "FNR"
+          ],
+          "rows": [
+            [
+              "Concrete short loop",
+              "GRF thresholding",
+              "71.30",
+              "37.07",
+              "13.24"
+            ],
+            [
+              "Concrete short loop",
+              "Gait cycle",
+              "85.11",
+              "22.95",
+              "0.00"
+            ],
+            [
+              "Concrete short loop",
+              "Proposed",
+              "98.18",
+              "1.45",
+              "2.51"
+            ],
+            [
+              "Grass",
+              "GRF thresholding",
+              "82.14",
+              "26.87",
+              "0.63"
+            ],
+            [
+              "Grass",
+              "Gait cycle",
+              "91.59",
+              "10.95",
+              "3.53"
+            ],
+            [
+              "Grass",
+              "Proposed",
+              "97.78",
+              "2.35",
+              "1.98"
+            ],
+            [
+              "Forest",
+              "GRF thresholding",
+              "81.77",
+              "26.54",
+              "1.84"
+            ],
+            [
+              "Forest",
+              "Gait cycle",
+              "83.58",
+              "24.71",
+              "0.08"
+            ],
+            [
+              "Forest",
+              "Proposed",
+              "97.08",
+              "2.82",
+              "3.12"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 8,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "2",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The FPR falls to 1.45% to 2.82%, against 10.95% to 37.07% for the baselines==. The price is a few more missed contacts: ==caveat:at least one baseline has a lower FNR on every sequence==. The authors accept this because false contacts harm the filter more.",
+          "sources": [
+            {
+              "section": "5.2",
+              "table": "2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.3",
+          "text": "Effect on the InEKF"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares the filter with different contact sources on the concrete loop. ==result:With learned contacts the path is smoother and drifts less in height than with either baseline==. ==caveat:The comparison is qualitative; trajectory error is not reported==.",
+          "sources": [
+            {
+              "section": "5.3",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "5.4",
+          "text": "A second robot: Cassie-series biped"
+        },
+        {
+          "type": "text",
+          "md": "Cassie has a spring in each leg that acts as a contact sensor, which gives an independent check of the automatic labels. The network now has 4 classes and a window of 600, because the data rate is higher. Around 1,300,000 samples were recorded on polished concrete, with two sequences for training and two for testing. Two networks were trained, one per label source, and both were tested against the spring contacts.",
+          "sources": [
+            {
+              "section": "5.4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Cassie: training label source, tested against spring contacts (%)",
+          "columns": [
+            "Training labels",
+            "4-class accuracy",
+            "Leg average accuracy",
+            "FPR",
+            "FNR"
+          ],
+          "rows": [
+            [
+              "Spring deflection",
+              "98.03",
+              "99.01",
+              "1.18",
+              "0.78"
+            ],
+            [
+              "Kinematics (foot height)",
+              "85.14",
+              "92.57",
+              "1.24",
+              "14.55"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "3",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "With foot-height labels the FPR stays almost the same, 1.24% against 1.18%. However, ==caveat:the network then misses 14.55% of the contacts that the springs detect==, against 0.78% with spring labels. The automatic labels are therefore usable but conservative.",
+          "sources": [
+            {
+              "section": "5.4",
+              "table": "3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "5.5",
+          "text": "Network size and speed"
+        },
+        {
+          "type": "results",
+          "title": "Network structures, average over the test sets (%)",
+          "columns": [
+            "Structure",
+            "16-class accuracy",
+            "Leg average accuracy",
+            "FPR",
+            "FNR"
+          ],
+          "rows": [
+            [
+              "2 blocks (proposed)",
+              "93.88",
+              "97.82",
+              "1.82",
+              "2.88"
+            ],
+            [
+              "1 block",
+              "93.58",
+              "97.66",
+              "1.83",
+              "3.34"
+            ],
+            [
+              "4 blocks",
+              "92.19",
+              "97.04",
+              "2.28",
+              "4.28"
+            ],
+            [
+              "Conv-Pool-Conv-Pool",
+              "93.13",
+              "97.39",
+              "2.06",
+              "3.67"
+            ]
+          ],
+          "source": {
+            "table": "4",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "Two blocks give the best values in every column, but the differences are small. One block is nearly as accurate with a smaller network, and four blocks are worse.",
+          "sources": [
+            {
+              "section": "5.5",
+              "table": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The network runs at about 1100 Hz on an RTX 3090 and ==result:around 830 Hz on the robot's Jetson AGX Xavier, above the 500 Hz encoder rate==. The Xavier value is after TensorRT optimization. The InEKF runs at 2000 Hz on an Intel i7-8750H CPU.",
+          "sources": [
+            {
+              "section": "5.5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Discussion and Limitations",
+      "heading": "Contact is only yes or no, so the filter cannot weigh it",
+      "kind": "conclusion",
+      "lead": "The network does not say how good a contact is, and the filter trusts every detected contact fully. The authors want the network to output an uncertainty as well.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "==caveat:Every detected contact is treated as perfect==, and the covariance of the contact measurement is set by hand. Together with errors in the kinematic model, this can cause drift. A learned covariance would let the filter adapt its trust online.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors also suggest replacing the 16-class output with multi-task learning, so that each foot is segmented on its own.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "7",
+      "originalHeading": "Conclusion",
+      "heading": "Learned contacts can stand in for contact sensors in odometry",
+      "kind": "conclusion",
+      "lead": "The network detects contact with 97% accuracy across terrains without force sensors. The authors describe the resulting odometry as comparable to visual SLAM.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The paper delivers a contact network, a labeled data set and a filter for quadrupeds, all open source. The claim of matching visual SLAM rests on plotted trajectories, some of which are in the appendix.",
+          "sources": [
+            {
+              "section": "7",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "8",
+      "originalHeading": "Appendix",
+      "heading": "How do the results hold per terrain and on longer paths?",
+      "kind": "appendix",
+      "lead": "Accuracy per leg stays above 96% on every terrain, with forest the hardest. On longer runs the odometry follows the reference shape but accumulates drift, as expected without loop closure.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "8.2",
+          "text": "Label algorithm settings"
+        },
+        {
+          "type": "text",
+          "md": "The half-power frequency of the low-pass filter is set by gait: 0.04 for trot and 0.08 for pronking or gallop. If only one minimum lies between two peaks, the 30 samples before it are labeled as contact.",
+          "sources": [
+            {
+              "section": "8.2",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "8.3",
+          "text": "Results per terrain"
+        },
+        {
+          "type": "results",
+          "title": "Proposed network by terrain (%)",
+          "columns": [
+            "Terrain",
+            "16-class accuracy",
+            "Leg average accuracy",
+            "FPR",
+            "FNR"
+          ],
+          "rows": [
+            [
+              "Air trotting",
+              "100.00",
+              "100.00",
+              "0.00",
+              "N/A"
+            ],
+            [
+              "Air pronking",
+              "100.00",
+              "100.00",
+              "0.00",
+              "N/A"
+            ],
+            [
+              "Asphalt road",
+              "94.82",
+              "98.37",
+              "1.41",
+              "2.02"
+            ],
+            [
+              "Concrete",
+              "93.09",
+              "97.45",
+              "2.07",
+              "3.25"
+            ],
+            [
+              "Forest",
+              "91.26",
+              "97.31",
+              "2.22",
+              "3.58"
+            ],
+            [
+              "Grass",
+              "93.60",
+              "97.81",
+              "2.33",
+              "1.93"
+            ],
+            [
+              "Middle pebble",
+              "93.94",
+              "97.91",
+              "1.88",
+              "2.47"
+            ],
+            [
+              "Small pebble",
+              "92.62",
+              "97.65",
+              "2.55",
+              "1.95"
+            ],
+            [
+              "Rock road",
+              "95.45",
+              "98.65",
+              "1.12",
+              "1.79"
+            ],
+            [
+              "Sidewalk",
+              "95.16",
+              "98.20",
+              "1.51",
+              "2.33"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "6",
+            "page": 13
+          }
+        },
+        {
+          "type": "text",
+          "md": "When the robot is held in the air and moves its legs in the same gait, the network reports no contact at all. This shows that it does not simply learn the leg rhythm. A forest example in the paper also shows that it leaves out the bounce after touchdown, although the estimated force is already high.",
+          "sources": [
+            {
+              "section": "8.3",
+              "table": "6",
+              "page": 13
+            },
+            {
+              "section": "8.4",
+              "figure": "6",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "8.5",
+          "text": "Grass, against motion capture"
+        },
+        {
+          "type": "text",
+          "md": "Grass is the only terrain with motion capture. In Fig. 8, ==result:the InEKF with learned contacts follows the measured height more closely than with either baseline==. According to the authors, the gait cycle path looks similar in the horizontal plane but drifts in height, and GRF thresholding also drifts more in the plane.",
+          "sources": [
+            {
+              "section": "8.5",
+              "figure": "8",
+              "page": 14
+            },
+            {
+              "section": "8.5",
+              "figure": "9",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "8.6",
+          "text": "Longer runs outside the training set"
+        },
+        {
+          "type": "text",
+          "md": "Three more runs cover forest, pebbles, and sidewalk with asphalt. None was used in training. In the forest, ORB SLAM2 fails at a sudden sharp turn near the end while the InEKF continues. Fig. 12 shows the longest path, around 100 m. There ==caveat:the InEKF and ORB SLAM2 end ~18 m apart (Fig. 12)==. The filter only accumulates motion and has no loop closure.",
+          "sources": [
+            {
+              "section": "8.6",
+              "figure": "10",
+              "page": 15
+            },
+            {
+              "section": "8.6",
+              "figure": "12",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F12"
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "For state estimation, false contacts matter more than missed ones. Compare detectors by FPR, not only by accuracy.",
+    "Foot height in the hip frame is enough to label contact offline, but on Cassie these labels miss 14.55% of the contacts found by springs.",
+    "Leaving the touchdown bounce out of the labels protects the no-slip assumption of the filter.",
+    "The gait schedule is a weak contact source even on concrete, where its FPR is 22.95%.",
+    "One convolution block is nearly as accurate as two, so there is room for a smaller network."
+  ],
+  "limitations": [
+    {
+      "text": "Contact is binary. The filter assumes a perfect contact whenever one is detected, and contact quality is not modeled.",
+      "by": "author"
+    },
+    {
+      "text": "The covariance of the contact measurement is set by hand and may add to the estimation error.",
+      "by": "author"
+    },
+    {
+      "text": "No trajectory error is reported. The claim that the odometry is comparable to visual SLAM rests on plots, and one of them shows a gap of ~18 m (Fig. 12).",
+      "by": "reading"
+    },
+    {
+      "text": "The Mini Cheetah ground truth comes from the same foot-height rule that trains the network and excludes the touchdown bounce. This favors the network over baselines that count the bounce as contact.",
+      "by": "reading"
+    },
+    {
+      "text": "The baselines are simple: a fixed GRF threshold using commanded instead of measured torque, and the raw gait schedule. The probabilistic and learned detectors from the related work are not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Generalization to unseen terrain or gaits is not tested. All test terrains also appear in training, and Cassie needed its own training data.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The terrain counts in Table 1 add up to 1,029,698, but the overall value is given as 1,013,441.",
+    "The caption of Table 2 speaks of both sequences, while the table lists three.",
+    "Section 5.2 says the baselines have slightly lower FNRs. In Table 2, GRF thresholding on concrete (13.24) and gait cycle on grass (3.53) are higher than the proposed method (2.51 and 1.98).",
+    "Section 4.1 defines the window from n-w to n, which is w+1 rows, but gives its size as w × 54.",
+    "The caption of Table 6 announces accuracy and precision, but the table lists accuracy, FPR and FNR.",
+    "Section 4.1 gives the unit of linear acceleration as m/sec."
+  ]
+}

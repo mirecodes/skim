@@ -1,0 +1,1154 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "배치 전에 로봇은 시뮬레이션에서 수천 가지 좋은 행동의 맵을 만들고 손상이 생기면 ==new:이 맵을 사전 지식으로 삼아 실제 로봇에서 시행착오 탐색을 수행한다==. 다리가 짧아졌거나 구동되지 않거나 한두 개가 없는 헥사포드는 ==result:약 1분 뒤 0.17~0.24 m/s로 걷는다(통합 median). 고정된 tripod gait는 0.03~0.05 m/s에 그친다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "공장 밖에서 일하는 로봇은 손상을 입게 된다. 흔한 해법은 고장을 진단하고 미리 준비한 비상 계획을 고르는 것인데 이는 값비싼 센서가 필요하고 아무도 예상하지 못한 손상에는 통하지 않는다. 시행착오로 새 보행을 학습하면 진단이 필요 없지만 강한 제약이 없으면 몇 시간이 걸린다.",
+    "proposal": "Intelligent Trial and Error(IT&E)는 작업을 둘로 나눈다. ==new:MAP-Elites가 행동 유형별로 시뮬레이션에서 가장 좋은 controller를 저차원 맵에 채우고== 이어서 베이지안 최적화기가 손상된 로봇에서 이 맵을 탐색하며 매 시행 후 예측을 보정한다.",
+    "validation": "이 방법은 실제 헥사포드로 6가지 조건(주요 실험 240회)에서, 실제 8관절 로봇 팔로 14가지 손상 조건(210회 실행)에서 검증되었다. ==result:헥사포드의 손상은 median 66초와 8회 시행 만에 보상된다==. ==caveat:헥사포드에서 다른 학습 알고리즘과의 비교는 시뮬레이션으로만 이루어졌다==."
+  },
+  "contributions": [
+    "MAP-Elites는 전체 최적해 하나 대신 ==new:사용자가 정의한 행동 공간의 모든 셀에 대해 찾은 최선의 해를 보관하는== 탐색 알고리즘이다.",
+    "M-BOA는 가우시안 프로세스가 ==new:시뮬레이션 맵과 실제 로봇의 차이를 모델링하는== 베이지안 최적화기이며 탐색이 근거 있는 예측에서 출발한다.",
+    "두 종류의 매우 다른 실제 로봇에서 ==new:고장을 진단하거나 그에 대한 계획을 준비하지 않고도== 손상에서 복구할 수 있음을 보였다.",
+    "맵, 사전 지식, 탐색 알고리즘을 각각 분리하는 ablation과 경사면 및 12개 behavior descriptor 실험을 수행했다."
+  ],
+  "terms": [
+    {
+      "term": "IT&E",
+      "definition": "Intelligent Trial and Error. 배치 전에 시뮬레이션에서 맵을 만들고 이어서 실제 로봇에서 적응하는 방법이다."
+    },
+    {
+      "term": "Behavior-performance map",
+      "definition": "행동 공간 위의 격자이다. 각 셀은 controller 하나와 그 시뮬레이션 성능을 저장한다."
+    },
+    {
+      "term": "Behavior descriptor",
+      "definition": "controller가 어떤 유형의 행동을 만드는지 나타내는 짧은 벡터이다. 맵의 축을 정의한다."
+    },
+    {
+      "term": "Duty factor",
+      "definition": "다리가 지면에 접촉해 있는 시간의 비율이다. 여섯 개의 duty factor가 헥사포드의 기본 descriptor이다."
+    },
+    {
+      "term": "MAP-Elites",
+      "definition": "Multi-dimensional archive of phenotypic elites. 맵을 채우는 진화 방식의 알고리즘이다."
+    },
+    {
+      "term": "M-BOA",
+      "definition": "Map-based Bayesian optimization algorithm. 실제 로봇에서의 적응 단계이다."
+    },
+    {
+      "term": "Gaussian process",
+      "definition": "모든 점에 대해 평균 예측과 불확실성을 주는 회귀 모델이다."
+    },
+    {
+      "term": "UCB",
+      "definition": "Upper Confidence Bound. 예측 성능에 가중 불확실성을 더해 다음 시험을 고르는 규칙이다."
+    },
+    {
+      "term": "Reference gait",
+      "definition": "파라미터가 고정된 고전적인 수작업 tripod gait이다. 적응하지 않는다."
+    },
+    {
+      "term": "Brackets [a; b]",
+      "definition": "헥사포드 주요 결과에서 median 주변의 5번째와 95번째 백분위수를 뜻한다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 2,
+      "crop": {
+        "x0": 0.148,
+        "y0": 0.04,
+        "x1": 0.852,
+        "y1": 0.297
+      },
+      "what": "다친 동물에서 작동하는 보행을 찾을 때까지 시도하는 헥사포드까지 이어지는 논문의 핵심 아이디어이다.",
+      "howToRead": "맨 윗줄에는 다리가 셋인 개, 멀쩡한 헥사포드, 부러진 다리가 나온다. 패널 D에서 파란 점은 보행 경로이고 막대는 각 시행의 속도를 나타낸다.",
+      "finding": "그림에서 로봇은 0.11, 0.22, 0.30 m/s의 서로 다른 세 가지 보행을 시도하고 세 번째를 선택한다.",
+      "originalCaption": "Figure 1| With Intelligent Trial and Error, robots, like animals, can quickly adapt to recover from damage.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.19,
+        "y0": 0.039,
+        "x1": 0.812,
+        "y1": 0.312
+      },
+      "what": "IT&E의 두 단계인 시뮬레이션에서의 맵 생성과 손상된 로봇에서의 적응이다.",
+      "howToRead": "윗줄은 원래의 탐색 공간에서 시뮬레이션을 거쳐 맵에 이른다. 아랫줄은 적응 전, 적응 중, 적응 후의 맵을 보여 준다. 각 쌍에서 위쪽 시트는 신뢰도이고 아래쪽 시트는 예측 성능이다.",
+      "finding": "실제 시행 한 번은 시험한 행동뿐 아니라 ==new:비슷한 행동으로 이루어진 이웃 전체에 대해서== 예측과 신뢰도를 바꾼다.",
+      "originalCaption": "Figure 2| (A & B). Creating the behavior-performance map; (C & D) Adaptation Step.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.06,
+        "y0": 0.055,
+        "x1": 0.728,
+        "y1": 0.565
+      },
+      "what": "헥사포드(A~C)와 로봇 팔(D~F)의 시험 조건과 적응 결과이다.",
+      "howToRead": "A의 빨간 원은 손상 위치를 표시한다. B에서 상자는 적응 후 속도이고 노란 별은 reference gait이다. C와 F는 오른쪽 축에 시행 횟수를, 점선으로 시간을 나타낸다. B와 C의 오른쪽 두 열은 body orientation descriptor를 사용한다.",
+      "finding": "==result:모든 헥사포드 조건에서 적응된 속도가 reference gait의 별보다 위에 있다==. 다리 두 개를 잃은 경우(C5)는 보행이 가장 느리고 시행도 가장 많이 필요하다.",
+      "originalCaption": "Figure 3| (A) Conditions tested on the physical hexapod robot. (B) Performance after adaptation. (C) Time and number of trials required to adapt. (D) Robotic arm experiment. (E) Example conditions tested on the physical robotic arm. (F) Time and number of trials required to reach within 5 cm of the bin center.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.148,
+        "y0": 0.603,
+        "x1": 0.856,
+        "y1": 0.777
+      },
+      "what": "다리 하나가 없는 상황에 적응하기 전과 후의 6차원 헥사포드 맵이다.",
+      "howToRead": "각 픽셀은 보행 유형 하나이며 왼쪽 위의 중첩 격자는 6차원이 2차원에 배치되는 방식을 보여 준다. 빨강은 예측 속도가 높고 파랑은 낮다. 화살표는 실제 시행의 순서를 나타내고 빨간 점은 선택된 보행이다.",
+      "finding": "시뮬레이션에서 좋아 보이던 넓은 영역이 높은 값을 잃는다. 없는 왼쪽 중간 다리를 가장 적게 쓰는 곳에는 좋은 보행이 남는다.",
+      "originalCaption": "Figure 4| An example behavior-performance map.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "",
+      "originalHeading": "Main text: motivation and approach (no heading in the paper)",
+      "heading": "진단할 수 없는 손상에서 로봇은 어떻게 복구할 수 있는가?",
+      "kind": "intro",
+      "lead": "진단은 선견지명을 요구하고 제약 없는 학습은 몇 시간이 걸리므로 방금 손상된 로봇에는 어느 쪽도 맞지 않는다. 이 논문은 로봇에 자기 몸이 할 수 있는 일에 대한 사전 지식을 주고 매우 다른 소수의 행동을 시험하게 한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "손상 복구는 보통 두 단계로 이루어진다. 자가 진단을 하고 나서 준비된 계획을 고른다. 진단이 틀렸거나 맞는 계획이 없으면 실패한다. 자가 모니터링에 필요한 센서도 비싸다.",
+          "sources": [
+            {
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "시행착오 학습은 진단이 필요 없지만 높은 차원 때문에 어려움을 겪는다. 가장 빠른 방법도 5~10분이 걸리며 파라미터를 2개만 조정하거나 사람의 시연이 필요하다. 이런 제약이 없는 방법은 몇 시간이 걸린다.",
+          "sources": [
+            {
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "다친 동물은 자기 몸이 할 수 있는 일을 이미 알고 있어서 더 잘 대처한다. Fig. 1은 이 비유를 보여 준다. 로봇은 서로 다른 보행 몇 가지를 시도하고 작동하는 하나를 유지한다. ==new:로봇은 무엇이 고장 났는지는 전혀 학습하지 않고 어떤 행동이 여전히 작동하는지만 학습한다==.",
+          "sources": [
+            {
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "이 방법은 Fig. 2에 나타난 두 단계로 이루어진다.\n\n- **맵 생성, 임무 전.** 설계자가 행동 차원과 성능 척도를 정한다. 멀쩡한 로봇의 시뮬레이터로 그 공간의 각 점에 대한 좋은 controller를 찾는다.\n- **적응, 성능 저하 후.** 로봇은 가장 유망한 행동을 시험하고 비슷한 행동에 대한 예측을 갱신하며 시험한 행동이 충분히 좋아질 때까지 반복한다.",
+          "sources": [
+            {
+              "figure": "2",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Main text: experiments and discussion (no heading in the paper)",
+      "heading": "실제 로봇에서 복구되는가, 얼마나 빠른가?",
+      "kind": "experiment",
+      "lead": "헥사포드는 약 1분(네 가지 다리 손상에 대한 median) 안에 작동하는 보행을 찾는데 고정된 tripod gait는 거의 움직이지 못한다. 같은 절차가 로봇 팔에서도 통하며 보통 30초 이내에 끝난다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "제안된 방법이다. 헥사포드 맵에는 약 13,000개의 보행이 있으며 손상되지 않은 로봇을 기준으로 만든다."
+            },
+            {
+              "name": "Reference gait",
+              "definition": "파라미터가 고정된 수작업 tripod gait이다. 실제 헥사포드에서 유일한 비교 대상이다."
+            },
+            {
+              "name": "Hexapod C1 to C6",
+              "definition": "C1 손상 없음, C2 다리 하나가 절반으로 짧아짐, C3 다리 하나가 구동되지 않음, C4 다리 하나 없음, C5 다리 두 개 없음, C6 다리 끝 하나를 임시로 수리함."
+            },
+            {
+              "name": "Hexapod repetitions",
+              "definition": "각 조건마다 독립된 8개의 맵에 대해 각각 5회 실행하여 총 240회 실험이다. C1과 C3에서 body orientation descriptor를 쓰는 실험이 80회 더 있다."
+            },
+            {
+              "name": "Hexapod metrics",
+              "definition": "RGB-D 카메라와 SLAM으로 온보드에서 측정한 5초 동안의 전진 보행 속도, 그리고 탐색이 멈출 때까지의 시간과 시행 횟수이다."
+            },
+            {
+              "name": "Robotic arm",
+              "definition": "평면 8관절 팔이 공을 통에 떨어뜨린다. 관절이 고착되거나 어긋난 14가지 손상 조건이 있고 조건마다 맵 15개를 쓴다. 성공은 통 중심에서 5 cm 이내를 뜻한다."
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3은 두 로봇의 손상 조건과 결과를 보여 준다. 표는 헥사포드에 대해 논문에 인쇄된 median을 제시한다.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "적응 후 헥사포드 보행 속도 (m/s, 실제 로봇)",
+          "columns": [
+            "Condition",
+            "IT&E median",
+            "5th; 95th percentile",
+            "Reference gait"
+          ],
+          "rows": [
+            [
+              "C1 손상 없음",
+              "0.32",
+              "[0.26; 0.36]",
+              "0.24"
+            ],
+            [
+              "C2 다리가 짧아짐",
+              "0.24",
+              "[0.18; 0.31]",
+              "0.04"
+            ],
+            [
+              "C3 다리가 구동되지 않음",
+              "0.22",
+              "[0.18; 0.26]",
+              "0.03"
+            ],
+            [
+              "C4 다리 없음",
+              "0.21",
+              "[0.17; 0.26]",
+              "0.04"
+            ],
+            [
+              "C5 다리 두 개 없음",
+              "0.17",
+              "[0.12; 0.24]",
+              "0.05"
+            ],
+            [
+              "C6 수리된 다리",
+              "0.3",
+              "[0.21; 0.33]",
+              "0.12"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "손상이 있을 때 ==result:적응된 보행은 reference gait보다 3배에서 7배 빠르다==. 이 방법은 손상이 없을 때도 도움이 된다. 멀쩡한 로봇에서 보행이 reference보다 30% 빠르다. ==caveat:reference는 적응할 수 없는 고정 보행이므로== 손상이 얼마나 심각한지를 보여 줄 뿐 다른 학습 방법이 어떻게 할지를 보여 주지는 않는다.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "헥사포드의 적응 시간과 시행 횟수 (median [5th; 95th percentile])",
+          "columns": [
+            "Condition",
+            "Time (s)",
+            "Physical trials"
+          ],
+          "rows": [
+            [
+              "손상 없음 (C1)",
+              "24 [16; 41]",
+              "3 [2; 5]"
+            ],
+            [
+              "손상 조건 네 가지 (C2 to C5)",
+              "66 [24; 134]",
+              "8 [3; 16]"
+            ],
+            [
+              "수리됨 (C6)",
+              "29 [16; 82]",
+              "3.5 [2; 10]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 2
+          }
+        },
+        {
+          "type": "text",
+          "md": "duty factor 대신 body orientation descriptor를 쓰면 비슷한 속도가 나온다. 손상이 없을 때 ~0.33 m/s이고 다리가 구동되지 않을 때 ~0.22 m/s이다(Fig. 3).",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 다리가 없을 때 맵 안에서 일어나는 일을 보여 준다. 초기 맵은 빠른 보행의 넓은 영역을 예측한다. 실제 시행은 그 대부분을 제거하고 탐색은 남은 몇 안 되는 영역 중 하나에 정착한다.",
+          "sources": [
+            {
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "팔에서는 맵의 차원이 그리퍼의 x, y 위치이다. ==result:적응은 보통 30초 미만, 10회 미만의 시행으로 끝난다==. ==caveat:14개 조건 중 두 개는 분명히 더 어렵다==. 이 둘은 보충 자료 2절에만 나온다.",
+          "sources": [
+            {
+              "figure": "3",
+              "page": 3
+            },
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이 방법을 동물의 학습과 비교한다. 둘 다 무작위 시도나 지금까지 최선의 행동에 대한 작은 변경이 아니라 몸에 대한 사전 지식과 다양한 소수의 시험을 사용한다. 저자들은 이것을 유사점으로 제시할 뿐 동물이 이 알고리즘을 쓴다고 주장하지는 않는다.",
+          "sources": [
+            {
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "1",
+      "originalHeading": "Methods",
+      "heading": "사전 지식으로서의 시뮬레이션 맵, 보정으로서의 Gaussian process",
+      "kind": "method",
+      "lead": "MAP-Elites는 36개 파라미터의 보행 탐색을 좋은 보행의 6차원 맵으로 줄인다. 그러면 M-BOA가 실제 로봇에서 이 맵을 탐색하며 현실이 시뮬레이션과 다른 부분만 학습한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "1.2",
+          "text": "MAP-Elites를 이용한 맵 생성"
+        },
+        {
+          "type": "text",
+          "md": "입력은 시뮬레이터, 자유 파라미터가 있는 controller, behavior descriptor, 성능 함수이다. 출력은 각 셀에서 찾은 최선의 controller를 담은 격자이다. 루프는 다음과 같다.\n\n1. 시작하기 위해 무작위 controller 400개를 만든다.\n2. 저장된 controller 하나를 무작위로 골라 변이시킨다.\n3. 이를 시뮬레이션하고 descriptor와 성능을 기록한다.\n4. 그 셀이 비어 있거나 현재 차지한 controller보다 낫다면 저장한다.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 6
+            },
+            {
+              "figure": "Extended Data 8",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "변이된 controller는 부모와 다른 셀에 놓일 수 있으므로 ==new:한 유형의 좋은 해가 다른 유형의 좋은 해를 낳는다==. 헥사포드 맵 하나에는 4천만 번의 반복이 든다. ==caveat:16코어 컴퓨터에서 약 2주가 걸리지만== 로봇 설계마다 한 번만 하면 된다.",
+          "sources": [
+            {
+              "section": "1.2",
+              "page": 6
+            },
+            {
+              "section": "1.7",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.3",
+          "text": "M-BOA를 이용한 적응"
+        },
+        {
+          "type": "text",
+          "md": "표준 베이지안 최적화는 모든 점이 똑같이 좋다고 보고 상수 평균에서 출발한다. ==new:M-BOA는 맵에서 출발하여 Gaussian process가 맵과 현실의 차이만 모델링하게 한다==.",
+          "sources": [
+            {
+              "section": "1.3",
+              "equation": "3",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mu_t(x)=\\mathcal{P}(x)+\\mathbf{k}^{\\top}\\mathbf{K}^{-1}\\left(\\mathbf{P}_{1:t}-\\mathcal{P}(\\chi_{1:t})\\right)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "descriptor로 주어지는 행동"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "t번의 시행 후 x의 예측 실제 성능"
+            },
+            {
+              "symbol": "\\mathcal{P}(x)",
+              "meaning": "시뮬레이션 맵에서 x의 성능"
+            },
+            {
+              "symbol": "\\chi_{1:t}",
+              "meaning": "지금까지 로봇에서 시험한 행동"
+            },
+            {
+              "symbol": "\\mathbf{P}_{1:t}",
+              "meaning": "이 행동들에 대해 로봇에서 측정한 성능"
+            },
+            {
+              "symbol": "\\mathbf{k}",
+              "meaning": "x와 시험한 각 행동 사이의 kernel 값으로 이루어진 벡터"
+            },
+            {
+              "symbol": "\\mathbf{K}",
+              "meaning": "시험한 행동들의 kernel 행렬이며 대각선에 관측 잡음이 들어간다"
+            }
+          ],
+          "purpose": "손상된 로봇에서 모든 행동이 얼마나 잘 작동할지 예측한다. 시뮬레이션 값에 실제 시행에서 얻은 보정을 더한 것이다."
+        },
+        {
+          "type": "text",
+          "md": "불확실성은 통상적인 Gaussian process 공식을 따른다. 시험한 행동 근처에서 가장 낮다. Matérn kernel은 시행 하나의 영향이 맵 전체에 얼마나 멀리 퍼지는지를 정한다.",
+          "sources": [
+            {
+              "section": "1.3",
+              "equation": "2",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "k(x_1,x_2)=\\left(1+\\frac{\\sqrt{5}\\,d(x_1,x_2)}{\\rho}+\\frac{5\\,d(x_1,x_2)^2}{3\\rho^2}\\right)\\exp\\left(-\\frac{\\sqrt{5}\\,d(x_1,x_2)}{\\rho}\\right)",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "k(x_1,x_2)",
+              "meaning": "두 행동의 성능 사이에 가정된 상관"
+            },
+            {
+              "symbol": "d(x_1,x_2)",
+              "meaning": "행동 공간에서의 유클리드 거리"
+            },
+            {
+              "symbol": "\\rho",
+              "meaning": "길이 척도이며 헥사포드는 0.4, 팔은 0.1이다"
+            }
+          ],
+          "purpose": "실제 시행 하나가 비슷한 행동의 예측을 얼마나 강하게 바꾸는지를 조절한다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\chi_{t+1}=\\arg\\max_{x}\\left(\\mu_t(x)+\\kappa\\,\\sigma_t(x)\\right)",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\chi_{t+1}",
+              "meaning": "다음에 시험할 행동"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "예측 성능"
+            },
+            {
+              "symbol": "\\sigma_t(x)",
+              "meaning": "예측의 표준편차"
+            },
+            {
+              "symbol": "\\kappa",
+              "meaning": "탐색 가중치이며 헥사포드는 0.05, 팔은 0.3이다"
+            }
+          ],
+          "purpose": "다음 시행을 고른다. 맵이 모든 셀을 평가할 수 있을 만큼 작으므로 별도의 최적화기가 필요 없다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\max(\\mathbf{P}_{1:t})\\ \\geq\\ \\alpha\\,\\max_{x\\in\\mathcal{P}}\\mu_t(x),\\qquad \\alpha=0.9",
+          "number": "8",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{P}_{1:t}",
+              "meaning": "지금까지 로봇에서 측정한 성능"
+            },
+            {
+              "symbol": "\\mu_t(x)",
+              "meaning": "행동 x에 대한 현재 예측"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "충분히 좋다고 보는 최고 예측 성능의 비율"
+            }
+          ],
+          "purpose": "시험한 행동이 남은 최고 예측의 90%에 도달하면 탐색을 멈춘다. 예측이 아래로 보정될수록 기준도 내려간다."
+        },
+        {
+          "type": "text",
+          "md": "헥사포드 탐색은 20회 시행 후에도 멈춘다. 이는 실제 실험 240회 중 2회에서만 일어났다. ==caveat:적응을 시작시키는 성능 저하는 사용자가 정하는 임계값이다==.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.4",
+          "text": "헥사포드 설정"
+        },
+        {
+          "type": "text",
+          "md": "이 로봇에는 위치 제어 서보 18개가 있다. 각 다리의 세 번째 서보는 아래 다리를 수직으로 유지하려고 두 번째 서보를 따라 움직이므로 유효 자유도는 12개이다. 각 관절은 진폭, 위상, duty cycle을 가진 매끄러운 1 Hz 사각파를 따른다. 그래서 다리당 파라미터는 6개이고 총 36개이며 각각 0에서 1 사이에서 0.05 간격이다.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 15
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "descriptor는 여섯 개의 duty factor로 이루어지며 각각 {0, 0.25, 0.5, 0.75, 1}로 이산화된다. 성능은 5초 동안 앞으로 걸은 거리이다. 시뮬레이션은 평지 위의 멀쩡한 로봇으로 Open Dynamics Engine을 사용한다. 실제 로봇에서 SLAM 거리의 median은 보행 40개에 대한 수작업 측정보다 2.2% 낮다.",
+          "sources": [
+            {
+              "section": "1.4",
+              "page": 16
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.5",
+          "text": "로봇 팔 설정"
+        },
+        {
+          "type": "text",
+          "md": "controller는 여덟 개의 목표 관절각이고 descriptor는 그리퍼 위치이다. 맵은 2천만 번의 평가로 만들며 관절각 사이의 분산이 작을수록 보상을 준다. 적응 중에는 척도가 통까지의 거리로 바뀐다. 그래서 범용 맵 하나로 어떤 목표 위치든 처리할 수 있다.",
+          "sources": [
+            {
+              "section": "1.5",
+              "equation": "9-12",
+              "page": 17
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "1.6",
+          "text": "파라미터 선택과 실행 시간"
+        },
+        {
+          "type": "text",
+          "md": "길이 척도는 속도와 범위 사이의 균형을 정한다. 0.4에서는 시행 하나가 맵의 10%에 영향을 주고 0.8에서는 80%에 영향을 준다. 시뮬레이션에서 이 값을 0.1에서 0.8로 올리면 median 속도는 0.25에서 0.22 m/s로 낮아지지만 탐색은 짧아진다. 0.25 미만에서는 20회 시행 안에 탐색이 수렴하는 일이 드물다.",
+          "sources": [
+            {
+              "section": "1.6",
+              "figure": "Extended Data 9",
+              "page": 18
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "헥사포드 시행 한 번은 약 8초가 걸린다(median 8.03). 다음 시행을 고르는 데는 훨씬 적게 든다. 두 번째 시행은 0.15초이고 열 번째는 0.31초이다.",
+          "sources": [
+            {
+              "section": "1.7",
+              "page": 18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Supplementary Experiments S1: Additional conditions for the robotic arm",
+      "heading": "팔 실험은 어디서 성공하고 어디서 실패하는가?",
+      "kind": "experiment",
+      "lead": "14개 손상 조건 중 12개에서 모든 실행이 통에 도달하며 이는 표준 베이지안 최적화보다 훨씬 자주이다. 나머지 두 조건은 이 방법의 주된 한계를 보여 준다. 해가 맵 안에 존재해야 한다는 것이다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "11,000개가 넘는 행동을 담은 팔 맵에서 탐색한다."
+            },
+            {
+              "name": "Bayesian optimization",
+              "definition": "맵이나 사전 지식 없이 8개 관절각을 직접 탐색하는 표준 버전이다."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "실제 팔의 14가지 손상 조건에서 각각 15회 실행하여 방법당 210회이며 실행당 평가는 30회이다(첫 시행을 포함하면 31회)."
+            },
+            {
+              "name": "Success and iterations",
+              "definition": "성공은 통 중심에서 5 cm 이내에 도달하는 것이다. 실패한 실행은 반복 31회로 기록한다."
+            }
+          ],
+          "source": {
+            "section": "2",
+            "page": 20
+          }
+        },
+        {
+          "type": "results",
+          "title": "실제 팔에서의 IT&E",
+          "columns": [
+            "Scenarios",
+            "Success rate",
+            "Median iterations to target",
+            "Accuracy after 31 iterations"
+          ],
+          "rows": [
+            [
+              "14개 시나리오 중 12개",
+              "100%",
+              "11 미만 (27.5 s)",
+              "약 1 cm"
+            ],
+            [
+              "Scenario 11",
+              "60%",
+              "31",
+              "본문에 보고되지 않음"
+            ],
+            [
+              "Scenario 12",
+              "80%",
+              "20",
+              "본문에 보고되지 않음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "2",
+            "figure": "Extended Data 7",
+            "page": 20
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:IT&E는 표준 베이지안 최적화보다 목표에 더 자주 도달한다(p < 10^-24)==. 기준선의 median 반복 횟수는 대부분의 조건에서 31이며 이는 실패를 뜻한다. 가장 좋은 median 정확도는 2.6 cm이다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "시나리오 11과 12에서는 손상된 팔이 맵 밖에 있는 행동을 필요로 한다. ==caveat:맵에 손상에 대처하는 행동이 없으면 로봇은 적응할 수 없다==. 저자들은 단순한 2차원 descriptor를 원인으로 보며 더 풍부한 descriptor가 도움이 되리라고 기대한다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Supplementary Experiments S2: The contribution of each subcomponent of the Intelligent Trial and Error Algorithm",
+      "heading": "방법의 어느 부분이 가장 중요한가?",
+      "kind": "experiment",
+      "lead": "맵이 가장 중요하다. 원래의 36개 파라미터를 탐색하는 변형은 어느 것도 17회 시행 안에 작동하는 보행을 찾지 못한다. 베이지안 최적화는 시뮬레이션 성능을 사전 지식으로도 쓸 때에만 맵 안의 random search를 이긴다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "맵, 사전 지식으로서의 시뮬레이션 성능, 베이지안 최적화를 모두 쓴다."
+            },
+            {
+              "name": "Variant 1",
+              "definition": "맵과 random search를 쓴다."
+            },
+            {
+              "name": "Variant 2",
+              "definition": "맵과 베이지안 최적화를 쓰되 사전 지식은 상수이다."
+            },
+            {
+              "name": "Variant 3",
+              "definition": "맵과 policy gradient를 쓴다."
+            },
+            {
+              "name": "Variant 4",
+              "definition": "Lizotte et al. (2007)과 같이 36개 파라미터에 직접 베이지안 최적화를 적용한다."
+            },
+            {
+              "name": "Variant 5",
+              "definition": "Kohl et al. (2004)와 같이 36개 파라미터에 직접 policy gradient를 적용한다."
+            },
+            {
+              "name": "Setup",
+              "definition": "여섯 다리를 차례로 하나씩 제거한 시뮬레이션 헥사포드이다. 변형당 480회 반복한다. 속도에 가우시안 잡음(평균 0.95, 표준편차 0.1)을 곱한다."
+            },
+            {
+              "name": "Metric",
+              "definition": "IT&E가 사용한 최대 횟수인 17회 시행 후와 이전 연구에서 쓴 횟수와 비슷한 150회 시행 후의 가장 빠른 속도이다."
+            }
+          ],
+          "source": {
+            "section": "3",
+            "figure": "Extended Data 2",
+            "page": 20
+          }
+        },
+        {
+          "type": "results",
+          "title": "시뮬레이션에서의 보행 속도 (m/s, median과 괄호 안의 범위)",
+          "columns": [
+            "Method",
+            "After 17 trials",
+            "After 150 trials"
+          ],
+          "rows": [
+            [
+              "IT&E",
+              "0.26 [0.20; 0.33]",
+              "0.31 [0.26; 0.37]"
+            ],
+            [
+              "Variant 1: 맵 + random search",
+              "0.21 [0.16; 0.27]",
+              "0.26 [0.22; 0.30]"
+            ],
+            [
+              "Variant 2: 맵 + 베이지안 최적화, 사전 지식 없음",
+              "0.20 [0.13; 0.25]",
+              "0.25 [0.18; 0.31]"
+            ],
+            [
+              "Variant 3: 맵 + policy gradient",
+              "0.13 [0; 0.23]",
+              "0.23 [0.19; 0.29]"
+            ],
+            [
+              "Variant 4: 베이지안 최적화, 파라미터 36개",
+              "0.04 [0.01; 0.09]",
+              "0.08 [0.05; 0.12]"
+            ],
+            [
+              "Variant 5: policy gradient, 파라미터 36개",
+              "0.02 [0; 0.06]",
+              "0.06 [0.01; 0.12]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "3",
+            "figure": "Extended Data 2",
+            "page": 21
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:17회 시행 후 IT&E는 0.26 m/s에 도달하지만 맵이 없는 방법은 0.04 m/s와 0.02 m/s에 그친다==. 예산을 150회 시행으로 늘려도 격차는 좁혀지지 않는다. ==caveat:이 비교는 시뮬레이션으로 이루어졌다==. 저자들이 실제 로봇에서 몇 달의 시험과 반복적인 마모가 생길 것으로 예상했기 때문이다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 21
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "맵 안의 random search는 강력한 경쟁자이다. 저장된 보행 거의 전부가 이미 좋기 때문이다. 사전 지식이 없으면 베이지안 최적화는 적은 시행을 6차원 공간의 형태를 학습하는 데 쓴다. policy gradient는 한 단계에 시행 15회를 쓰므로 17회 시행으로는 한 단계만 가능하다.",
+          "sources": [
+            {
+              "section": "3",
+              "page": 21
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Supplementary Experiments S3: Robustness to environmental changes",
+      "heading": "평지 맵은 경사면에서도 도움이 되는가?",
+      "kind": "experiment",
+      "lead": "평지에서 만든 맵은 손상이 있든 없든 경사면에서 유용한 출발점이 된다. -10도에서 +10도 사이에서 손상된 로봇은 여전히 빠른 보행을 찾으며 그 범위를 넘으면 결과가 나빠진다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "IT&E",
+              "definition": "평지에서 손상되지 않은 로봇을 기준으로 만든 동일한 맵 여덟 개이다."
+            },
+            {
+              "name": "Reference gait",
+              "definition": "고정된 tripod gait이다."
+            },
+            {
+              "name": "Undamaged test",
+              "definition": "-20도에서 +20도까지 1도 간격의 경사면이며 시뮬레이션 실험 3280회이다."
+            },
+            {
+              "name": "Damaged test",
+              "definition": "다리 하나를 제거한 여섯 경우에 2도 간격의 경사면이며 시뮬레이션 실험 10080회이다."
+            }
+          ],
+          "source": {
+            "section": "4",
+            "page": 21
+          }
+        },
+        {
+          "type": "text",
+          "md": "**손상되지 않은 로봇.** ==result:IT&E는 모든 경사각에서 reference gait보다 빠르다==. 내리막에서는 시행이 3회 미만이면 되지만 reference gait는 -15도 아래에서 무너진다. 오르막 보행은 더 느리지만 10도를 넘어서도 평지의 reference gait보다 빠르다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "Extended Data 3",
+              "page": 22
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**손상된 로봇.** ==result:-10도에서 +10도 사이에서는 15회 미만의 시행으로 0.2 m/s를 넘는다==. ==caveat:더 가파른 경사면에서는 더 느리고 시행이 더 많이 필요하다==. 저자들은 그 원인을 경사면에서 다리를 수직으로 유지하지 못하는 단순한 controller로 본다. 그래도 median은 모든 각도에서 reference gait보다 낫다.",
+          "sources": [
+            {
+              "section": "4",
+              "figure": "Extended Data 3",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Supplementary Experiments S4: Comparison between MAP-Elites and Random Sampling",
+      "heading": "맵을 만드는 데 MAP-Elites가 필요한가?",
+      "kind": "experiment",
+      "lead": "그렇다. 무작위 샘플링은 더 적은 셀을 채우고 그 셀도 훨씬 느린 보행으로 채운다. MAP-Elites는 단일 최고 보행도 더 빠르게 찾는다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MAP-Elites",
+              "definition": "새 후보는 이미 맵에 있는 controller의 변이이다."
+            },
+            {
+              "name": "Random sampling",
+              "definition": "모든 후보가 무작위이며 셀마다 최선의 하나를 유지한다."
+            },
+            {
+              "name": "Setup",
+              "definition": "시뮬레이션 헥사포드이며 8회 반복하고 각각 2천만 번 평가한다."
+            },
+            {
+              "name": "Metrics",
+              "definition": "채워진 셀의 수, 채워진 셀의 평균 속도, 최고 보행의 속도이다."
+            }
+          ],
+          "source": {
+            "section": "5",
+            "page": 22
+          }
+        },
+        {
+          "type": "results",
+          "title": "2천만 번 평가 후의 맵 품질 (median [5th; 95th percentile])",
+          "columns": [
+            "Metric",
+            "MAP-Elites",
+            "Random sampling"
+          ],
+          "rows": [
+            [
+              "채워진 셀",
+              "12968 [12892; 13018]",
+              "8624 [8566; 8641]"
+            ],
+            [
+              "맵에서 차지하는 비율",
+              "약 83%",
+              "약 55%"
+            ],
+            [
+              "평균 속도 (m/s)",
+              "0.22 [0.22; 0.23]",
+              "0.06 [0.06; 0.06]"
+            ],
+            [
+              "최고 속도 (m/s)",
+              "0.40 [0.39; 0.41]",
+              "0.21 [0.20; 0.22]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 1,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "section": "5",
+            "figure": "Extended Data 10",
+            "page": 22
+          }
+        },
+        {
+          "type": "text",
+          "md": "격차는 일찍부터 나타난다. 100만 번 평가 후 MAP-Elites는 맵의 68%를 채웠고 무작위 샘플링은 38%를 채웠다.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 22
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "6",
+      "originalHeading": "Supplementary Experiments S5: Alternative behavioral descriptors",
+      "heading": "descriptor 선택에 얼마나 좌우되는가?",
+      "kind": "experiment",
+      "lead": "이 실험에서는 거의 좌우되지 않는다. 대안 11개 모두 17회 시행 후 duty factor의 17% 이내에 든다. 무작위로 고른 차원도 거의 비슷하게 작동한다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Duty factor",
+              "definition": "기본값이다. 각 다리의 지면 접촉 시간이다."
+            },
+            {
+              "name": "Ten other designed descriptors",
+              "definition": "body orientation, 변위, 전체 및 상대 다리 에너지, 직선으로부터의 편차, 전체 및 상대 지면 반력, 아래 다리의 pitch, roll, yaw이다."
+            },
+            {
+              "name": "Random descriptor",
+              "definition": "설계된 11개 descriptor에서 얻을 수 있는 63개 차원 중 여섯 개를 뽑으며 서로 다른 맵 20개를 쓴다."
+            },
+            {
+              "name": "Setup",
+              "definition": "다리 하나를 제거한 여섯 경우의 시뮬레이션 헥사포드이다. 맵은 300만 번의 반복만 사용한다. 설계된 descriptor당 480회, 무작위 descriptor는 1200회 반복한다."
+            }
+          ],
+          "source": {
+            "section": "6",
+            "page": 25
+          }
+        },
+        {
+          "type": "results",
+          "title": "descriptor별 보행 속도 (m/s, median과 괄호 안의 범위)",
+          "columns": [
+            "Descriptor",
+            "After 17 trials",
+            "After 150 trials"
+          ],
+          "rows": [
+            [
+              "Duty factor (기본)",
+              "0.241 [0.19; 0.29]",
+              "0.277 [0.24; 0.34]"
+            ],
+            [
+              "Deviation",
+              "0.241 [0.14; 0.31]",
+              "0.287 [0.21; 0.34]"
+            ],
+            [
+              "전체 지면 반력",
+              "0.237 [0.15; 0.30]",
+              "0.299 [0.25; 0.35]"
+            ],
+            [
+              "아래 다리 roll 각",
+              "0.235 [0.14; 0.31]",
+              "0.268 [0.17; 0.34]"
+            ],
+            [
+              "상대 지면 반력",
+              "0.204 [0.08; 0.31]",
+              "0.266 [0.15; 0.35]"
+            ],
+            [
+              "Random",
+              "0.232 [0.14; 0.30]",
+              "0.274 [0.21; 0.34]"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "6",
+            "figure": "Extended Data 4",
+            "page": 25
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:무작위 descriptor는 0.232 m/s에 도달하며 duty factor는 0.241 m/s이다==. 모든 descriptor는 reference gait도 이긴다. ==caveat:하위 백분위수는 median보다 차이가 더 크다==. 상대 지면 반력은 0.08 m/s이고 duty factor는 0.19 m/s이다.",
+          "sources": [
+            {
+              "section": "6",
+              "page": 25
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "비용이 많이 드는 탐색은 시뮬레이션으로 옮기고 최적해 하나가 아니라 서로 다른 좋은 해를 많이 저장한다. 그러면 실제 로봇은 고르기만 하면 된다.",
+    "시뮬레이션과 현실의 차이를 모델링하면 멀쩡한 로봇의 맵이 손상 후에도 계속 유용하다.",
+    "이득의 대부분은 저차원 맵에서 나온다. 맵 안의 random search조차 전체 파라미터 공간에서의 학습보다 낫다.",
+    "로봇은 무엇이 고장 났는지 몰라도 복구하지만 맵에 있는 행동만 쓸 수 있다.",
+    "이 방법은 고정된 open-loop 보행 중에서 고른다. 다리를 잃는 것 같은 지속적인 변화에는 답하지만 한 걸음 안의 외란에는 답하지 않는다."
+  ],
+  "limitations": [
+    {
+      "text": "맵에 손상에 대처하는 행동이 없으면 적응은 실패한다. 이는 팔 시나리오 11과 12에서 일어나며 성공률이 각각 60%와 80%이다.",
+      "by": "author"
+    },
+    {
+      "text": "적응을 일으키는 성능 저하는 사용자가 정한다. 이를 자동으로 선택하는 것과 너무 일찍 시작했을 때의 영향은 향후 과제로 남아 있다.",
+      "by": "author"
+    },
+    {
+      "text": "단순한 controller 때문에 오르막이든 내리막이든 10도보다 가파른 경사면에서는 성능이 제한된다.",
+      "by": "author"
+    },
+    {
+      "text": "실제 헥사포드에서 유일한 비교 대상은 고정된 tripod gait이다. 이 로봇에서 다른 학습 방법과의 비교는 모두 시뮬레이션이다.",
+      "by": "reading"
+    },
+    {
+      "text": "과제는 시행당 5초 동안 평지에서 직선으로 걷는 것이다. 시행 중 넘어짐, 회전, 거친 지형은 평가하지 않았으며 경사면은 시뮬레이션에서만 시험했다.",
+      "by": "reading"
+    },
+    {
+      "text": "중단 규칙은 보행을 로봇 자신이 낮춘 예측과 비교하므로 탐색이 느린 보행에서 끝날 수 있다. 논문은 헥사포드의 성공률을 제시하지 않는다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "초록은 적응이 2분 미만이 걸린다고 하지만 손상된 헥사포드의 95번째 백분위수는 134초이다.",
+    "본문은 팔이 10회 미만의 시행으로 적응한다고 하지만 2절은 시나리오 11과 12의 median이 각각 31회와 20회 반복이라고 보고한다.",
+    "2절은 시나리오 11에 성공률 60%와 median 31회 반복을 제시하는데 31은 실패한 실행에도 쓰이는 값이다. 성공률이 60%이면 median은 보통 더 낮아야 한다.",
+    "6절은 150회 시행 후 무작위 descriptor가 duty factor보다 3.6% 낮다고 하지만 인쇄된 median(0.274와 0.277 m/s)은 약 1%밖에 차이 나지 않는다.",
+    "1.4절은 0.25의 elevation 위상을 다리 2-3-5에 할당하지만 tripod 정의와 Extended Data Table 1은 다리 2-3-6을 제시한다.",
+    "Fig. 2의 캡션은 패널 A부터 D까지를 설명하지만 그림에는 최종 맵을 담은 패널 E도 있다.",
+    "팔 행동의 수가 11,209 [1,1206; 1,1217]로 인쇄되어 있으며 범위의 쉼표 위치가 잘못되어 있다."
+  ]
+}

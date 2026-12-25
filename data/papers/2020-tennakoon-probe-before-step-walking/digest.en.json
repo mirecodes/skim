@@ -1,0 +1,847 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A hexapod ==new:tests every new foothold with a front leg inside its walking cycle==, and the middle and back legs then step only on tested spots. It crossed a testbed with three collapsible regions in all five runs, but ==caveat:succeeded in only 1/5 runs when the weak spot lay beside the probe point==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Some ground looks solid but collapses under a robot's weight, and cameras or range sensors often cannot tell. Reacting after the collapse may be too late. Earlier probing work was mostly simulated, or tested one leg without being part of a walking gait.",
+    "proposal": "The two front legs press on each new foothold before the robot commits to it. ==new:A probe controller inside a follow-the-leader crawl gait== shifts the body toward the probe point within leg workspace limits, detects a collapse and asks for another foothold.",
+    "validation": "A 9.51 kg hexapod walked on hardware testbeds with styrofoam, balsa and paper-covered gaps. ==result:It passed 5/5 runs when the probe hit or fully cleared the weak region, against 1/5 when it narrowly missed==. ==caveat:No other walking method was tested on collapsible ground==."
+  },
+  "contributions": [
+    "A probe controller that ==new:makes terrain probing part of a continuous walk cycle==, including what to do after a collapse.",
+    "A geometric way to choose the body position for probing that ==new:respects the workspace limits of every leg==, which the authors' earlier probing method ignored.",
+    "A forward follow-the-leader gait with an asymmetric stance, chosen because it gives high and similar probing forces on both front legs.",
+    "Hardware tests on a hexapod, including a case that exposes where the method fails."
+  ],
+  "terms": [
+    {
+      "term": "Probing step",
+      "definition": "A step of a front leg, together with the body motion before it. The leg pushes down on the new foothold to test it."
+    },
+    {
+      "term": "Non-probing step",
+      "definition": "A step of a middle or back leg onto a foothold that a front leg has already tested."
+    },
+    {
+      "term": "Probing force",
+      "definition": "The normal force that the front leg applies to the foothold during the test."
+    },
+    {
+      "term": "Follow-the-leader (FTL)",
+      "definition": "A crawl strategy in which the legs behind reuse the footholds of the front legs. One leg moves at a time."
+    },
+    {
+      "term": "Support polygon (SP)",
+      "definition": "The polygon formed by the supporting feet. Here it always excludes the next swing leg, so the robot stays stable if the probed foothold gives way."
+    },
+    {
+      "term": "Allowable region (AR)",
+      "definition": "The area where the center of mass may go: inside the support polygon and inside the circular workspace of every leg."
+    },
+    {
+      "term": "Foothold region",
+      "definition": "A circle around the probe point that is assumed to behave like the probe point itself. Its radius is 7 cm on this robot."
+    },
+    {
+      "term": "Symmetric and asymmetric stance",
+      "definition": "In the symmetric stance the left and right feet are level with each other. In the asymmetric one they are offset by half a stride."
+    },
+    {
+      "term": "Forward and backward sequence",
+      "definition": "Forward: BR-MR-FR-BL-ML-FL. Backward: FR-MR-BR-FL-ML-BL. F, M, B are front, middle, back; R, L are right, left."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.556,
+        "y0": 0.197,
+        "x1": 0.862,
+        "y1": 0.347
+      },
+      "what": "The hexapod in front of a gap hidden under shredded paper.",
+      "howToRead": "The red arrow is the walking direction. The black arrow marks the area that looks covered but cannot carry the robot.",
+      "finding": "The gap cannot be recognized as unsafe from its appearance. The robot stopped at its edge in 5/5 runs.",
+      "originalCaption": "Fig. 1. Example of collapsible terrain: Wooden floor with a gap covered with shredded paper that a hexapod robot is about to traverse.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.543,
+        "y0": 0.06,
+        "x1": 0.875,
+        "y1": 0.397
+      },
+      "what": "Process flow of the walk cycle with the probe controller inside it.",
+      "howToRead": "Start at the foothold generator at the top. The left grey part picks the next leg and handles non-probing steps; the white box on the right handles probing steps. Light blue boxes move the center of mass and purple boxes move a foot.",
+      "finding": "==new:A detected collapse loops back to request a new foothold==, after the probe leg returns to its previous one. Only a safe foothold lets the gait continue.",
+      "originalCaption": "Fig. 2. Process flow showing how the probe controller is integrated into the walk cycle controller and handles functions related to the probing step. Foot tip forces and foot tip positions are given as inputs to safely pose the robot (Sec. IV). The outputs are colour-coded to match the relevant process.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 2,
+      "crop": {
+        "x0": 0.53,
+        "y0": 0.4545,
+        "x1": 0.89,
+        "y1": 0.584
+      },
+      "what": "How the body moves before a probing step and before a non-probing step.",
+      "howToRead": "The top row is a probing step and the bottom row a non-probing step, each read left to right. The red dot is the center of mass, black is the centroid of the support polygon, blue is the foothold to probe. Dashed lines show the previous body and leg position.",
+      "finding": "Before probing, the body leans toward the foothold to put more weight on the probe leg. Before other steps it moves to the centroid of the support polygon.",
+      "originalCaption": "Fig. 3. The robot is posed towards the probe point (top) in the probe step. For the non-probing step, the robot is posed towards the centroid of the SP before leg swing (bottom). Here, the red polygon represents the SP. The previous body position and the leg position are showed in dashed lines.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.6,
+        "y0": 0.06,
+        "x1": 0.822,
+        "y1": 0.22
+      },
+      "what": "The region in which the center of mass is allowed to move.",
+      "howToRead": "Both axes are positions in the robot support plane in metres. Triangles are feet, the red outline is the support polygon and each circle is the workspace of one leg. The light blue circle belongs to the probing foot. The green area is the overlap of all of them.",
+      "finding": "The allowed area is much smaller than the support polygon. Labels A, B and C mark the edge, intersection and clipped-edge candidates that are searched for the goal point.",
+      "originalCaption": "Fig. 4. Allowable region (AR) to move the CoM. The triangles indicate the robot's feet with the SP represented in red. The circles represent Wci. The probing foot's Wc is indicated in light blue.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.066,
+        "x1": 0.453,
+        "y1": 0.213
+      },
+      "what": "The two testbeds with collapsible regions.",
+      "howToRead": "Panel (a) is the first experiment and panel (b) the second. Red arrows point to the collapsible parts: styrofoam sheets in (a), one balsa panel in (b).",
+      "finding": "In (a) the white styrofoam is hard to tell from the white wooden panels around it.",
+      "originalCaption": "Fig. 6. Collapsible Styrofoam sheets (a) and balsa panels (b) are placed strategically for the robot to step on in the testbed.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.521,
+        "y0": 0.059,
+        "x1": 0.902,
+        "y1": 0.186
+      },
+      "what": "Where the weak panel can lie relative to the probe point.",
+      "howToRead": "In (a), s is the stride, k the distance from the start of the stride to the weak panel, d the panel width and t the radius of the foothold region (red). Panels (b), (c) and (d) show regions (I), (II) and (III).",
+      "finding": "In (c) the probe lands on solid ground while ==caveat:the assumed-safe region still overlaps the weak panel==. This is the case that fails.",
+      "originalCaption": "Fig. 7. Effects of varying the location of the collapsible region within the robot stride was observed (a). An instance of the probe foot landing on regions (I), (II and (III) are shown in (b), (c) and (d).",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why should a robot touch the ground before trusting it?",
+      "kind": "intro",
+      "lead": "Ground that can collapse often looks the same as ground that cannot, so vision alone is not enough. The paper makes testing the ground with a leg part of normal walking.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Legged robots suit search and rescue, planetary exploration, agriculture and mining. In such places the ground may not carry the robot: holes under snow, thin ice, or a forest floor covered with leaves. Fig. 1 shows a laboratory version, a gap hidden under shredded paper. Darkness, dust and smoke make visual detection harder still.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "Animals use touch when vision fails, and a robot can use its legs in the same way. The authors had already studied probing with a single leg. What was missing is ==new:probing as part of a walking gait, shown on a real robot==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What did earlier probing methods leave open?",
+      "kind": "related",
+      "lead": "Methods that regain balance after a disturbance struggle when safe footholds are few and far apart. Existing probing methods either stayed in simulation or were never built into a gait.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Dynamically stable quadrupeds handle moderately rough, rigid ground and slip well. The authors argue that sparse footholds call for a slower, deliberate approach with a statically stable gait. Even that can be too late if the robot already stands on weak ground, so the ground should be tested first.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Three lines of work are closest:\n\n- Krotkov related foot displacement and normal force to terrain stiffness, but did not target collapse.\n- Leg-grope walking [7], [20], [21] probes for collapse. It does not cover what happens after a collapse, and its force distribution was only simulated.\n- The authors' earlier method [6] moves the body to a good pose by gradient descent before probing. It was not part of a gait and ignored leg workspace limits, so the goal pose could be out of reach.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Crawl gaits move one leg at a time and pair easily with follow-the-leader stepping. This paper extends [6] with workspace limits and then combines it with such a gait.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Walking with Terrain Probing",
+      "heading": "Front legs test, the other legs follow",
+      "kind": "method",
+      "lead": "Only the two front legs probe, and the middle and back legs reuse the tested footholds. A probe controller inside the walk cycle handles the test, the collapse and the retry.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The inputs are the normal forces at the foot tips, the foot tip positions and candidate footholds. The outputs are the desired foot tip positions and orientations and the desired position of the center of mass (CoM). The CoM is assumed to be at the center of the body.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the loop. The gait sequence gives the next swing leg. For a front leg, a probing step runs:\n\n1. Move the CoM to the centroid of the support polygon, a statically stable start.\n2. Move the CoM toward the probe point.\n3. Swing the front leg to the foothold and push down.\n4. If the foothold holds, set the leg to its stance position and orientation there.\n5. If it collapses, report it, ==new:return the leg to its previous foothold and repeat the step with another foothold==.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "For a middle or back leg, the CoM moves to the centroid of the support polygon and the leg then swings to the tested foothold. Fig. 3 compares the two body motions.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Posing the Robot and Probing",
+      "heading": "Where should the body go, and how is a collapse recognized?",
+      "kind": "method",
+      "lead": "The body moves to the reachable point closest to the probe point, which puts more weight on the probing leg. Collapse is then classified from force and foot displacement with a method from the authors' earlier work.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Finding a reachable goal point"
+        },
+        {
+          "type": "text",
+          "md": "The target is the probe point for probing steps and the centroid of the support polygon for the others. The CoM cannot always reach it, so ==new:the goal is restricted to a region that every leg can reach==, shown in Fig. 4.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "AR \\in \\bigcap_{i}^{n} W_{c_i} \\cap SP, \\qquad c_i = f_i - b_i",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "AR",
+              "meaning": "allowable region for the center of mass"
+            },
+            {
+              "symbol": "n",
+              "meaning": "number of legs"
+            },
+            {
+              "symbol": "W_{c_i}",
+              "meaning": "circular workspace of leg i that limits the CoM; its radius is the leg length projected onto the support plane, optionally reduced as an error margin"
+            },
+            {
+              "symbol": "SP",
+              "meaning": "support polygon, computed without the next swing leg"
+            },
+            {
+              "symbol": "c_i",
+              "meaning": "center of the workspace circle of leg i (defined in the text, not numbered)"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "position vector to the foot tip of leg i in the robot base frame"
+            },
+            {
+              "symbol": "b_i",
+              "meaning": "position vector to the shoulder (coxa) joint of leg i in the robot base frame"
+            }
+          ],
+          "purpose": "Defines where the CoM may go so that the robot stays stable and no leg is overstretched."
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "If the target is inside the region, it is used directly. Otherwise candidates are tried in a fixed order:\n\n- Case A: the nearest valid point on the edge of a workspace circle.\n- Case B: valid intersection points of the circles.\n- Case C: the nearest valid point on the support polygon edge that cuts through the circles.\n\nThe region is assumed to be convex. The search was checked in Matlab with random targets and foot positions; results are not reported.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Moving the body there safely"
+        },
+        {
+          "type": "text",
+          "md": "The body moves in small steps by gradient descent, as in [6]. The highest force used while probing a foothold becomes its limit, because the foothold was never tested beyond that. Later motion must stay below it.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "S=\\begin{cases}K\\cdot\\frac{\\Phi}{|\\Phi|} & \\text{if } \\Phi>K\\\\ \\Phi & \\text{if } \\Phi\\le K\\end{cases},\\qquad \\Phi=G_{goal}+G_{polygon}+G_{foot\\,tip}+G_{polygonF}",
+          "number": "2-3",
+          "symbols": [
+            {
+              "symbol": "S",
+              "meaning": "displacement of the CoM in one step"
+            },
+            {
+              "symbol": "K",
+              "meaning": "empirical constant that limits the step size; value not reported"
+            },
+            {
+              "symbol": "\\Phi",
+              "meaning": "total gradient"
+            },
+            {
+              "symbol": "G_{goal}",
+              "meaning": "potential that pulls the CoM to the goal point"
+            },
+            {
+              "symbol": "G_{polygon}",
+              "meaning": "potential that pushes it away from the support polygon edge"
+            },
+            {
+              "symbol": "G_{foot\\,tip}, G_{polygonF}",
+              "meaning": "potentials that keep each foothold below its tested force"
+            }
+          ],
+          "purpose": "Moves the body toward the goal without leaving the support polygon or overloading a foothold."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Probing and detecting collapse"
+        },
+        {
+          "type": "text",
+          "md": "The leg pushes along gravity. Four features describe the push: the maximum probing force, the foot displacement at that force, and the displacement and force at the end of probing. An SVM from [6] was trained on collapsing surfaces (styrofoam, peat slab, thin ice) and non-collapsing ones (hard wood, hard ice, gravel, sand). ==caveat:Its classification accuracy is not reported in this paper==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "The Gait and Stance",
+      "heading": "A forward sequence with offset feet suits probing best",
+      "kind": "method",
+      "lead": "The order of the legs and the placement of the feet decide how much force the front legs can apply. The authors choose a forward sequence with an asymmetric stance and test the choice in Section VII-C.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The stepping order is BR-MR-FR-BL-ML-FL: back, middle, front on the right side, then the same on the left. It restricts the body less than the backward order FR-MR-BR-FL-ML-BL, so the CoM can get closer to the probe point.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "VII-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "With a symmetric stance the left and right front legs push with unequal force. ==result:Offsetting the left and right feet by half a stride evens out the probing forces==.",
+          "sources": [
+            {
+              "section": "V",
+              "figure": "5",
+              "page": 4
+            },
+            {
+              "section": "VII-C",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Implementation",
+      "heading": "What did it take to run this on a real hexapod?",
+      "kind": "method",
+      "lead": "The method runs on a hexapod with position-controlled servos and forces estimated from motor torque. Two measures avoid motor overload, and each probing step has two footholds to choose from.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Hardware"
+        },
+        {
+          "type": "text",
+          "md": "The robot has 5 degrees of freedom per leg, driven by 30 Dynamixel MX-106 servos. Its mass is 9.51 kg and its body measures 50 cm×28 cm. It has no direct force measurement: foot forces come from motor torques through the inverse Jacobian and a calibration curve. The software runs in ROS on an Intel Core i5 PC.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Avoiding motor overload"
+        },
+        {
+          "type": "text",
+          "md": "Ground friction leaves position errors at the feet, and the servo loop keeps raising torque to remove them. Two measures help:\n\n- The probing foot stays at its old foothold until the body has finished moving, so front and middle feet share the load.\n- After each body motion, the foot targets are shifted in proportion to the position error, without lifting the feet.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VI-C",
+          "text": "Choosing footholds"
+        },
+        {
+          "type": "text",
+          "md": "Two feet cannot share one spot, so following feet land about 2 cm apart. With foot positioning accuracy added, the foothold region is a circle of 7 cm radius. ==caveat:The whole circle is assumed safe if its probed point holds==.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "A lookup table gives footholds for a fixed forward speed, whose value is not reported. The first foothold is 15 cm ahead of the other front foot, which also lets the robot return to its asymmetric stance after a collapse. The second is 10 cm behind the first. If both collapse, the robot stops.",
+          "sources": [
+            {
+              "section": "VI-C",
+              "page": 4
+            },
+            {
+              "section": "VI-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Experimental Results",
+      "heading": "Does probing keep the robot safe, and when does it fail?",
+      "kind": "experiment",
+      "lead": "The robot crossed the styrofoam testbed in all five runs and stopped before a hidden gap in all five others. It mostly failed when a weak region lay inside the assumed-safe circle but not under the probe itself.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Method tested",
+              "definition": "Follow-the-leader probing gait with forward sequence and asymmetric stance. Sections VII-A and VII-B include no comparison method."
+            },
+            {
+              "name": "Exp. A: styrofoam testbed",
+              "definition": "150 cm × 100 cm platform with three hollow regions covered by 1 cm thick styrofoam. Five runs from the same start position."
+            },
+            {
+              "name": "Exp. A: hidden gap",
+              "definition": "A gap covered with shredded paper. 5 runs. The desired outcome is to stop at the edge."
+            },
+            {
+              "name": "Exp. B: varying position",
+              "definition": "One region covered by a 0.1 cm thick balsa panel. Stride s=30 cm, panel width d=5 cm, foothold radius t=7 cm. Five runs for each of regions (I), (II) and (III)."
+            },
+            {
+              "name": "Exp. C: gait comparison",
+              "definition": "Four combinations of forward or backward sequence and symmetric or asymmetric stance on a level concrete floor. Stride is 30 cm forward and 25 cm backward."
+            },
+            {
+              "name": "Success (A, styrofoam)",
+              "definition": "All encountered collapses are detected, with no fall, no exceeded force limit on support feet, no exceeded workspace limit and no motor over-torque."
+            },
+            {
+              "name": "Success (B)",
+              "definition": "All legs pass the collapsible region without falling through, evaluated under the same force, workspace and torque conditions."
+            },
+            {
+              "name": "Metrics (C)",
+              "definition": "Average probing force, and average distance from the CoM to the probe point in the direction of travel, for each front leg."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "The positions of the collapsible regions are known by construction. Foot forces are estimated from motor torque; an external force reference is not reported."
+            }
+          ],
+          "source": {
+            "section": "VII",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VII-A",
+          "text": "Walking over hidden weak spots"
+        },
+        {
+          "type": "text",
+          "md": "The first testbed is in Fig. 6a. The robot completed all five runs with an average stability margin of 15.1 cm, and no force, workspace or torque alert was raised. In one experiment a styrofoam sheet was not pierced, so no collapse was registered. The other legs then walked over it safely, which the authors count as a correct decision.",
+          "sources": [
+            {
+              "section": "VII-A",
+              "figure": "6",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "text",
+          "md": "On the paper-covered gap, the robot stopped at the edge in 5/5 runs and did not fall through. This shows that the method does not depend on seeing the hazard.",
+          "sources": [
+            {
+              "section": "VII-A",
+              "figure": "1",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VII-B",
+          "text": "Moving the weak spot within the stride"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 7 defines three cases by k, the distance from the start of the probe stride to the weak panel. In region (I) the probe lands on the panel. In region (II) it misses, but the 7 cm circle overlaps the panel. In region (III) both miss.",
+          "sources": [
+            {
+              "section": "VII-B",
+              "figure": "7",
+              "page": 5
+            },
+            {
+              "section": "VII-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "results",
+          "title": "Successful traversals by position of the weak panel",
+          "columns": [
+            "Region",
+            "Range of k",
+            "Probe foot",
+            "Foothold region",
+            "Success"
+          ],
+          "rows": [
+            [
+              "(I)",
+              "s − d < k ≤ s",
+              "on the panel",
+              "overlaps",
+              "5/5"
+            ],
+            [
+              "(II)",
+              "s − (d + t) < k ≤ s − d",
+              "misses",
+              "overlaps",
+              "1/5"
+            ],
+            [
+              "(III)",
+              "0 ≤ k ≤ s − (d + t)",
+              "misses",
+              "misses",
+              "5/5"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "VII-B",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "In the failed runs the front leg found solid ground, but a middle or back leg landed slightly off that point and broke the panel. ==caveat:The robot fell through each time and could not recover==. The assumption of uniform ground inside the circle does not hold in region (II).",
+          "sources": [
+            {
+              "section": "VII-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "VII-C",
+          "text": "Checking the gait and stance"
+        },
+        {
+          "type": "results",
+          "title": "Probing force and distance from CoM to probe point",
+          "columns": [
+            "Gait",
+            "Force left (N)",
+            "Force right (N)",
+            "Distance left (cm)",
+            "Distance right (cm)"
+          ],
+          "rows": [
+            [
+              "Forward symmetric",
+              "47.80",
+              "34.97",
+              "44.7",
+              "54.1"
+            ],
+            [
+              "Forward asymmetric (chosen)",
+              "60.44",
+              "58.27",
+              "47.0",
+              "47.4"
+            ],
+            [
+              "Backward symmetric",
+              "31.50",
+              "21.92",
+              "50.8",
+              "56.2"
+            ],
+            [
+              "Backward asymmetric",
+              "38.06",
+              "31.23",
+              "52.9",
+              "53.1"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The chosen gait probes with 60.44 N and 58.27 N, against 38.06 N and 31.23 N for the backward asymmetric gait==. The forward order lets the CoM come closer to the probe point. The offset feet also make the two sides similar, which matters because collapse detection relies on the force profile.",
+          "sources": [
+            {
+              "section": "VII-C",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Distance alone does not explain the force. The forward symmetric gait gets closer on the left (44.7 cm) than the asymmetric one (47.0 cm), yet pushes less. The authors note that weight is distributed differently in each stance and ==caveat:offer the table only as evidence of the overall trend==.",
+          "sources": [
+            {
+              "section": "VII-C",
+              "table": "I",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VIII",
+      "originalHeading": "Conclusions",
+      "heading": "Safe on uniform footholds, with denser probing still to come",
+      "kind": "conclusion",
+      "lead": "Probing can be built into a walking gait and keeps the robot safe when each foothold is uniform. Weak spots inside a foothold remain open and need more probing.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors recommend the gait for terrain with locally uniform footholds. Future work could probe several points in each foothold, such as its boundary, or probe with all legs, which would be safer but much slower. Constraints against kinematic singularities could help on uneven footholds.",
+          "sources": [
+            {
+              "section": "VIII",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "They expect the method to carry over to any multi-legged robot that can crawl. ==caveat:Only a hexapod was tested==.",
+          "sources": [
+            {
+              "section": "VIII",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "If only the front legs probe, the other legs must land where the probe did. The gap between those landing points sets the safety of the whole method.",
+    "The probing force limits what is known about a foothold, so later steps should never load it beyond the tested value.",
+    "Leaving the probing leg out of the support polygon keeps the robot stable even when the test fails.",
+    "Leg order and foot offset change the available probing force strongly, so the gait should be designed together with the sensing.",
+    "Larger feet offsets or worse foot placement accuracy need a larger foothold region, and therefore more than one probe per foothold."
+  ],
+  "limitations": [
+    {
+      "text": "A foothold is assumed uniform within 7 cm of the probe point. When this was false, only 1/5 runs succeeded.",
+      "by": "author"
+    },
+    {
+      "text": "Probing with all legs would be more conservative, but significantly slower.",
+      "by": "author"
+    },
+    {
+      "text": "No other method, not even the same gait without probing, was run on the collapsible testbeds. The benefit is therefore not measured against anything.",
+      "by": "reading"
+    },
+    {
+      "text": "Each condition has only five runs, with weak regions placed by hand on flat platforms. Natural or uneven collapsible ground was not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Walking speed, time per probe and the detector's error rates are not reported, so the cost of probing and the risk of missed collapses are unknown.",
+      "by": "reading"
+    },
+    {
+      "text": "Forward and backward gaits used different strides (30 cm and 25 cm), and Table I gives averages without spread or number of steps.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section VII-C cites Fig. 5a for the asymmetric stance and Fig. 5b for the gait sequences, but the caption assigns (a) to the symmetric stance, (b) to the asymmetric one and (c) to the gait timing.",
+    "The introduction says the robot walks consistently and safely across terrain with collapsible sections, while Section VII-B reports 1/5 successful runs for region (II).",
+    "The conclusion claims a good compromise between safety and locomotion efficiency, but no speed, time or energy is reported.",
+    "Eq. 1 uses the element sign where the allowable region should equal the intersection, and Eq. 2 compares the total gradient itself, not its magnitude, with K."
+  ]
+}

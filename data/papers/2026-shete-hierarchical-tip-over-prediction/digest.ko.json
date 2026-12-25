@@ -1,0 +1,665 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "별도로 학습한 두 네트워크가 같은 0.5초 분량의 IMU 데이터를 읽는다. 하나는 전복을 예측하고 다른 하나는 움직임이 정상인지 확인하며 ==new:두 출력은 경고나 제동을 결정하는 규칙 기반 결정 계층에서만 만난다==. 기록된 Asguardv4 로버 데이터에서 ==result:결합 시스템은 124건의 전복 중 121건을 예측했고 가장 좋은 단일 모델은 110건이었다==. 중앙값 리드 타임은 1.82 s이다.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "행성 탐사 로버는 사람의 반응을 기다릴 수 없다. 지구와 화성 사이의 신호는 편도로 약 4~24분이 걸리기 때문이다. 전복은 서서히 진행될 수도 있고 갑작스러운 미끄러짐이나 충격에서 비롯될 수도 있다. 하나의 목적으로 학습한 모델은 이 가운데 한쪽만 포착하는 경향이 있다.",
+    "proposal": "TCN 분류기는 전복 확률을 추정하고 정상 움직임으로만 학습한 GRU는 예상 밖의 동역학을 찾아낸다. ==new:두 모델은 특징을 공유하지 않으며 가중합과 우선순위 규칙이 이들의 출력을 경고나 비상 정지로 바꾼다==.",
+    "validation": "Asguardv4 로버의 IMU 기록에서 따로 떼어 둔 시간 블록으로 시스템을 시험한다. ==result:F1은 0.921로 TCN 단독의 0.834와 GRU 단독의 0.703보다 높다==. ==caveat:저자들의 자체 채널끼리만 비교했고 외부 baseline은 없다==."
+  },
+  "contributions": [
+    "서로 분리된 두 시간 모델. ==new:하나는 불안정을 예측하고 다른 하나는 nominal dynamics와의 일관성을 확인한다==.",
+    "학습된 융합 가중치 없이 ==new:예측 확률과 동역학 잔차를 결합해 단계별 안전 동작을 내는== 결정 계층.",
+    "Rock 프레임워크에서 Orocos RTT 컴포넌트로 구현한 온보드 시스템. 100 Hz로 동작하며 한 주기에 평균 1.38 ms가 걸린다."
+  ],
+  "terms": [
+    {
+      "term": "Channel A",
+      "definition": "TCN 분류기이다. 전복 확률을 출력하고 조기 경고를 발령한다."
+    },
+    {
+      "term": "Channel C",
+      "definition": "GRU forward model이다. 다음 IMU 샘플을 예측하며 예측 오차가 크면 예상 밖의 움직임으로 본다. 비상 정지를 발동할 수 있다."
+    },
+    {
+      "term": "Channel B",
+      "definition": "Channel A와 C 출력의 가중합이다. 비상 정지를 발동할 수 있다."
+    },
+    {
+      "term": "Hierarchical decision",
+      "definition": "지속성 필터링과 우선순위 기반 중재를 거친 최종 출력이다. Fig. 2는 우선순위를 B > C > A로 제시한다."
+    },
+    {
+      "term": "TCN",
+      "definition": "Temporal Convolutional Network. 인과적 dilated 1D convolution을 사용하며 추론 비용이 낮으면서 긴 과거 데이터를 볼 수 있다."
+    },
+    {
+      "term": "Prediction residual",
+      "definition": "첫 번째 예측 IMU 샘플과 측정값 사이의 평균 절대 오차이다."
+    },
+    {
+      "term": "Persistence filtering",
+      "definition": "신호가 지속성 기준을 만족해야 유효한 것으로 인정하는 방식이며 짧은 스파이크를 억제한다. 요구되는 지속 시간은 보고되지 않았다."
+    },
+    {
+      "term": "Median lead time (MLT)",
+      "definition": "시스템의 첫 경보부터 전복 시작까지의 시간의 중앙값이며 단위는 초이다."
+    },
+    {
+      "term": "EP, NE, PE",
+      "definition": "Early Prediction, Near Event, Post-Event를 가리키며 경보가 나온 시점에 따라 나눈 이벤트 수이다. 이들 사이의 시간 경계는 보고되지 않았다. 표에서 예측된 이벤트 수는 EP와 NE의 합이다."
+    },
+    {
+      "term": "Asguardv4 and LuNiS",
+      "definition": "Asguardv4는 데이터 수집에 쓴 실험용 로버이다. LuNiS는 이 시스템이 적용될 대상인 달 마이크로 로버 시연기이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.145,
+        "y0": 0.119,
+        "x1": 0.882,
+        "y1": 0.256
+      },
+      "what": "IMU 데이터에서 안전 동작까지 이어지는 전체 파이프라인이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 파란색은 TCN 분류기(A)이고 주황색은 GRU forward model(C)이며 둘 사이의 회색 막대는 융합 게이트(B)이다. 색이 칠해진 행렬은 중재 단계이고 오른쪽의 상자 세 개는 가능한 출력이다.",
+      "finding": "두 모델은 같은 IMU 데이터를 받으며 ==new:융합 게이트와 중재 행렬에서만 만난다==. Channel A는 감속으로 이어지고 B나 C는 정지로 이어진다.",
+      "originalCaption": "Fig. 2: Overview of a multi-channel tip-over prediction framework with TCN, GRU, and fusion-based priority decision for safety actions.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.552,
+        "x1": 0.496,
+        "y1": 0.638
+      },
+      "what": "Rock 프레임워크의 소프트웨어 태스크와 데이터 포트이다.",
+      "howToRead": "둥근 상자 하나가 태스크 하나이고 그 안의 주황색 테두리 상자는 데이터 포트이다. 화살표는 IMU 센서에서 모션 컨트롤러까지의 데이터 흐름을 나타낸다.",
+      "finding": "예측과 후처리는 서로 다른 태스크이다. 후처리 태스크는 원시 IMU 데이터도 받으며 모션 명령을 보내는 것은 이 태스크뿐이다.",
+      "originalCaption": "Fig. 3: Rock framework illustrating integration of IMU data acquisition, prediction, post-processing, and safety arbitration tasks for real-time rover motion control.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 4,
+      "crop": {
+        "x0": 0.628,
+        "y0": 0.626,
+        "x1": 0.835,
+        "y1": 0.745
+      },
+      "what": "세 가지 예측 horizon에 대한 TCN 분류기의 AUROC이다.",
+      "howToRead": "horizon마다 막대가 하나씩 있고 값이 막대 위에 적혀 있다. 세로축이 0.800에서 시작하므로 차이가 실제보다 크게 보인다.",
+      "finding": "AUROC는 0.5 s에서 0.944이고 1 s에서 0.929로 떨어지며 2 s에서는 0.911이 된다.",
+      "originalCaption": "Fig. 4: AUROC of the TCN classifier for 0.5s, 1s, and 2s prediction horizons.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.138,
+        "y0": 0.487,
+        "x1": 0.882,
+        "y1": 0.857
+      },
+      "what": "약 650 s 분량의 기록에서 채널 출력과 결정 및 실제 전복을 보여 준다.",
+      "howToRead": "모든 패널이 시간축을 공유한다. 위에서 아래로 Channel A 확률과 Channel C 잔차와 융합 점수와 결정(파란 선은 경고이고 초록 마커는 정지)이 있고 맨 아래에 빨간색으로 실제 전복이 있다. 삼각형은 경보를 나타내며 위에 리드 타임이 적혀 있다. 점선은 임계값이다.",
+      "finding": "대부분의 전복은 그보다 앞서 정지 마커가 나타난다. ==caveat:전복이 근처에 없는 경고가 여러 번 나타나며 340 s 부근의 짧은 이벤트에는 경보 마커가 없다==.",
+      "originalCaption": "Fig. 5: Illustration of the proposed hierarchical multi-channel prediction framework. From top to bottom: Channel A, Channel C, Channel B (fused risk score), tiered safety decisions (early warning and emergency braking), and ground-truth tip-over events. Event-wise prediction lead times are indicated by markers. The initial non-zero Channel A output (∼ 0.3) is the classifier probability for the first available IMU input window; it is not itself a warning, which is triggered only when the configured threshold and persistence criterion are satisfied.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.163,
+        "y0": 0.124,
+        "x1": 0.426,
+        "y1": 0.25
+      },
+      "what": "여섯 가지 운용 구성에 대한 F1 점수와 중앙값 리드 타임의 관계이다.",
+      "howToRead": "마커 하나가 구성 하나이다. 위쪽일수록 신뢰도가 높고 오른쪽일수록 경보가 빠르다. 빨간 별은 제안한 설정이다.",
+      "finding": "제안한 설정의 F1이 가장 높다. 세 가지 설정은 경보가 더 이르지만 F1이 낮다.",
+      "originalCaption": "Fig. 6: Trade-off between median lead time and F1 for different operating configurations",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "느린 전복과 갑작스러운 전복을 왜 서로 다른 모델로 다뤄야 하는가?",
+      "kind": "intro",
+      "lead": "전복 중에는 서서히 진행되는 것도 있고 갑작스러운 미끄러짐이나 충격 뒤에 일어나는 것도 있으며 둘은 서로 다른 시간적 추론을 요구한다. 이 논문은 각각에 모델 하나씩을 학습하고 결정을 내릴 때에만 둘을 결합한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "지구와 화성 사이의 편도 신호는 약 4~24분이 걸리므로 로버는 자신의 안전을 스스로 판단해야 한다. 정적 안정 여유만으로는 충분하지 않다. 바퀴 미끄러짐과 그 밖의 지형 효과는 그런 여유가 문제를 보여 주기 전에 동적 불안정을 일으킬 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 두 과제를 구분한다. 전복 분류는 위험을 알리는 패턴을 찾는다. forward dynamics 예측은 편차를 알아챌 수 있을 만큼 정상 움직임을 잘 표현해야 한다. 저자들은 표현을 공유하면 두 과제가 모두 약해질 수 있다고 주장하며 그래서 ==new:각 과제에 독립적으로 학습한 모델을 따로 둔다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 방법은 각각 문제의 한 부분만 다룬다",
+      "kind": "related",
+      "lead": "해석적 기준과 학습 기반 예측기와 이상 탐지기와 런타임 모니터는 단독으로 쓰면 저마다 알려진 약점이 있다. 저자들은 로버 안전을 위해 이들을 결합하는 연구가 비어 있다고 본다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **해석적 기준**인 Zero-Moment Point와 정적 여유와 Moment-Height Stability는 계산이 가볍지만 접촉 가정에 의존하며 이 가정은 미끄러짐과 무른 토양과 충격에서 깨진다.\n- **학습 기반 예측기**(LSTM, GRU, TCN)는 임계값 방식보다 위험을 일찍 예상하지만 대부분 하나의 목적만 최적화한다.\n- **이상 탐지기**는 고장 라벨이 적어도 되지만 큰 잔차가 위험을 뜻할 수도 있고 낯설지만 회복 가능한 지형일 뿐일 수도 있다.\n- **런타임 모니터**는 이미 탐지된 위험을 감독할 뿐 불안정이 어떻게 진행되는지는 예측하지 않는다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "multi-task learning은 여러 목적을 하나의 모델에 합칠 수 있지만 기존 연구는 최적화 중에 목적 사이의 충돌이 생긴다고 보고한다. 이 논문은 대신 ==new:표현을 독립적으로 유지하고 출력을 결정 수준에서 결합한다==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "System and Data Acquisition",
+      "heading": "전복 데이터는 어디에서 오는가?",
+      "kind": "method",
+      "lead": "데이터는 실제 로버인 Asguardv4를 험한 지형에서 반복 주행시켜 때때로 전복되게 하여 얻었다. 시스템이 목표로 하는 플랫폼은 다른 로버인 LuNiS이며 전복이 손상을 줄 수 있어 사용하지 않았다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Asguard는 DFKI에서 경사면과 바위와 무른 모래와 크레이터 같은 지형을 주행했다. 기록에는 정상 주행과 회복과 전복이 들어 있다. 여러 세션에서 동기화된 IMU 샘플이 모두 757,316개이며 데이터셋은 공개되어 있다(Zenodo, 10.5281/zenodo.21258126).",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "기록은 시간 순서대로 training과 validation과 test와 training 블록으로 나뉘며 두 training 블록은 합쳐진다. 경계를 넘는 윈도는 버린다. ==caveat:분할 기준은 세션이나 지형 주행이 아니라 시간 블록이므로== 테스트 데이터가 학습 데이터와 비슷할 수 있다. 블록 크기는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Methodology",
+      "heading": "분리된 두 모델과 하나의 가중합과 하나의 우선순위 규칙",
+      "kind": "method",
+      "lead": "TCN과 GRU는 같은 0.5 s의 IMU 데이터를 읽어 전복 확률과 이상 점수를 낸다. 고정 가중합과 우선순위 규칙이 이를 정상 움직임이나 경고나 비상 정지로 바꾼다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2가 파이프라인을 보여 준다. 두 갈래는 병렬로 실행되며 결정 단계까지 분리되어 있다.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "입력: IMU 샘플 50개"
+        },
+        {
+          "type": "text",
+          "md": "입력은 6개의 값으로 3축 선형 가속도와 3축 각속도이며 100 Hz로 샘플링한다. 50개 샘플 즉 0.5 s의 슬라이딩 윈도가 두 모델에 모두 들어간다. GRU의 학습 시퀀스는 각 전복보다 일정 시간 앞에서 끝나므로 GRU는 정상 움직임만 학습한다. 이 간격의 길이는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Channel A: TCN 분류기"
+        },
+        {
+          "type": "text",
+          "md": "인코더는 인과적 dilated convolution의 residual block을 쓰고 그 뒤에 시간 풀링과 작은 예측 헤드가 온다. 학습 중에는 헤드가 0.5 s와 1 s와 2 s의 전복을 예측하며 추가 과제로 사건까지의 시간을 회귀한다. 실행 시에는 ==caveat:0.5 s 헤드만 사용하는데==, 가장 믿을 만하기 때문이다. 레이어 수와 채널 크기와 loss 가중치는 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Channel C: GRU forward model"
+        },
+        {
+          "type": "text",
+          "md": "정상 움직임으로만 학습한 GRU encoder-decoder가 미래 IMU 샘플의 시퀀스를 예측한다. 뒤쪽 샘플은 불확실성이 더 커서 오경보를 일으키므로 첫 번째 예측 샘플만 측정값과 비교한다. 평균 절대 오차가 이상 점수이며 100 Hz로 갱신된다. 점수가 정상 오차 통계에서 얻은 임계값을 넘으면 채널이 활성화된다. 임계값 공식은 보고되지 않았다.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "Channel B와 중재"
+        },
+        {
+          "type": "text",
+          "md": "Channel B는 두 점수를 고정 가중치로 더한다. 가중치는 validation set에서 α = 0.85로 정했으며 이는 Channel A의 이른 예측에 유리하다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "R_t=\\alpha\\,p_t+(1-\\alpha)\\,\\tilde{e}_t,\\qquad 0\\le\\alpha\\le 1",
+          "symbols": [
+            {
+              "symbol": "R_t",
+              "meaning": "시각 t의 융합 위험 점수"
+            },
+            {
+              "symbol": "p_t",
+              "meaning": "Channel A가 내놓은 전복 확률"
+            },
+            {
+              "symbol": "\\tilde{e}_t",
+              "meaning": "Channel C의 정규화된 GRU 예측 잔차"
+            },
+            {
+              "symbol": "\\alpha",
+              "meaning": "Channel A의 가중치이며 0.85로 설정했다"
+            }
+          ],
+          "purpose": "학습된 융합 레이어 없이 예측된 불안정과 예상 밖의 동역학을 하나의 위험 점수로 결합한다. 이 식에는 논문에서 번호가 붙어 있지 않다."
+        },
+        {
+          "type": "text",
+          "md": "융합 점수는 지속성 필터를 거친 뒤 중재 단계로 들어간다. ==new:Channel A 단독은 경고를 내고 Channel B나 C는 비상 제동을 발동한다==. Fig. 2는 우선순위를 B > C > A로 명시한다. 잠금 구간(lockout interval)은 정지 명령의 반복을 막는다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "온보드 통합"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3이 소프트웨어를 보여 준다. 각 블록은 Rock 프레임워크의 Orocos RTT 태스크이며 타입이 지정된 데이터 포트로 연결된다. 비상 정지 뒤에는 타임아웃이 일정 시간 동안 브레이크를 유지하여 로버가 정지와 주행을 오가지 않게 한다.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "figure": "3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "두 네트워크와 융합과 중재를 포함한 한 주기 전체는 평균 1.38 ms가 걸리며 100 Hz에서 쓸 수 있는 10 ms에 한참 못 미친다. 온보드 컴퓨터는 보고되지 않았다. 브레이크 명령 뒤 로버가 멈추는 데는 약 0.5 s가 필요하다.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experimental Results",
+      "heading": "결합한 채널은 더 많은 전복을 충분히 일찍 잡아내는가?",
+      "kind": "experiment",
+      "lead": "최종 결정은 124건의 전복 중 121건을 예측하며 비교한 네 가지 출력 중 precision과 recall과 F1이 가장 좋다. 리드 타임은 TCN 단독보다 약간 짧고 이벤트당 또는 시간당 오경보는 보고되지 않았다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Ch A (TCN)",
+              "definition": "전복 분류기 단독이다."
+            },
+            {
+              "name": "Ch C (GRU)",
+              "definition": "정상 동역학 모델 단독이며 예측 오차에 임계값을 적용한다."
+            },
+            {
+              "name": "Ch B (Fusion)",
+              "definition": "α = 0.85로 A와 C를 가중합한 것이다."
+            },
+            {
+              "name": "Hierarchical Decision",
+              "definition": "세 채널 전체에 걸친 중재를 거친, 제안한 최종 출력이다."
+            },
+            {
+              "name": "Test data",
+              "definition": "Asguardv4 기록 중 따로 떼어 둔 시간 블록이다. 표에는 전복 이벤트가 124건 집계되어 있다."
+            },
+            {
+              "name": "Sequence-wise metrics",
+              "definition": "Precision, recall, F1이다. 시퀀스에 라벨을 붙이는 규칙은 보고되지 않았다."
+            },
+            {
+              "name": "Event-wise metrics",
+              "definition": "조기(EP)와 근접 이벤트(NE)와 사후(PE) 경보와 124건 중 예측된 이벤트 수와 첫 경보부터 전복 시작까지의 중앙값 리드 타임이다."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "기록에 표시된 전복 구간이다. 어떻게 주석을 달았는지는 보고되지 않았다."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "예측 horizon과 채널 비교"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 TCN이 horizon별로 클래스를 얼마나 잘 구분하는지 보여 준다. AUROC는 0.5 s에서 0.944이고 1 s에서 0.929이며 2 s에서 0.911이다. horizon이 길수록 불확실성이 커지므로 이런 하락은 예상된 것이다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "단일 채널과 최종 결정의 비교",
+          "columns": [
+            "방법",
+            "Precision",
+            "Recall",
+            "F1",
+            "EP",
+            "NE",
+            "PE",
+            "예측된 이벤트 수",
+            "Median lead time (s)"
+          ],
+          "rows": [
+            [
+              "Ch A (TCN)",
+              "0.843",
+              "0.825",
+              "0.834",
+              "102",
+              "8",
+              "7",
+              "110/124",
+              "1.88"
+            ],
+            [
+              "Ch B (Fusion)",
+              "0.907",
+              "0.885",
+              "0.892",
+              "99",
+              "9",
+              "8",
+              "108/124",
+              "1.82"
+            ],
+            [
+              "Ch C (GRU)",
+              "0.639",
+              "0.795",
+              "0.703",
+              "57",
+              "24",
+              "8",
+              "81/124",
+              "0.74"
+            ],
+            [
+              "Hierarchical Decision",
+              "0.934",
+              "0.913",
+              "0.921",
+              "114",
+              "7",
+              "0",
+              "121/124",
+              "1.82"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 7,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 8,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "가중합만으로도 F1이 0.834에서 0.892로 오르지만 예측하는 이벤트는 Channel A보다 약간 적다(110건 대비 108건). 이벤트 수의 증가는 중재에서 나온다. ==result:최종 결정은 124건 중 121건을 예측하며 융합 단독은 108건이다==. 저자들은 이를 Channel C가 단독으로 정지를 발동할 수 있기 때문이라고 설명한다.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "I",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "중앙값 리드 타임은 1.82 s이다. 제동에 약 0.5 s가 걸리므로 저자들은 남는 여유를 1.32 s로 추정한다. ==caveat:리드 타임은 첫 경보부터 세는데 이 경보가 브레이크 명령이 아니라 경고일 수 있다==.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "page": 4
+            },
+            {
+              "section": "V-C",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "시간에 따른 동작"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 전복이 여러 번 일어난 기록 구간을 보여 준다. Channel A는 대부분의 이벤트 전에 상승한다. 저자들에 따르면 Channel C는 이벤트에 더 가까운 시점에 반응하며 융합 점수는 두 입력보다 더 안정적으로 활성화된다. 이 그래프에서 Channel C가 표시하는 이벤트는 일부뿐이다.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 5
+            },
+            {
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "정확도와 반응 시간의 관계"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 6은 제안한 설정을 High precision, Early Warning, High-Sensitivity Fusion, High Recall, GRU Heavy의 다섯 가지 설정과 비교한다. ==result:제안한 설정은 여섯 가지 중 F1이 가장 높으며 1.82 s에서 0.921이다==. 그래프에서 읽으면 High-Sensitivity Fusion은 약 1.9 s에서 대략 0.87에 이르고 Early Warning은 약 2.05 s에서 대략 0.80에 이른다. ==caveat:각 구성의 파라미터는 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "이 데이터셋에서는 각 부분보다 낫지만 다른 곳에서는 아직 시험되지 않았다",
+      "kind": "conclusion",
+      "lead": "기록된 데이터에서는 두 모델을 결정 수준에서 결합하는 편이 어느 한쪽만 쓰는 것보다 더 믿을 만하다. 새로운 지형과 다른 로버와 LuNiS로의 이전은 아직 남은 과제이다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 주된 결과로 97.58%의 이벤트 커버리지와 1.82 s의 중앙값 리드 타임과 밀리초 단위의 추론을 다시 제시한다. 또한 IMU만으로는 이를 실제 위험과 항상 구분할 수 없으므로 ==caveat:빠르지만 회복 가능한 움직임에서 잘못된 활성화가 여전히 일어날 수 있음==을 인정한다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "계획된 후속 연구에는 명시적인 time-to-event 추정과 시각 기반 지형 인식과 불확실성을 고려한 예측과 LuNiS 배치와 여러 로버와 지형에 걸친 시험이 포함된다.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "위험 분류기와 nominal dynamics 모델은 같은 짧은 IMU 윈도에서 실행할 수 있으며 하나의 가중치와 우선순위 규칙으로 결합할 수 있다.",
+    "표에서 가중합은 주로 precision과 recall을 개선하며 예측된 이벤트 수를 늘리는 것은 중재 단계이다.",
+    "GRU 이상 채널은 단독으로는 약하므로(F1 0.703, 리드 타임 0.74 s) 이 채널의 가치는 조기 경고가 아니라 증거를 보태는 데 있다.",
+    "리드 타임과 정지 시간을 비교해야 한다. 여기서는 로버에 중앙값 1.82 s 중 약 0.5 s가 필요하지만 중앙값은 가장 짧은 사례에 대해서는 아무것도 말해 주지 않는다.",
+    "실제 전복이 담긴 공개 IMU 데이터셋은 다른 고장 탐지기를 시험하는 데 쓸모가 있을 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "보지 못한 지형과 다른 로버 형상으로의 일반화는 평가하지 않았다.",
+      "by": "author"
+    },
+    {
+      "text": "매우 동적이지만 회복 가능한 움직임에서는 잘못된 활성화가 여전히 일어날 수 있으며 IMU만으로는 이를 위험과 구분하기 어렵다.",
+      "by": "author"
+    },
+    {
+      "text": "외부 baseline이 없다. 해석적 기준과 저자들의 이전 GRU 방법과 공유 multi-task 모델은 논의되었으나 측정되지 않았으므로 모델을 분리한 효과는 직접 검증되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "결과는 따로 떼어 둔 기록에서 나왔다. 시스템이 실제로 로버를 제동하여 전복을 막은 시험은 보고되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "Fig. 5에는 근처에 전복이 없는 경고가 여러 번 보이지만 이벤트 수준의 오경보는 보고되지 않았다. 이는 임무가 얼마나 자주 중단될지와 관련이 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "중앙값 리드 타임만 제시되었다. 제동에 필요한 0.5 s보다 짧은 이벤트의 비율은 보고되지 않았고 학습 실행 간의 편차도 나와 있지 않다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Table I의 F1 값 세 개가 표기된 precision과 recall에서 계산한 값과 맞지 않는다. 계산하면 Ch B는 약 0.896(표기 0.892)이고 Ch C는 0.709(0.703)이며 최종 결정은 0.923(0.921)이다. 평균 방식은 설명되어 있지 않다.",
+    "초록은 시스템이 개별 채널보다 우수하다고 말하지만 Channel A의 중앙값 리드 타임이 더 길다(1.88 s 대 1.82 s).",
+    "리드 타임은 첫 경보부터 재는 반면 0.5 s의 제동 시간은 비상 명령에서 시작된다. 한쪽에서 다른 쪽을 빼서 1.32 s의 여유를 얻으려면 첫 경보가 이미 브레이크 명령이어야 한다.",
+    "Section V-A는 두 출처가 일치할 때 Channel B가 높은 신뢰도의 결정을 내린다고 하지만 α = 0.85인 가중합은 Channel A만으로도 높아질 수 있다.",
+    "Section V-B는 Fig. 5를 대표적인 전복 이벤트 하나로 설명하지만 그림에는 약 650 s에 걸쳐 여러 이벤트가 나온다.",
+    "Section V-C는 보수적인 구성이 신뢰도를 개선한다고 하지만 Fig. 6에서 High precision 설정은 리드 타임이 가장 짧을 뿐 아니라 F1도 가장 낮다.",
+    "Section V-A는 저자들의 이전 GRU 프레임워크보다 오탐이 적고 이벤트 커버리지가 더 좋다고 주장하지만 이 비교에 대한 수치를 제시하지 않는다."
+  ]
+}

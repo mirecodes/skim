@@ -1,0 +1,989 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "다리 달린 로봇은 ==new:발이 실제로 닿았던 이미지 패치만으로 색상과 기하 정보를 이용해== 안전한 지면이 어떤 모습인지 학습하고 그 밖의 모든 것은 위험하다고 본다. 고정된 오토인코더 특징 위에 normalizing flow를 얹고 RGB, 중력 정렬 깊이, 표면 법선을 입력하면 ==result:AUROC 95.14를 기록해 최고 오토인코더의 94.51과 최고 Deep SVDD의 89.30을 넘어선다==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "야외에서는 기하 정보만으로 지형을 잘못 판단한다. 진흙과 물은 평평해 보이고 키 큰 풀은 장애물처럼 보인다. 클래스가 고정된 분류기는 본 적 없는 대상에 과신하며 위험 지형의 예시를 모으려면 로봇을 일부러 실패시켜야 한다.",
+    "proposal": "로봇이 이미 걸어 본 지형의 분포를 학습하고 여기에 맞지 않는 것을 모두 표시한다. ==new:학습에는 RGB, 깊이, 표면 법선으로 이루어진 자기지도 양성 패치만 사용한다==. 논문은 이 작업에 오토인코더, Deep SVDD, Real-NVP normalizing flow를 비교한다.",
+    "validation": "ANYmal이 약 2.5시간 걸은 데이터에서 뽑은 10 000개 패치로 학습한 뒤 다른 장소에서 기록한 Sun sortie 하나의 테스트 패치로 방법을 비교한다. 두 번째 테스트는 이 패치 중 500개만으로 시작해 새로운 조건의 데이터를 단계적으로 더하고 sun, twilight, rain, wet, fire 조건에서 평가한다. ==result:최고 모델은 Sun에서 AUROC 95.14에 도달하지만 같은 방법을 RGB만으로 쓰면 64.34에 그친다==. ==caveat:평가는 패치 단위의 오프라인 평가이며 폐루프 내비게이션은 시험하지 않았다==."
+  },
+  "contributions": [
+    "걷는 로봇의 ==new:자기지도 데이터==로 13가지 센서 모달리티 조합에서 오토인코더, Deep SVDD, Real-NVP 변형을 비교했다.",
+    "==new:normalizing flow의 로그 우도를 최대화해 특징 임베딩을 직접 학습==하는 탐지기를 제안했다. 실험에서는 대부분의 입력에서 사전학습한 임베딩을 고정하는 쪽이 더 낫다.",
+    "새로운 날씨와 조명 조건의 패치를 더할수록 탐지기가 얼마나 좋아지는지 시험했다.",
+    "데이터셋과 코드를 공개했다."
+  ],
+  "terms": [
+    {
+      "term": "Anomaly detection",
+      "definition": "정상 데이터가 어떤 모습인지 학습하고 여기에 맞지 않는 샘플을 표시하는 방법이다. 여기서 정상은 로봇이 밟아 본 지형을 뜻한다."
+    },
+    {
+      "term": "Positive sample",
+      "definition": "통과 가능한 지형을 담은 32 × 32 이미지 패치이다. 따라서 false positive는 위험한 지형을 안전하다고 판정한 경우이다."
+    },
+    {
+      "term": "AUROC",
+      "definition": "모든 임계값에 대해 false-positive rate에 대한 true-positive rate 곡선의 아래 면적이다. 논문은 이를 0에서 100 사이의 값으로 표기한다."
+    },
+    {
+      "term": "TPR @ 5% FPR",
+      "definition": "위험한 패치의 5%를 통과시키도록 임계값을 정했을 때 안전한 패치가 받아들여지는 비율이다. 저자들은 이를 내비게이션에 알맞은 동작점으로 본다."
+    },
+    {
+      "term": "Deep SVDD",
+      "definition": "모든 정상 샘플을 특징 공간의 고정된 한 중심 가까이로 보내도록 학습한 네트워크이다. 중심에서의 거리가 이상 점수이다."
+    },
+    {
+      "term": "Normalizing flow, Real-NVP",
+      "definition": "알려지지 않은 분포를 단순한 분포로 옮기는 가역 네트워크로 샘플의 정확한 우도를 계산할 수 있다. Real-NVP는 스케일링과 평행이동 단계만 사용한다."
+    },
+    {
+      "term": "Fixed Features",
+      "definition": "특징 인코더를 오토인코더의 일부로 사전학습한 뒤 동결한다. 이후에는 flow만 학습한다."
+    },
+    {
+      "term": "Modalities RGB, D, G, N, A",
+      "definition": "RGB: 색상. D: 원본 깊이. G: 중력 정렬 깊이. N: 중력 정렬 표면 법선. A: 표면 법선의 각도."
+    },
+    {
+      "term": "Sortie",
+      "definition": "하나의 조건에서 테스트 경로를 따라 로봇이 한 번 기록한 주행이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.505,
+        "y0": 0.066,
+        "x1": 0.925,
+        "y1": 0.219
+      },
+      "what": "멀티모달 이미지에서 안전 또는 위험 판정에 이르는 파이프라인이다.",
+      "howToRead": "왼쪽에서 오른쪽으로 읽는다. 멀티모달 입력, 특징 생성기, 특징 공간에서 통과한 지형의 분포, normalizing flow 순이다. 분포 안의 샘플은 안전하고 밖의 샘플은 위험하다.",
+      "finding": "flow가 안전한 특징의 불규칙한 구름을 단순한 분포로 바꾸므로 정확한 우도를 점수로 쓸 수 있다.",
+      "originalCaption": "Fig. 2: Multi-modal input images are projected into a feature space to form a distribution of safe terrain features. Normalizing flow is used to transform this distribution and facilitate exact likelihood computation.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.067,
+        "x1": 0.493,
+        "y1": 0.194
+      },
+      "what": "세 가지 Real-NVP 학습 방식의 150 epoch 동안 테스트 AUROC와 학습 손실이다.",
+      "howToRead": "왼쪽은 테스트 세트의 AUROC이고 오른쪽은 학습 손실이며 가로축은 모두 epoch이다. 파랑은 사전학습 없음, 초록은 사전학습, 빨강은 특징 생성기를 고정한 사전학습이다. 두 패널에서 곡선의 순서를 비교한다.",
+      "finding": "빨강 방식은 손실이 가장 높은데 AUROC도 가장 높다. ==caveat:학습 데이터에 더 잘 맞는다고 해서 탐지 성능이 더 좋은 것은 아니다==.",
+      "originalCaption": "Fig. 3: Training curves of NVP methods show that high likelihood of the training distribution does not correlate to high discriminative performance on the test set. Blue - No Pretraining, Green - Pretrained, Red - Pretrained + fixed feature generator",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.068,
+        "x1": 0.494,
+        "y1": 0.529
+      },
+      "what": "네 장면에서 카메라 이미지와 최고 모델의 이상 마스크를 나란히 보여 준다.",
+      "howToRead": "왼쪽 열은 RGB 이미지이고 오른쪽 열은 마스크이다. 초록은 안전으로 분류된 곳이고 빨강은 이상으로 분류된 곳이다. 행은 햇빛 아래 콘크리트, 햇빛 아래 풀, 비 속 반사, 불이다.",
+      "finding": "벽, 키 큰 식물, 젖은 지면의 반사, 불은 빨갛게 표시되고 평범한 지면은 대부분 초록으로 남는다.",
+      "originalCaption": "Fig. 4: Qualitative results of anomaly detection in different environments. (a)+(b) Depth information helps to classify an ambiguous texture as obstacle. (c)+(d) While short grass is present in the training set, taller vegetation is not and gets classified as outlier. (e)+(f) Specular reflections which are not in the training set are classified as outliers. (g)+(f) Fire as an unknown obstacle is clearly identified.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.076,
+        "y0": 0.303,
+        "x1": 0.925,
+        "y1": 0.662
+      },
+      "what": "학습 데이터를 단계적으로 더할 때 다섯 조건의 ROC 곡선이다.",
+      "howToRead": "각 패널은 하나의 테스트 조건이며 가로축은 false-positive rate이고 세로축은 true-positive rate이다. 파랑이 짙을수록 학습 데이터가 많다. 점선은 5% FPR을 나타낸다. 곡선이 점선과 만나는 위치를 비교한다.",
+      "finding": "Sun, Twilight, Rain, Wet에서는 데이터가 늘수록 곡선이 위쪽과 왼쪽으로 이동한다. Fire는 기본 세트만으로 이미 최고에 가깝다.",
+      "originalCaption": "Fig. 5: ROC curves for NVP Fixed Features RGB+D on test sets trained with incrementally more data. The 5%FPR threshold is indicates by a dashed grey line. The curves shift towards the left with more data, which implies improved performance at low false-positive rates. Note that a low false-positive rate is our desired operating domain as false positives can cause catastrophic failure.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "왜 안전했던 지형만으로 학습하는가?",
+      "kind": "intro",
+      "lead": "야외 지형은 기하 정보만으로 판단할 수 없고 위험 지형의 예시는 모으기 위험하며 결코 완전하지도 않다. 그래서 논문은 안전한 지형을 모델링하고 낯선 것은 모두 위험으로 본다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "자연 지면은 단단하지 않은 경우가 많아 두 가지 통상적인 가정이 깨진다.\n\n- 평평하다고 안전한 것은 아니다. 깊은 모래, 진흙, 물은 평평해 보이지만 임무를 끝낼 수 있다.\n- 기하 정보가 있다고 장애물은 아니다. 로봇은 풀과 작은 덤불을 밀고 지나갈 수 있다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "따라서 로봇에는 의미 정보도 필요하다. 수작업 레이블은 확장성이 떨어지고 사람은 특정 로봇이 무엇을 건널 수 있는지 자주 잘못 판단한다. 로봇 경험에서 얻는 자기지도는 안전한 예시를 많이 주지만 위험한 예시를 얻으려면 실패를 유발해야 하고 그래도 모든 위험을 다 담지는 못한다.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Anomaly detection은 안전한 예시만 있으면 된다. 내비게이션에서의 기존 사용은 별도의 분류기에 기대거나 지형의 외형이 일정하다고 가정하거나 기하 정보를 무시했다. 이 연구는 ==new:anomaly detection만으로 동작하며 외형과 기하 정보를 결합한다==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "기존 통과 가능성 방법은 무엇을 놓치는가?",
+      "kind": "related",
+      "lead": "기하 기반 방법은 물렁한 지형에서 실패하고 클래스가 고정된 의미 기반 방법은 낯선 장면에서 실패한다. 내비게이션을 위한 기존 anomaly detection은 범위나 가정에 한계가 있었다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 기존 연구를 다음과 같이 나눈다.\n\n- **Geometric maps**는 인공 환경에서 잘 작동하지만 물렁한 지형은 포착하지 못한다.\n- **Semantic segmentation**은 학습 도메인에 가까울 때 잘 작동한다. 날씨만으로도 클래스의 외형이 달라질 수 있다.\n- **Weakly and self-supervised traversability**는 레이블링을 줄이지만 클래스가 고정된 이진 분류를 유지하므로 낯선 데이터에 과신한다.\n- **Anomaly detection for navigation**은 실내, 행성, 농업 용도로 존재하며 각각 범위 축소, 추가 이진 분류기, 일정한 외형 가정이라는 한계가 있다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들의 이전 연구는 발디딤 위치를 레이블로 삼아 이미지에서 지형 특성을 예측했다. 그 연구는 지형을 애초에 건널 수 있는지는 알려 주지 못했고 이 논문이 그 빠진 부분을 채운다.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Method",
+      "heading": "발디딤 위치에서 안전 또는 위험 이미지 마스크까지",
+      "kind": "method",
+      "lead": "과거 발디딤 위치 주변의 패치로 공유 인코더와 세 가지 이상 점수 중 하나를 학습한다. 네트워크는 완전 합성곱이므로 같은 모델이 이미지 전체의 마스크를 만들고 이 마스크는 경로 계획을 위해 3D로 투영된다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "데이터 수집"
+        },
+        {
+          "type": "text",
+          "md": "ANYmal을 원격 조종하는 동안 카메라가 이미지를 기록하고 로봇은 발이 지면에 닿는 위치를 기록한다. Visual SLAM이 카메라 자세와 발디딤 위치를 하나의 좌표계에 놓는다. 이후 모든 발디딤 위치를 모든 이미지에 투영하고 그 지점의 패치가 수작업 레이블 없이 양성 학습 샘플이 된다. 기본 파이프라인은 저자들의 이전 연구에서 가져왔다.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "공유 인코더"
+        },
+        {
+          "type": "text",
+          "md": "모든 방법이 같은 인코더를 쓴다. 인코더는 커널 크기 5와 leaky ReLU를 가진 합성곱 블록 세 개로 이루어진다. 앞의 두 블록은 크기 2의 max pooling으로 끝나고 마지막 블록은 커널 크기 1의 합성곱으로 끝난다. 채널 수는 입력 깊이에서 32, 64, 128, 128로 늘어난다. 전체 이미지에서는 출력의 너비와 높이가 입력의 약 4분의 1이 되고 셀마다 특징 벡터 하나가 나온다. 이상 점수에 임계값을 적용하면 클래스가 정해진다.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 2
+            },
+            {
+              "section": "III-B",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B1",
+          "text": "점수 1: 오토인코더"
+        },
+        {
+          "type": "text",
+          "md": "디코더가 저차원 특징 벡터에서 패치를 다시 만든다. 익숙한 지형은 잘 복원하고 낯선 지형은 잘 복원하지 못하리라 기대하므로 복원 오차가 손실이자 점수이다.",
+          "sources": [
+            {
+              "section": "III-B1",
+              "equation": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{AE}(y)=C_{AE}(y)=\\frac{1}{n}\\sum_{n}\\left(f'(y)-x\\right)^2",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "x",
+              "meaning": "입력 이미지 패치"
+            },
+            {
+              "symbol": "y",
+              "meaning": "인코더가 낸 특징 벡터, y = f(x)"
+            },
+            {
+              "symbol": "f'",
+              "meaning": "디코더 네트워크"
+            },
+            {
+              "symbol": "n",
+              "meaning": "평균을 취하는 요소의 수 (논문에 명시적으로 정의되어 있지 않다)"
+            },
+            {
+              "symbol": "L_{AE}, C_{AE}",
+              "meaning": "학습 손실과 이상 점수"
+            }
+          ],
+          "purpose": "패치가 이미지 공간에서 얼마나 나쁘게 복원되는지로 점수를 매긴다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B2",
+          "text": "점수 2: Deep SVDD"
+        },
+        {
+          "type": "text",
+          "md": "인코더는 모든 안전한 패치를 고정된 중심 가까이에 놓도록 학습하며 이 중심은 학습 전 네트워크의 첫 순전파로 정한다. hard 버전은 중심까지의 제곱 거리를 최소화한다. soft 버전은 반지름도 함께 학습하고 반지름 밖의 샘플에 페널티를 준다. 두 버전 모두 중심까지의 제곱 거리를 점수로 쓴다.",
+          "sources": [
+            {
+              "section": "III-B2",
+              "equation": "2-4",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{Soft}(y)=R^2+\\frac{1}{\\nu}\\max\\{0,\\lVert y-c\\rVert_2^2-R^2\\},\\qquad L_{Hard}(y)=C_{SVDD}=\\lVert y-c\\rVert_2^2",
+          "number": "2-4",
+          "symbols": [
+            {
+              "symbol": "y",
+              "meaning": "패치의 특징 벡터"
+            },
+            {
+              "symbol": "c",
+              "meaning": "고정된 0이 아닌 초구의 중심"
+            },
+            {
+              "symbol": "R",
+              "meaning": "초구의 반지름으로 인코더와 함께 학습한다"
+            },
+            {
+              "symbol": "\\nu",
+              "meaning": "구 밖 샘플에 대한 페널티의 가중치 (논문에 정의되어 있지 않다)"
+            },
+            {
+              "symbol": "C_{SVDD}",
+              "meaning": "두 버전 모두의 이상 점수"
+            }
+          ],
+          "purpose": "안전한 지형을 하나의 조밀한 공으로 모아 그 중심에서의 거리가 이상을 알리게 한다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B3",
+          "text": "점수 3: 임베딩과 Real-NVP"
+        },
+        {
+          "type": "text",
+          "md": "원본 이미지에 flow를 적용하려면 깊은 모델과 많은 데이터가 필요하다. 그래서 저자들은 Fig. 2처럼 인코더의 저차원 특징 위에서 flow를 돌린다. ==new:인코더와 flow는 안전한 지형의 로그 우도를 최대화해 함께 학습할 수 있다==. flow는 아핀 커플링 레이어 6개로 이루어지며 스케일링과 평행이동은 은닉층 두 개짜리 MLP로 계산한다.",
+          "sources": [
+            {
+              "section": "III-B3",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "III-B3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "equation",
+          "tex": "L_{NVP}(y)=C_{NVP}(y)=-\\log\\left(p_Z(g(y))\\right)-\\log\\left(\\left|\\det\\frac{\\partial g(y)}{\\partial y^T}\\right|\\right)",
+          "number": "5-6",
+          "symbols": [
+            {
+              "symbol": "y",
+              "meaning": "패치의 특징 벡터"
+            },
+            {
+              "symbol": "g",
+              "meaning": "y를 같은 차원의 z로 옮기는 가역 flow"
+            },
+            {
+              "symbol": "p_Z",
+              "meaning": "z에 대해 선택한 사전 분포로 로그 우도를 쉽게 계산할 수 있다"
+            },
+            {
+              "symbol": "\\det\\,\\partial g/\\partial y^T",
+              "meaning": "flow의 야코비안 행렬식이며 Real-NVP에서는 이 값의 로그가 스케일링 계수의 합이다"
+            },
+            {
+              "symbol": "L_{NVP}, C_{NVP}",
+              "meaning": "학습 손실과 이상 점수"
+            }
+          ],
+          "purpose": "학습한 안전 지형 분포에서 패치의 정확한 음의 로그 우도를 구한다. 이 값이 손실이자 점수이다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "입력 모달리티"
+        },
+        {
+          "type": "text",
+          "md": "RGB와 원본 깊이 외에 깊이와 로봇의 자세에서 세 가지 입력을 유도한다. 중력 정렬 깊이, 중력 정렬 표면 법선, 법선의 각도이다. 적외선은 카메라 모델마다 다르므로 쓰지 않는다. 깊이와 법선에서는 두 수평 축을 하나의 값으로 합친다.",
+          "sources": [
+            {
+              "section": "III-C",
+              "equation": "7-9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "p=R_{oc}\\,K^{-1}\\begin{bmatrix}u\\\\v\\\\1\\end{bmatrix}d,\\qquad d_g=\\begin{bmatrix}\\sqrt{p_x^2+p_y^2}\\\\p_z\\end{bmatrix},\\qquad n_g=\\begin{bmatrix}\\sqrt{n_x^2+n_y^2}\\\\n_z\\end{bmatrix}",
+          "number": "7-8",
+          "symbols": [
+            {
+              "symbol": "u, v",
+              "meaning": "픽셀 좌표"
+            },
+            {
+              "symbol": "d",
+              "meaning": "해당 픽셀의 깊이"
+            },
+            {
+              "symbol": "K",
+              "meaning": "카메라 내부 파라미터"
+            },
+            {
+              "symbol": "R_{oc}",
+              "meaning": "중력 정렬 오도메트리 좌표계에서 본 카메라 방향으로 상태 추정기가 제공한다"
+            },
+            {
+              "symbol": "p",
+              "meaning": "회전 후의 3D 점이며 성분은 p_x, p_y, p_z이다"
+            },
+            {
+              "symbol": "d_g",
+              "meaning": "중력 정렬 깊이: 수평 거리와 수직 거리"
+            },
+            {
+              "symbol": "n_g",
+              "meaning": "중력 정렬 법선: 표면 법선 n의 수평 성분과 수직 성분"
+            }
+          ],
+          "purpose": "기하 정보를 카메라가 아닌 중력을 기준으로 나타낸다. 각도 A는 법선의 수직 성분을 수평 성분으로 나눈 값의 아크탄젠트이다."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "출력과 내비게이션에서의 활용"
+        },
+        {
+          "type": "text",
+          "md": "네트워크는 이미지 전체에 대한 이상 마스크를 낸다. 깊이 채널이 마스크를 3D 점으로 투영하고 이 점들은 경로 계획을 위한 2D 격자 지도에 모인다. ==caveat:이 단계는 개요만 서술되며 논문은 계획이나 내비게이션 결과를 보고하지 않는다==.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "어떤 점수와 센서가 안전한 지형과 위험한 지형을 가르는가?",
+      "kind": "experiment",
+      "lead": "RGB, 중력 정렬 깊이, 법선을 쓴 고정 사전학습 특징 위의 Real-NVP가 가장 좋은 AUROC를 내며 법선을 쓴 오토인코더가 근소한 차이로 뒤따른다. 새로운 조건의 패치를 수백 개 더하면 다섯 조건 모두에서 성능이 오르고 rain에서 가장 크게 오른다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A, IV-B",
+          "text": "실험 설정"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Autoencoder",
+              "definition": "복원 오차를 점수로 쓴다."
+            },
+            {
+              "name": "SVDD Soft, SVDD Hard",
+              "definition": "반지름을 학습하거나 단순 거리를 쓰는 Deep SVDD이다. 각각 무작위 가중치(No Pretraining) 또는 오토인코더 가중치(Pretrained)로 시작한다."
+            },
+            {
+              "name": "NVP",
+              "definition": "인코더 특징 위의 Real-NVP이다. No Pretraining, Pretrained, Fixed Features가 있으며 Fixed Features는 사전학습한 인코더를 동결한 방식이다."
+            },
+            {
+              "name": "학습 데이터",
+              "definition": "공원, 숲, 농지에서 맑거나 흐린 날 약 2.5시간 걸은 데이터에서 뽑은 32 × 32 픽셀 양성 패치 10 000개이다. 카메라는 Realsense ZR300이다."
+            },
+            {
+              "name": "테스트 데이터",
+              "definition": "수색구조 훈련장에서 Realsense D435로 기록했다. sortie마다 양성과 음성 패치가 각각 약 500개이다."
+            },
+            {
+              "name": "조건",
+              "definition": "Sun, Twilight, Rain, Wet(비 온 뒤 햇빛이 드는 지면), Fire(통제된 불이 보이는 햇빛)이다. Sun과 Twilight는 sortie가 두 번이고 Rain은 더 짧은 두 번째 sortie가 있으며 Wet과 Fire는 한 번이다."
+            },
+            {
+              "name": "정답",
+              "definition": "안전: 실제 발디딤 위치의 패치. 위험: sortie마다 수작업으로 레이블한 500개 패치이며 평가에만 쓴다."
+            },
+            {
+              "name": "지표",
+              "definition": "AUROC와 5% false-positive rate에서의 true-positive rate이다."
+            },
+            {
+              "name": "학습",
+              "definition": "사용하는 경우 오토인코더 사전학습 350 epoch 뒤 150 epoch을 학습한다. Adam, 학습률 1e-4이며 하이퍼파라미터는 원래 Deep SVDD 논문과 같다."
+            }
+          ],
+          "source": {
+            "section": "IV-A, IV-B",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "방법과 모달리티"
+        },
+        {
+          "type": "results",
+          "title": "Sun에서의 AUROC, 10회 실행의 평균 ± 표준편차",
+          "columns": [
+            "입력",
+            "Autoencoder",
+            "SVDD Soft, no pretraining",
+            "SVDD Hard, no pretraining",
+            "SVDD Soft, pretrained",
+            "SVDD Hard, pretrained",
+            "NVP, no pretraining",
+            "NVP, pretrained",
+            "NVP, fixed features"
+          ],
+          "rows": [
+            [
+              "RGB",
+              "38.97±0.39",
+              "18.55±2.85",
+              "58.46±12.89",
+              "60.09±6.14",
+              "70.57±3.95",
+              "73.52±0.85",
+              "76.16±2.95",
+              "64.34±0.68"
+            ],
+            [
+              "D",
+              "76.07±0.30",
+              "80.04±1.88",
+              "79.72±2.38",
+              "48.89±6.42",
+              "78.67±2.02",
+              "77.69±2.46",
+              "31.14±0.93",
+              "81.41±0.05"
+            ],
+            [
+              "RGB+D",
+              "63.92±0.73",
+              "47.87±7.03",
+              "50.40±8.41",
+              "51.96±17.67",
+              "71.79±4.09",
+              "72.35±3.02",
+              "74.84±3.48",
+              "84.64±0.21"
+            ],
+            [
+              "RGB+G",
+              "68.44±0.29",
+              "59.58±5.39",
+              "70.77±13.20",
+              "41.57±27.75",
+              "74.64±4.56",
+              "85.69±1.43",
+              "83.12±3.21",
+              "87.12±0.85"
+            ],
+            [
+              "RGB+N",
+              "92.92±0.20",
+              "60.63±30.35",
+              "43.39±6.22",
+              "40.00±3.41",
+              "53.44±9.55",
+              "86.45±0.86",
+              "45.04±13.28",
+              "93.12±1.00"
+            ],
+            [
+              "RGB+A",
+              "67.79±0.08",
+              "20.27±7.26",
+              "63.17±6.89",
+              "36.09±33.44",
+              "69.44±4.81",
+              "90.06±1.10",
+              "68.43±12.04",
+              "87.69±0.14"
+            ],
+            [
+              "D+N",
+              "92.81±0.09",
+              "75.40±24.53",
+              "57.76±7.20",
+              "89.30±1.50",
+              "62.27±10.90",
+              "83.93±1.18",
+              "49.72±10.93",
+              "90.08±0.97"
+            ],
+            [
+              "D+A",
+              "79.91±0.11",
+              "80.63±2.55",
+              "61.91±0.56",
+              "49.43±1.47",
+              "70.10±3.59",
+              "77.44±0.71",
+              "55.69±2.78",
+              "84.12±0.57"
+            ],
+            [
+              "G+A",
+              "80.72±0.17",
+              "56.94±21.08",
+              "71.07±7.44",
+              "52.79±20.09",
+              "78.53±7.80",
+              "87.47±0.42",
+              "80.14±1.45",
+              "86.29±0.84"
+            ],
+            [
+              "RGB+D+N",
+              "94.17±0.27",
+              "44.28±21.54",
+              "51.99±2.13",
+              "52.48±5.61",
+              "54.28±5.62",
+              "85.50±2.28",
+              "46.29±14.02",
+              "94.99±0.41"
+            ],
+            [
+              "RGB+D+A",
+              "76.19±0.44",
+              "44.13±12.67",
+              "55.39±14.01",
+              "41.16±20.11",
+              "69.45±5.57",
+              "89.45±1.23",
+              "82.16±3.77",
+              "90.11±0.71"
+            ],
+            [
+              "RGB+G+N",
+              "94.51±0.04",
+              "38.95±35.13",
+              "61.76±4.43",
+              "38.35±10.48",
+              "62.28±3.63",
+              "87.53±2.10",
+              "50.42±11.81",
+              "95.14±1.47"
+            ],
+            [
+              "RGB+G+A",
+              "78.77±0.54",
+              "58.44±10.18",
+              "73.67±9.14",
+              "33.76±28.66",
+              "75.25±5.44",
+              "92.85±0.26",
+              "80.06±2.36",
+              "91.60±0.16"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 11,
+              "col": 8,
+              "kind": "result"
+            },
+            {
+              "row": 11,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "**방법.** ==result:고정 특징을 쓴 NVP는 13개 입력 중 12개에서 오토인코더를 앞서고 RGB 단독을 제외한 모든 입력에서 Deep SVDD를 앞선다==. 저자들은 SVDD가 단일한 조밀 군집을 가정하므로 일부 모달리티를 무시할 수 있는 반면 flow는 어떤 분포든 모델링할 수 있다고 설명한다. ==caveat:RGB+G+N에서 오토인코더에 대한 우위는 0.63으로 NVP 표준편차 하나보다 작다==.",
+          "sources": [
+            {
+              "section": "IV-C1",
+              "table": "I",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**사전학습.** ==caveat:인코더를 동결하지 않은 사전학습은 믿을 수 없다. RGB+G+N에서 AUROC가 50.42로 떨어진다==. Fig. 3은 손실이 이를 드러내지 못하는 이유를 보여 준다. 고정 특징 모델은 손실이 가장 높게 끝나지만 AUROC는 가장 좋은 ~0.96(Fig. 3)이고 사전학습 후 동결하지 않은 모델은 ~0.33(Fig. 3)으로 떨어진다. 저자들은 학습 가능한 인코더가 더 단순한 분포가 맞추기 쉬우므로 실제 분포의 일부를 버린다고 추정한다.",
+          "sources": [
+            {
+              "section": "IV-C1",
+              "figure": "3",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "text",
+          "md": "**기하 정보.** 표면 법선은 어떤 형태의 깊이보다 훨씬 큰 도움이 된다. 고정 특징을 쓴 NVP에서 ==result:RGB+N은 93.12에 도달하며 원본 깊이의 84.64와 중력 정렬 깊이의 87.12를 넘어선다==. 합성곱 레이어는 깊이에서 법선을 스스로 계산하지 못하는 듯하다. 분석적 방법에서 흔히 쓰는 법선 각도는 도움이 덜 되어 87.69에 이른다.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "**색상.** RGB 단독은 콘크리트 벽과 아스팔트의 질감이 거의 같아 약하다. 기하 정보에 더하면 풀과 단단한 장애물을 구분하고 깊이가 없는 곳을 메우는 데 도움이 된다. 고정 특징을 쓴 NVP에서 ==result:D+N에 RGB를 더하면 AUROC가 90.08에서 94.99로 오른다==.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "page": 5
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4는 최고 모델의 마스크를 보여 준다. 모델은 도로와 비슷해 보이는 벽, 본 적 없는 불, 젖은 지면의 반사를 표시한다. ==caveat:학습 세트에 짧은 풀만 있어서 키 큰 식물도 함께 표시된다==. 탐지기는 낯선 것을 알리는 것이며 그것이 항상 위험한 것은 아니다.",
+          "sources": [
+            {
+              "section": "IV-C2",
+              "figure": "4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-D",
+          "text": "새로운 조건의 데이터 추가"
+        },
+        {
+          "type": "text",
+          "md": "이 테스트는 유도한 기하 정보 없이 RGB+D를 쓴 고정 특징 NVP를 사용한다. 기본 세트는 10 000개에서 500개 패치로 줄인다. 그다음 Sun, Twilight, Rain sortie 하나씩에서 각각 500개 패치를 차례로 더한다. 각 조건의 나머지 sortie가 테스트 세트이고 Wet과 Fire는 테스트에만 쓰인다. 학습은 10 epoch 동안 진행한다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "학습 데이터가 쌓일 때의 AUROC, RGB+D를 쓴 NVP fixed features",
+          "columns": [
+            "테스트 조건",
+            "Base (500)",
+            "+Sun",
+            "+Twilight",
+            "+Rain"
+          ],
+          "rows": [
+            [
+              "Sun",
+              "83.12",
+              "84.94",
+              "87.99",
+              "88.91"
+            ],
+            [
+              "Twilight",
+              "86.83",
+              "88.86",
+              "93.64",
+              "95.10"
+            ],
+            [
+              "Rain",
+              "62.79",
+              "69.90",
+              "82.69",
+              "88.30"
+            ],
+            [
+              "Wet",
+              "72.99",
+              "75.23",
+              "78.68",
+              "80.61"
+            ],
+            [
+              "Fire",
+              "95.98",
+              "96.14",
+              "95.93",
+              "96.89"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Rain이 가장 크게 올라 AUROC가 62.79에서 88.30이 된다==. Sun도 88.91로 끝나며 이는 Table I에서 10 000개 패치 전체로 얻은 84.64보다 높다. ==caveat:자체 학습 데이터가 없는 조건인 Wet은 80.61로 가장 낮게 남는다==. Fire는 밝은 불꽃과 검은 연기가 위험 패치를 지배하므로 처음부터 쉽다.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 5
+            },
+            {
+              "figure": "5",
+              "page": 8
+            },
+            {
+              "table": "I",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 안전에 중요한 동작점에서의 효과를 보여 준다. Rain에서 ==result:TPR @ 5% FPR이 ~5%(Fig. 5)에서 ~53%(Fig. 5)로 오른다==. Sun에서는 ~57%(Fig. 5)로 끝나며 전체 기본 세트의 표기값은 43%이다. Sun에서 테스트하더라도 이 지표에는 Sun 데이터보다 Twilight와 Rain 데이터가 더 도움이 된다. ==caveat:이처럼 엄격한 임계값에서는 Sun, Rain, Wet의 안전한 지형 상당수가 여전히 거부된다==.",
+          "sources": [
+            {
+              "section": "IV-D",
+              "page": 6
+            },
+            {
+              "figure": "5",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-E",
+          "text": "추론 시간"
+        },
+        {
+          "type": "results",
+          "title": "Nvidia Jetson Xavier(15W 모드)에서의 추론, RGB+G+N, 848 × 480 입력",
+          "columns": [
+            "항목",
+            "Autoencoder",
+            "SVDD",
+            "Real-NVP"
+          ],
+          "rows": [
+            [
+              "시간 [ms]",
+              "9.4",
+              "4.6",
+              "42.9"
+            ],
+            [
+              "속도 [Hz]",
+              "106.1",
+              "216.6",
+              "23.3"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "세 방법 모두 모바일 하드웨어에서 실시간으로 동작한다. ==caveat:Real-NVP는 42.9 ms가 걸려 오토인코더의 9.4 ms보다 4배 넘게 느리다==. 논문은 표면 법선 계산이 포함되었는지 밝히지 않는다.",
+          "sources": [
+            {
+              "section": "IV-E",
+              "table": "II",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "안전한 지형만으로 학습하기에 충분하지만 실패 경험이 경계를 더 다듬을 수 있다",
+      "kind": "conclusion",
+      "lead": "저자들은 특징 임베딩과 normalizing flow가 다양한 조건에서 미지의 장애물을 탐지하며 데이터가 늘수록 나아진다고 결론짓는다. 색상, 깊이, 표면 법선을 함께 쓸 때 가장 좋다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "저자들은 다음 단계 세 가지를 든다.\n\n- 능동 탐색으로 로봇이 스스로 새 데이터를 모으고 동작 범위를 넓힌다.\n- 드문 실패 경험을 활용해 모호한 곳의 결정 경계를 다듬는다.\n- 수용 영역을 넓혀 투명하거나 반사하는 물체가 있는 장면을 추론한다.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "카메라 이미지에 투영한 발디딤 위치는 공짜 양성 레이블을 주며 양성만으로도 쓸 만한 통과 가능성 탐지기를 학습할 수 있다.",
+    "표면 법선을 명시적으로 입력한다. 네트워크는 깊이에서 법선을 스스로 복원하지 못���고 법선이 가장 큰 향상을 가져왔다.",
+    "학습한 특징 위에 flow를 쓸 때는 사전학습한 인코더를 동결한다. 둘을 함께 학습하면 우도는 좋아져도 탐지는 나빠질 수 있다.",
+    "표면 법선을 쓴 오토인코더는 강력하고 단순한 대안이다. 9.4 ms에서 AUROC 94.51이며 42.9 ms에서 95.14인 방법과 견줄 만하다.",
+    "다양한 날씨와 조명에서 얻은 패치 수백 개가 비슷한 조건의 수천 개보다 값질 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "학습에 안전한 지형만 쓰므로 모호한 곳에서는 경계가 불분명할 수 있다. 저자들은 드문 실패 경험을 더하자고 제안한다.",
+      "by": "author"
+    },
+    {
+      "text": "수용 영역이 작아 투명하거나 반사하는 물체에 대한 추론이 제한된다.",
+      "by": "author"
+    },
+    {
+      "text": "폐루프 내비게이션은 평가하지 않았다. 안전한 내비게이션이라는 주장은 오프라인 패치 분류와 예시 이미지 네 장에 근거한다.",
+      "by": "reading"
+    },
+    {
+      "text": "주된 비교는 한 장소의 Sun sortie 하나를 쓰며 클래스당 패치가 약 500개이다. 최고의 입력 세트인 RGB+G+N은 다른 조건에서 수치로 시험되지 않았다.",
+      "by": "reading"
+    },
+    {
+      "text": "논문이 둘 다 반대하는 주장을 펴지만 지도 분류기나 순수 기하 기반 통과 가능성 방법은 베이스라인으로 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "위험 패치는 수작업으로 고르고 레이블하므로 AUROC가 그 선택에 좌우된다. 또한 엄격한 동작점이 가려지는데 전체 기본 세트를 쓴 Sun에서 TPR은 43%에 불과했다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "Section IV-C는 RGB 단독이 기하 정보와의 어떤 조합보다 나쁘다고 말한다. Table I은 오토인코더와 고정 특징 NVP에서는 이를 보여 주지만 다른 여러 방법에서는 그렇지 않다. 예를 들어 사전학습 NVP는 RGB에서 76.16이고 RGB+N에서 45.04이다.",
+    "Section IV-C는 RGB를 더하면 어떤 기하 조합이든 좋아진다고 말한다. 오토인코더에서는 D가 76.07에서 63.92로, D+A가 79.91에서 76.19로, G+A가 80.72에서 78.77로 낮아진다.",
+    "Section IV-C는 Real-NVP 방식이 오토인코더를 분명히 앞선다고 말한다. Table I에서 표면 법선을 포함한 모든 입력에서 오토인코더가 고정 특징을 쓰지 않은 두 NVP 변형을 모두 이긴다.",
+    "Section IV-D는 데이터가 늘면 모든 조건에서 오르는 것으로 보고하지만 Fire는 Twilight 데이터를 더할 때 96.14에서 95.93으로 떨어져 기본값 95.98보다 약간 낮아진다.",
+    "초록과 결론은 RGB, 깊이, 표면 법선을 최고의 입력으로 꼽는다. Table I에서 굵게 표시된 항목은 중력 정렬 깊이를 쓴 것(95.14)이며 원본 깊이는 94.99이다.",
+    "Fig. 4 캡션은 불 쌍을 (g)+(f)로 지칭하지만 해당 패널은 (g)와 (h)이다.",
+    "Section III은 결정 기준을 로그 우도라고 부르지만 Eq. 6은 이를 손실과 같게 두며 그 손실은 음의 로그 우도이다."
+  ]
+}

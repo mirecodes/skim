@@ -1,0 +1,1080 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A walking policy is conditioned on a compact code of the environment, and ==new:a second network estimates that code online from 0.5 s of states and actions==. In simulation, ==result:success is 73.5%, against 52.1% without adaptation and 76.2% for an expert with the true code==.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A policy trained in simulation meets terrains, payloads and contact physics on the real robot that the simulator did not model. Earlier adaptation methods need minutes of real walking data in each new situation, and a robot that cannot walk yet would fall and break while collecting it.",
+    "proposal": "Rapid Motor Adaptation (RMA) trains a base policy with privileged environment data compressed into an 8-dimensional vector called the extrinsics. ==new:An adaptation module, also trained only in simulation, infers this vector from recent states and actions==, so no real-world fine-tuning is needed.",
+    "validation": "RMA is compared with five learned variants in simulation, and with the manufacturer's controller and an ablation on a Unitree A1 indoors. It also walks outdoors on sand, mud, vegetation, stairs and rubble. ==result:On uneven foam it succeeds in 80% of trials, against 20% for the A1 controller==. ==caveat:Indoor results rest on 5 trials per method, and the outdoor tests have no baseline==."
+  },
+  "contributions": [
+    "An adaptation module that ==new:estimates the extrinsics online from proprioceptive history, with no real-world rollouts==.",
+    "Training of that module by supervised learning on on-policy data, so it also sees the imperfect trajectories caused by its own errors.",
+    "An asynchronous deployment in which a 10 Hz adaptation module feeds a 100 Hz policy without a shared clock.",
+    "A base policy learned with energy-inspired rewards on fractal terrain, without reference motions or foot trajectory generators."
+  ],
+  "terms": [
+    {
+      "term": "Extrinsics (z)",
+      "definition": "An 8-dimensional learned code of the environment. It keeps only what changes the right action, so it need not match physical parameters."
+    },
+    {
+      "term": "Environment vector (e)",
+      "definition": "17 privileged values known only in simulation: payload mass and its position (3), motor strength (12), friction (1) and local terrain height (1)."
+    },
+    {
+      "term": "Base policy (π)",
+      "definition": "The network that maps state, previous action and extrinsics to 12 desired joint positions at 100 Hz."
+    },
+    {
+      "term": "Adaptation module (φ)",
+      "definition": "The network that estimates the extrinsics from the last 50 states and actions, at about 10 Hz."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "Data available in the simulator during training but not on the real robot."
+    },
+    {
+      "term": "On-policy data",
+      "definition": "Training data collected while the policy acts on the module's own estimate, not on the true extrinsics."
+    },
+    {
+      "term": "TTF",
+      "definition": "Time to fall divided by the maximum episode length, between 0 and 1. Higher is better."
+    },
+    {
+      "term": "Domain randomization",
+      "definition": "Training one policy over many simulated parameters so that it tolerates all of them without identifying which one applies."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.08,
+        "y0": 0.168,
+        "x1": 0.92,
+        "y1": 0.493
+      },
+      "what": "Photos of the A1 robot walking with RMA in outdoor environments.",
+      "howToRead": "Each photo is one environment. Compare the ground: rocks, mulch, plants, gravel, a dirt pile and sand.",
+      "finding": "One policy is used in all scenes. ==caveat:Stairs, sinking ground and vegetation were never part of training==.",
+      "originalCaption": "Fig. 1: We demonstrate the performance of RMA on several challenging environments. The robot is successfully able to walk on sand, mud, hiking trails, tall grass and dirt pile without a single failure in all our trials.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.12,
+        "y0": 0.066,
+        "x1": 0.882,
+        "y1": 0.453
+      },
+      "what": "The two training phases of RMA and its deployment.",
+      "howToRead": "Red outlines mark the modules trained in each phase. Phase 1 trains the encoder and the policy, phase 2 trains only the adaptation module, and the green arrow is the regression target. Part B shows what runs on the robot.",
+      "finding": "The encoder and its privileged input disappear at deployment. ==new:The adaptation module takes the encoder's place and needs only past states and actions==.",
+      "originalCaption": "Fig. 2: RMA consists of two subsystems - the base policy π and the adaptation module φ. Top: RMA is trained in two phases.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.1,
+        "y0": 0.072,
+        "x1": 0.89,
+        "y1": 0.477
+      },
+      "what": "Indoor hardware tests of RMA, RMA without adaptation and the A1 controller.",
+      "howToRead": "The tables give success in percent, plus normalized time to fall and distance where they apply. The plots at the bottom show the same three metrics against payload: red is RMA, green is RMA without adaptation, black is the A1 controller.",
+      "finding": "==result:RMA matches or beats both alternatives in every setup==. Its largest gaps over the A1 controller are on foam, on steps and at 12 kg payload.",
+      "originalCaption": "Fig. 3: We evaluate RMA in several out-of-distribution setups in the real world. We compare RMA to A1's controller and RMA without the adaptation module.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "mechanism",
+      "page": 7,
+      "crop": {
+        "x0": 0.168,
+        "y0": 0.066,
+        "x1": 0.836,
+        "y1": 0.471
+      },
+      "what": "One run over an oily plastic sheet with plastic-covered feet.",
+      "howToRead": "Time runs left to right. The rows show foot contacts, knee torque and two components of the estimated extrinsics. Green areas are the default and recovered gait, and the red area is the adaptation phase.",
+      "finding": "The extrinsics shift after the slip at about 2 s and do not return to their old values, while the gait period roughly recovers.",
+      "originalCaption": "Fig. 4: We analyze RMA as the robot walks over an oily plastic sheet with additional plastic covering on its feet.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "How can a robot adapt before it falls?",
+      "kind": "intro",
+      "lead": "Adaptation has to happen within fractions of a second, which leaves no time for trial rollouts on the real robot. The paper therefore learns the adaptation itself in simulation and runs it online.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Transfer from simulation to a real robot fails for three reasons: the robot differs from its model, real terrain differs from simulated terrain, and simulators handle contact and soft ground poorly. Collecting even 3-5 minutes of walking data to fix the policy may be infeasible, because a poor policy falls and damages the robot.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The key observation is that a commanded joint motion and the actual motion differ in a way that depends on the environment. ==new:Recent states and actions can therefore replace direct knowledge of friction or payload==. The authors compare this to a Kalman filter that estimates a hidden state from observations.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors offer three informal reasons why this can work:\n\n- A network can learn to approximate the solution of an identification problem.\n- The estimate only has to lead to the right action, not to the true parameters.\n- The training situations are varied enough to cover what the robot meets.\n\nThey state that ==result:adaptation takes less than 1 s, against 4-8 minutes of data for Peng et al.==",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the kind of terrain on which the resulting controller is used.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Work",
+      "heading": "What did earlier controllers and adaptation methods still need?",
+      "kind": "related",
+      "lead": "Earlier methods need accurate models, data from the real robot, or a policy that is conservative everywhere. RMA aims to avoid all three.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Model-based control** works well but needs accurate dynamics and manual tuning of gaits.\n- **Learning on the real robot** has been limited to simple setups, because exploration is unsafe and needs many samples.\n- **Domain randomization** gives up optimal behavior for robustness.\n- **More accurate simulation**, for example learned motor models, needs data from each new robot setup.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 3
+            },
+            {
+              "section": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Other work also conditions the policy on physical parameters or a latent code. Predicting exact parameters is difficult and often unnecessary. Optimizing a latent code at test time, or using meta learning, still takes several real rollouts.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors name Lee et al. (2020) as the closest work in real-world robustness. That method relies on a predefined trajectory generator and motor models, which RMA does without.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Rapid Motor Adaptation",
+      "heading": "Learn to walk with privileged data, then learn to infer it",
+      "kind": "method",
+      "lead": "Phase 1 trains a policy that knows a compressed description of the environment. Phase 2 trains a second network to recover that description from recent motion, and only this network and the policy run on the robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 2 shows both training phases and the deployment.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Phase 1: base policy and environment encoder"
+        },
+        {
+          "type": "text",
+          "md": "The input is the 30-value robot state, the previous 12-value action and an 8-value extrinsics vector. An encoder computes the extrinsics from 17 privileged environment values. The output is the desired position of the 12 joints, which a PD controller turns into torque.",
+          "sources": [
+            {
+              "section": "III-A",
+              "equation": "1-2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "z_t=\\mu(e_t),\\qquad a_t=\\pi(x_t,a_{t-1},z_t)",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "e_t",
+              "meaning": "privileged environment vector, 17 values"
+            },
+            {
+              "symbol": "\\mu",
+              "meaning": "environment factor encoder"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "extrinsics vector, 8 values"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "robot state, 30 values"
+            },
+            {
+              "symbol": "a_{t-1}",
+              "meaning": "previous action, 12 values"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "base policy"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "desired joint positions, 12 values"
+            }
+          ],
+          "purpose": "Defines the policy that knows its environment. Encoder and policy are trained together."
+        },
+        {
+          "type": "equation",
+          "tex": "J(\\pi)=\\mathbb{E}_{\\tau\\sim p(\\tau|\\pi)}\\left[\\sum_{t=0}^{T-1}\\gamma^t r_t\\right]",
+          "symbols": [
+            {
+              "symbol": "J(\\pi)",
+              "meaning": "expected return of the policy"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "trajectory of states, actions and rewards (not joint torque)"
+            },
+            {
+              "symbol": "p(\\tau|\\pi)",
+              "meaning": "likelihood of the trajectory under the policy"
+            },
+            {
+              "symbol": "T",
+              "meaning": "episode length in steps"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor, 0.998 in the supplement"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "reward at time t"
+            }
+          ],
+          "purpose": "The reinforcement learning objective that trains the encoder and the policy in phase 1."
+        },
+        {
+          "type": "text",
+          "md": "The reward is a weighted sum of ten terms. Weights are in parentheses:\n\n- forward speed, capped at 0.35 m/s (20)\n- penalties on lateral velocity and yaw rate (21)\n- penalties on work (0.002), ground impact (0.02) and torque change (0.001)\n- penalties on action magnitude (0.07) and joint speed (0.002)\n- penalties on roll and pitch (1.5), vertical velocity (2.0) and foot slip (0.8)",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The work and impact terms come from bioenergetics, and the authors found them critical for realistic gaits. Uneven terrain replaces extra rewards for foot clearance and push robustness.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "With full penalties from the start, the robot learns to stand still. The penalties therefore start very small and grow on a fixed schedule. Variation in mass, friction and motor strength also grows, while terrain difficulty stays fixed.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Phase 2: adaptation module"
+        },
+        {
+          "type": "text",
+          "md": "The input is the last 50 states and actions, which is 0.5 s. A 1D CNN maps them to an estimate of the extrinsics. ==new:The target is the learned code, not the physical parameters that system identification would predict==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\hat z_t=\\phi(x_{t-k:t-1},a_{t-k:t-1}),\\qquad \\mathrm{MSE}(\\hat z_t,z_t)=\\lVert\\hat z_t-z_t\\rVert^2",
+          "symbols": [
+            {
+              "symbol": "\\hat z_t",
+              "meaning": "estimated extrinsics"
+            },
+            {
+              "symbol": "\\phi",
+              "meaning": "adaptation module"
+            },
+            {
+              "symbol": "x_{t-k:t-1}",
+              "meaning": "recent states"
+            },
+            {
+              "symbol": "a_{t-k:t-1}",
+              "meaning": "recent actions"
+            },
+            {
+              "symbol": "k",
+              "meaning": "history length, 50 steps"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "true extrinsics from the encoder, available in simulation"
+            }
+          ],
+          "purpose": "Defines the online estimate and the supervised loss that trains it."
+        },
+        {
+          "type": "text",
+          "md": "If the data came from the policy with the true extrinsics, the module would see only good walking. Instead, the policy acts on the module's own estimate, starting from random weights, and each history is paired with the true value. This repeats until convergence and exposes the module to deviations it will meet in use.",
+          "sources": [
+            {
+              "section": "III-B",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Deployment: two rates, no shared clock"
+        },
+        {
+          "type": "text",
+          "md": "The policy runs at 100 Hz and always uses the latest estimate, which is refreshed about every 0.1 s. The two networks need no synchronization, because the extrinsics change slowly compared with the robot state.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors also tried a single policy that reads the whole history. It had unnatural gaits and poor performance in simulation, and could run at only 10 Hz on board. The paper gives no numbers for this comparison.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Setup",
+      "heading": "What robot, simulator and training budget were used?",
+      "kind": "experiment",
+      "lead": "Training runs in RaiSim on one desktop GPU and takes about 27 hours for both phases. Testing uses wider parameter ranges than training, but the margins are mostly small.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Robot and simulation"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Robot",
+              "definition": "Unitree A1, about 12 kg, 18 degrees of freedom, 12 of them actuated. PD gains on hardware are Kp = 55 and Kd = 0.8."
+            },
+            {
+              "name": "State",
+              "definition": "30 values: joint positions (12), joint velocities (12), roll and pitch (2) and binary foot contacts (4)."
+            },
+            {
+              "name": "Simulator",
+              "definition": "RaiSim with fractal terrain: octaves 2, lacunarity 2.0, gain 0.25, z-scale 0.27."
+            },
+            {
+              "name": "Episode",
+              "definition": "At most 1000 steps. It ends early if body height is below 0.28 m, roll exceeds 0.4 rad or pitch exceeds 0.2 rad."
+            },
+            {
+              "name": "Terrain height input",
+              "definition": "Height under each foot, rounded to the first decimal place, then the maximum over the four feet."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "Parameter ranges in training and testing",
+          "columns": [
+            "Parameter",
+            "Training range",
+            "Testing range"
+          ],
+          "rows": [
+            [
+              "Friction",
+              "[0.05, 4.5]",
+              "[0.04, 6.0]"
+            ],
+            [
+              "Kp",
+              "[50, 60]",
+              "[45, 65]"
+            ],
+            [
+              "Kd",
+              "[0.4, 0.8]",
+              "[0.3, 0.9]"
+            ],
+            [
+              "Payload (kg)",
+              "[0, 6]",
+              "[0, 7]"
+            ],
+            [
+              "Center of mass (cm)",
+              "[-0.15, 0.15]",
+              "[-0.18, 0.18]"
+            ],
+            [
+              "Motor strength",
+              "[0.90, 1.10]",
+              "[0.88, 1.22]"
+            ],
+            [
+              "Re-sample probability per step",
+              "0.004",
+              "0.01"
+            ]
+          ],
+          "source": {
+            "table": "I",
+            "page": 5
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Networks and training"
+        },
+        {
+          "type": "text",
+          "md": "- **Base policy:** 3-layer MLP with hidden size 128.\n- **Encoder:** 3-layer MLP with hidden sizes 256 and 128.\n- **Adaptation module:** a 2-layer MLP embeds each step into 32 values, then three 1D convolutions with 32 channels, kernels 8, 5, 5 and strides 4, 1, 1, then a linear layer.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Phase 1 uses PPO for 15,000 iterations of 80,000 samples, which is 1.2 billion steps in roughly 24 hours. Phase 2 uses Adam for 1000 iterations of the same batch size, which is 80 million steps in 3 hours. Both use a learning rate of 5e-4.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Results and Analysis",
+      "heading": "Does online adaptation help, in simulation and on the robot?",
+      "kind": "experiment",
+      "lead": "RMA comes close to an expert that knows the true extrinsics, and removing the adaptation module causes a clear drop. On hardware it does at least as well as the manufacturer's controller in every indoor test, but with few trials.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RMA",
+              "definition": "Base policy plus adaptation module."
+            },
+            {
+              "name": "RMA w/o Adapt",
+              "definition": "The base policy without the adaptation module."
+            },
+            {
+              "name": "Expert",
+              "definition": "The base policy with the true extrinsics. An upper bound, possible only in simulation."
+            },
+            {
+              "name": "Robust",
+              "definition": "A policy trained with domain randomization and without extrinsics."
+            },
+            {
+              "name": "SysID",
+              "definition": "Predicts the physical environment vector instead of the extrinsics."
+            },
+            {
+              "name": "AWR",
+              "definition": "Optimizes the extrinsics offline with advantage weighted regression on rollouts in the test environment."
+            },
+            {
+              "name": "A1",
+              "definition": "The manufacturer's force-based MPC controller. Used only on hardware."
+            },
+            {
+              "name": "Indoor setups",
+              "definition": "Payload (300 cm walk), step up, step down, uneven foam (180 cm), memory foam mattress (60 cm), 6-degree incline and an oily patch. 5 trials per method, or only 2 after a drastic failure."
+            },
+            {
+              "name": "Simulation test",
+              "definition": "Testing ranges of Table I, resampled within the episode. Average of 3 policies with 1000 episodes each."
+            },
+            {
+              "name": "Metrics",
+              "definition": "Success, TTF, reward (forward plus lateral) and distance: higher is better. Torque, smoothness (squared torque change) and ground impact (squared change of foot force): lower is better. Samples are the control steps needed to adapt."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Indoor experiments"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the setups with their scores and the payload test.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "results",
+          "title": "Indoor success rate on the real robot (%)",
+          "columns": [
+            "Setup",
+            "RMA",
+            "RMA w/o Adapt",
+            "A1 controller"
+          ],
+          "rows": [
+            [
+              "Uneven foam",
+              "80",
+              "0",
+              "20"
+            ],
+            [
+              "Upward incline",
+              "100",
+              "20",
+              "100"
+            ],
+            [
+              "Mattress",
+              "100",
+              "0",
+              "100"
+            ],
+            [
+              "Step down 15 cm",
+              "100",
+              "0",
+              "60"
+            ],
+            [
+              "Step up 6 cm",
+              "100",
+              "40",
+              "80"
+            ],
+            [
+              "Step up 8 cm",
+              "60",
+              "0",
+              "20"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 5,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "figure": "3",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RMA beats the A1 controller on foam and all three steps==, and ties with it on the incline and the mattress. Without adaptation, success is at most 40%. ==caveat:With 5 trials, one trial changes a rate by 20 points==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "In the payload test, ==result:RMA still succeeds in ~80% (Fig. 3) of trials at 12 kg, where the A1 controller drops to ~0% (Fig. 3)==. The A1 controller sags and then falls as the load grows. RMA without adaptation rarely falls but hardly moves. The largest payload in training was 6 kg.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 6
+            },
+            {
+              "section": "V-A",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The policy without adaptation could still walk on a wooden floor with no calibration. Adaptation is what extends it to harder ground.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Outdoor experiments"
+        },
+        {
+          "type": "results",
+          "title": "Outdoor success of RMA (%)",
+          "columns": [
+            "Terrain",
+            "Success"
+          ],
+          "rows": [
+            [
+              "Sand, mud and dirt",
+              "100 (no failure in any trial)"
+            ],
+            [
+              "Tall vegetation or bush",
+              "100"
+            ],
+            [
+              "Downhill over a mud pile",
+              "100"
+            ],
+            [
+              "Across a cement pile and a pebble pile",
+              "80"
+            ],
+            [
+              "Down stairs on a hiking trail",
+              "70"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "V-B",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "The cement and pebble piles lay on ground that sloped steeply sideways. ==caveat:No baseline was run outdoors, and the number of trials is not reported==.",
+          "sources": [
+            {
+              "section": "V-B",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Simulation results"
+        },
+        {
+          "type": "results",
+          "title": "Simulation with parameters that change during the episode",
+          "columns": [
+            "Method",
+            "Success (%)",
+            "TTF",
+            "Reward",
+            "Distance (m)",
+            "Samples",
+            "Torque",
+            "Smoothness",
+            "Ground impact"
+          ],
+          "rows": [
+            [
+              "Robust",
+              "62.4",
+              "0.80",
+              "4.62",
+              "1.13",
+              "0",
+              "527.59",
+              "122.50",
+              "4.20"
+            ],
+            [
+              "SysID",
+              "56.5",
+              "0.74",
+              "4.82",
+              "1.17",
+              "0",
+              "565.85",
+              "149.75",
+              "4.03"
+            ],
+            [
+              "AWR",
+              "41.7",
+              "0.65",
+              "4.17",
+              "0.95",
+              "40k",
+              "599.71",
+              "162.60",
+              "4.02"
+            ],
+            [
+              "RMA w/o Adapt",
+              "52.1",
+              "0.75",
+              "4.72",
+              "1.15",
+              "0",
+              "524.18",
+              "106.25",
+              "4.55"
+            ],
+            [
+              "RMA",
+              "73.5",
+              "0.85",
+              "5.22",
+              "1.34",
+              "0",
+              "500.00",
+              "92.85",
+              "4.27"
+            ],
+            [
+              "Expert",
+              "76.2",
+              "0.86",
+              "5.23",
+              "1.35",
+              "0",
+              "485.07",
+              "85.56",
+              "3.90"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 8,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 8
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:RMA reaches 73.5% success, against 62.4% for Robust, the best non-expert baseline==. It also has the lowest torque and the smoothest motion among the non-expert methods. ==caveat:Its ground impact of 4.27 is higher than that of Robust, SysID and AWR==.",
+          "sources": [
+            {
+              "section": "V-C",
+              "table": "II",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors explain the gaps as follows. AWR adapts too slowly for an environment that keeps changing. Robust is conservative because it ignores the environment. SysID suffers because exact parameters are hard to estimate and not needed.",
+          "sources": [
+            {
+              "section": "V-C",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-D",
+          "text": "Adaptation analysis"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 follows one run over an oily patch with plastic-covered feet. The robot starts to slip at around 2 s, and the plotted extrinsics change in response. The gait period then roughly recovers and torque settles slightly higher. The extrinsics keep their new level because the ground is still slippery.",
+          "sources": [
+            {
+              "section": "V-D",
+              "figure": "4",
+              "page": 9
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "RMA crossed the oily patch in 90% of runs. ==caveat:No baseline result is reported for this test, and the plot shows a single run==.",
+          "sources": [
+            {
+              "section": "V-D",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Conclusion",
+      "heading": "Blind adaptation goes far, but not all the way",
+      "kind": "conclusion",
+      "lead": "Proprioception alone lets the robot handle varied terrain without demonstrations or motion templates. The authors see vision as necessary for a truly reliable robot.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "==caveat:Large disturbances still cause failures==, such as sudden drops on stairs or rocks that block several legs. The authors propose adding an onboard vision sensor as future work.",
+          "sources": [
+            {
+              "section": "VI",
+              "page": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Supplementary for RMA: Rapid Motor Adaptation for Legged Robots",
+      "heading": "Training details, a thrown payload and wider simulation tests",
+      "kind": "appendix",
+      "lead": "The supplement gives the remaining training settings and a second real-world adaptation example. It also reports that RMA stays closest to the expert when payload, terrain height and friction vary widely.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "Additional training and deployment details"
+        },
+        {
+          "type": "text",
+          "md": "PPO clips the action probability ratio to 0.8-1.2, weights the value loss by 0.5 and uses 4 rounds over 4 mini-batches. The GAE parameter is 0.95 and the discount is 0.998. There is no entropy bonus, but the action standard deviation is kept above 0.2.",
+          "sources": [
+            {
+              "section": "S1",
+              "page": 12
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "k_{t+1}=k_t^{0.997},\\qquad k_0=0.03",
+          "symbols": [
+            {
+              "symbol": "k_t",
+              "meaning": "multiplier on reward terms 3 to 10"
+            },
+            {
+              "symbol": "t",
+              "meaning": "training iteration"
+            },
+            {
+              "symbol": "k_0",
+              "meaning": "initial multiplier"
+            }
+          ],
+          "purpose": "The penalty schedule. It rises from 0.03 toward 1, so the robot learns to move before it is penalized for effort."
+        },
+        {
+          "type": "subheading",
+          "number": "S1",
+          "text": "Additional real-world adaptation analysis"
+        },
+        {
+          "type": "text",
+          "md": "A 5 kg payload is thrown onto the robot's back while it walks. Extrinsics components 2 and 7 jump, the body dips and then recovers, and knee torque settles higher to carry the load. The gait period roughly returns to its earlier value.",
+          "sources": [
+            {
+              "section": "S1",
+              "figure": "S3",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "S2",
+          "text": "Additional simulation testing"
+        },
+        {
+          "type": "text",
+          "md": "Payload, terrain height variation and friction are each varied widely while the other parameters stay in the training range. The authors report that ==result:RMA performs best among the non-expert methods and closest to the expert== in success, TTF and reward. ==caveat:Each result averages 100 trials for 3 policies and appears only as a plot, without printed values==.",
+          "sources": [
+            {
+              "section": "S2",
+              "figure": "S4",
+              "page": 15
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Estimate what changes the action, not the physical parameters. In simulation the learned code gave 73.5% success, against 56.5% for direct parameter prediction.",
+    "Train the estimator on data produced by its own imperfect estimates, or it will only know good walking.",
+    "Slow estimation and fast control can run without synchronization if the estimated quantity changes slowly.",
+    "The estimated extrinsics react to slip and payload, so they could serve as an implicit disturbance signal, though the paper does not test them as a detector."
+  ],
+  "limitations": [
+    {
+      "text": "The robot is blind. Sudden drops on stairs and rocks that obstruct several legs sometimes cause failures.",
+      "by": "author"
+    },
+    {
+      "text": "Hardware comparisons are limited to the A1 controller and the ablation, to avoid damaging the robot.",
+      "by": "author"
+    },
+    {
+      "text": "Indoor rates come from 5 trials, or 2 after a drastic failure, with no confidence intervals. Outdoor trial counts are not reported.",
+      "by": "reading"
+    },
+    {
+      "text": "The Robust, SysID and AWR baselines were never run on hardware, so the real-world advantage over other learned methods is untested.",
+      "by": "reading"
+    },
+    {
+      "text": "Lee et al. (2020) is named as the most comparable work, but no experiment compares against it.",
+      "by": "reading"
+    },
+    {
+      "text": "The forward reward is capped at 0.35 m/s, so the results say little about adaptation at higher speed.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The Fig. 3 caption gives 80% success for the 15 cm step down and 100% for uneven foam. The tables in the same figure show 100% and 80%.",
+    "Section IV-A gives a control frequency of 100 Hz (0.01 s) but a simulation time step of 0.025 s, which is longer than one control step.",
+    "The Table II caption says RMA beats all baselines, but its ground impact (4.27) is worse than Robust (4.20), SysID (4.03) and AWR (4.02).",
+    "The Fig. 3 caption says the numbers are averaged over 5 trials, while Section V-A says that methods that failed drastically got only two trials.",
+    "Section III-A says naive training makes the robot stay in place; the supplement says it learns to fall.",
+    "The Fig. S4 caption refers to the training ranges in Table II, but they are in Table I.",
+    "The supplement says that task success is defined in the next section, but no such definition for the simulation tests is given."
+  ]
+}

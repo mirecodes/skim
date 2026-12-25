@@ -1,0 +1,895 @@
+{
+  "schemaVersion": 1,
+  "lang": "ko",
+  "tldr": "Dreamer 월드 모델 알고리즘을 ==new:시뮬레이터나 시연 없이 실제 로봇 4대에서 온라인으로 학습시켰다==. ==result:사족보행 로봇은 1시간 만에 뒤집기, 일어서기, 걷기를 배웠고 SAC는 뒤집기만 배웠다==.",
+  "heroFigure": "F3",
+  "overview": {
+    "problem": "심층 강화학습은 시행착오가 너무 많이 필요해 실제 하드웨어에 적용하기 어렵고 그래서 대부분의 로봇 학습은 시뮬레이터에 의존한다. 시뮬레이터는 현실의 효과를 놓치며 시뮬레이션 뒤에 고정된 정책은 변화에 적응하지 못한다. Dreamer는 비디오 게임에서 데이터 효율이 높았지만 이것이 실제 로봇에서도 성립하는지는 알려지지 않았다.",
+    "proposal": "저자들은 Dreamer를 하드웨어에서 직접 실행한다. 재생된 경험으로 잠재 동역학 모델을 학습하고 이 모델 안에서 상상한 rollout으로 actor critic을 학습시킨다. ==new:학습은 데이터 수집과 병렬로 진행되므로 로봇이 학습 단계를 기다리지 않는다==.",
+    "validation": "하나의 하이퍼파라미터 세트로 실제 로봇 4대를 시험한다. 걷는 A1, UR5와 XArm의 pick and place, 이미지로 길을 찾는 Sphero이다. ==result:Dreamer는 두 로봇 팔에서 분당 각각 2.5개와 3.1개의 물체를 옮기지만 model-free 기준선은 실패한다==. ==caveat:보행 그래프는 학습 1회분만 보여 준다==."
+  },
+  "contributions": [
+    "기존 월드 모델 알고리즘이 서로 다른 행동, 센서, 보상에 걸쳐 ==new:동일한 하이퍼파라미터로 실제 로봇 4대에서 직접 학습한다==는 증거.",
+    "==result:1시간 만에 등에서 몸을 굴려 내리고 일어서서 걷는 법을 배우는 사족보행 로봇이며 SAC는 서지도 걷지도 못한다==. 이 로봇은 10분 안에 밀치기에도 적응한다.",
+    "두 로봇 팔이 카메라 이미지와 sparse reward만으로 배운 pick and place이며 ==result:사람에 가까운 속도로 물체를 옮기고 model-free 에이전트를 앞선다==.",
+    "actor와 learner를 비동기로 분리한 소프트웨어 인프라이며 저자들은 이를 공개한다고 밝힌다."
+  ],
+  "terms": [
+    {
+      "term": "World model",
+      "definition": "환경이 행동에 어떻게 반응하는지 예측하는 신경망이다. 여기서는 미래 이미지가 아니라 간결한 잠재 상태와 보상을 예측한다."
+    },
+    {
+      "term": "RSSM",
+      "definition": "Recurrent State-Space Model이다. Dreamer 안의 잠재 동역학 모델이며 순환 상태 h와 이산 확률 코드 z로 이루어진다."
+    },
+    {
+      "term": "Imagined rollout",
+      "definition": "로봇을 건드리지 않고 월드 모델이 잠재 공간에서 생성한 궤적이다. 정책은 오직 이 궤적으로만 학습된다."
+    },
+    {
+      "term": "Actor critic",
+      "definition": "두 개의 네트워크이다. actor는 행동을 고르고 critic은 미래 보상의 합을 추정한다."
+    },
+    {
+      "term": "Lambda-return",
+      "definition": "하나의 길이를 고정하는 대신 여러 lookahead 길이에 걸친 return을 평균한 critic의 학습 목표이다."
+    },
+    {
+      "term": "Replay buffer",
+      "definition": "과거 로봇 경험을 저장한 곳이다. 월드 모델은 여기서 샘플링한 시퀀스로 학습된다."
+    },
+    {
+      "term": "Sparse reward",
+      "definition": "드문 사건에서만 주어지는 보상이며 여기서는 물체를 잡거나 놓을 때이다."
+    },
+    {
+      "term": "SAC",
+      "definition": "Soft Actor-Critic이며 연속 제어를 위한 model-free 알고리즘이다. A1의 기준선이다."
+    },
+    {
+      "term": "Rainbow, PPO",
+      "definition": "이산 행동 로봇 팔 과제의 기준선으로 쓰인 model-free 알고리즘이다. Rainbow는 DQN을 확장한 것이다. PPO는 UR5에서만 시험되었다."
+    },
+    {
+      "term": "DrQv2",
+      "definition": "이미지 augmentation을 쓰는 이미지 기반 연속 제어용 model-free 알고리즘이다. Sphero의 기준선이다."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "setup",
+      "page": 1,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.71,
+        "x1": 0.83,
+        "y1": 0.847
+      },
+      "what": "네 대의 로봇과 각 과제이다.",
+      "howToRead": "로봇마다 패널이 하나씩 있다. (a) A1 사족보행 로봇, (b) UR5 로봇 팔, (c) XArm, (d) 위에서 본 Sphero이다.",
+      "finding": "과제는 보행, 조작, 내비게이션을 아우르며 모두 실제 하드웨어에서 수행된다.",
+      "originalCaption": "Figure 1: To study the applicability of Dreamer for sample-efficient robot learning, we apply the algorithm to learn robot locomotion, manipulation, and navigation tasks from scratch in the real world on 4 robots, without simulators.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F3",
+      "role": "mechanism",
+      "page": 3,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.067,
+        "x1": 0.83,
+        "y1": 0.276
+      },
+      "what": "월드 모델과 행동이 학습되는 방식이다.",
+      "howToRead": "시간은 왼쪽에서 오른쪽으로 흐른다. (a)에서 파란 인코더는 센서 입력 x를 코드 z로 바꾸고 초록 블록 h는 순환 상태를 전달하며 주황 디코더는 입력을 복원한다. (b)에서는 첫 단계만 실제 입력을 보고 빨간 화살표는 행동, 노란색은 보상, 주황색은 가치이다.",
+      "finding": "행동 학습은 시작하려면 인코딩된 관측 하나만 있으면 된다. 그 뒤로는 이미지를 디코딩하지 않고 잠재 공간에서 진행된다.",
+      "originalCaption": "Figure 3: Neural Network Training. We leverage the Dreamer algorithm (Hafner et al., 2019; 2020) for fast robot learning in real world. Dreamer consists of two neural network components.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.057,
+        "x1": 0.83,
+        "y1": 0.186
+      },
+      "what": "등을 대고 누운 상태에서 걷기까지의 A1 행동과 학습 곡선이다.",
+      "howToRead": "사진은 몸을 뒤집고 일어나 걷는 모습을 보여 준다. 그래프에서 파란색은 Dreamer, 주황색은 SAC이며 채워진 원은 등으로 넘어진 경우를 나타낸다. 음영은 시간 구간 안의 표준편차 하나이며 실행 간 편차가 아니다. 최대 보상은 14이다.",
+      "finding": "1시간 뒤 ==result:Dreamer는 평균 보상 ~11에, SAC는 ~8에 이른다 (Fig. 4)==.",
+      "originalCaption": "Figure 4: A1 Quadruped Walking. Starting from lying on its back with the feet in the air, Dreamer learns to roll over, stand up, and walk in 1 hour of real world training time, without simulators or resets.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.057,
+        "x1": 0.83,
+        "y1": 0.189
+      },
+      "what": "UR5의 pick and place 한 사이클과 학습 곡선이다.",
+      "howToRead": "그래프는 학습 시간에 따라 분당 옮긴 물체 수를 보여 준다. 파란색은 Dreamer, 주황색은 Rainbow, 초록색은 PPO이며 점선은 사람의 속도이다.",
+      "finding": "Dreamer는 약 2시간 뒤부터 향상되기 시작해 8시간 무렵에 사람의 선에 가까워진다. 기준선은 0 근처에 머문다.",
+      "originalCaption": "Figure 5: UR5 Multi Object Visual Pick and Place. This task requires learning to locate three ball objects from third-person camera images, grasp them, and move them into the other bin.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 7,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.052,
+        "x1": 0.83,
+        "y1": 0.181
+      },
+      "what": "부드러운 물체를 다루는 XArm의 pick and place 한 사이클과 학습 곡선이다.",
+      "howToRead": "UR5 그래프와 축이 같다. 파란색은 Dreamer, 주황색은 Rainbow이며 점선은 사람의 속도이다.",
+      "finding": "Dreamer는 대부분의 구간에서 낮게 머물다가 9시간 무렵 사람의 선까지 올라가 등락을 보인다. Rainbow는 0에 머문다.",
+      "originalCaption": "Figure 6: XArm Visual Pick and Place. The XArm is an affordable robot arm that operates slower than the UR5.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F7",
+      "role": "result",
+      "page": 8,
+      "crop": {
+        "x0": 0.17,
+        "y0": 0.057,
+        "x1": 0.83,
+        "y1": 0.191
+      },
+      "what": "목표 지점으로 이동하는 Sphero와 학습 곡선이다.",
+      "howToRead": "바닥의 마름모가 목표이다. 그래프는 시간(분)에 따른 목표까지의 평균 거리를 보여 주므로 낮을수록 좋다. 파란색은 Dreamer, 주황색은 DrQv2이다.",
+      "finding": "두 방법 모두 비슷한 속도로 거리를 줄이며 변동이 크다.",
+      "originalCaption": "Figure 7: Sphero Navigation. This task requires the Sphero Ollie robot to navigate to a fixed goal location through continuous actions given a top-down RGB image as the only sensory input.",
+      "captionCheck": "pending"
+    },
+    {
+      "key": "F8",
+      "role": "scene",
+      "page": 5,
+      "crop": {
+        "x0": 0.562,
+        "y0": 0.648,
+        "x1": 0.828,
+        "y1": 0.767
+      },
+      "what": "학습을 마친 A1에 대한 밀치기 시험이다.",
+      "howToRead": "여러 순간이 한 이미지에 겹쳐 있다. 사람이 막대로 로봇을 밀면 로봇이 넘어졌다가 다시 일어선다.",
+      "finding": "10분을 더 학습한 뒤 로봇은 밀치기를 버티거나 몸을 굴려 다시 발로 선다.",
+      "originalCaption": "Figure 8: Within 10 minutes of perturbing the learned walking behavior, the robot adapts to withstanding pushes or quickly rolling over and back on its feet.",
+      "captionCheck": "pending"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "1",
+      "originalHeading": "Introduction",
+      "heading": "월드 모델은 실제 로봇 학습을 충분히 빠르게 만들 수 있는가?",
+      "kind": "intro",
+      "lead": "강화학습은 보통 하드웨어에 쓰기에는 데이터를 너무 많이 요구하지만 월드 모델을 쓰면 로봇이 상상 속에서 연습할 수 있다. 이 논문은 시뮬레이션과 게임에서 검증된 Dreamer가 실제 로봇에서도 그대로 작동하는지 시험한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "로봇의 시행착오는 느린데 현재 알고리즘은 시행착오를 많이 필요로 한다. 과거 경험으로 학습한 월드 모델은 행동의 결과를 예측할 수 있으므로 연습의 상당 부분을 로봇 없이 할 수 있다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 로보틱스에서 다음과 같은 추가 이점을 기대한다.\n\n- 동역학 지식을 여러 과제에 재사용할 수 있다.\n- 여러 센서를 하나의 잠재 상태로 융합하므로 수동 상태 추정이 필요 없다.\n- 월드 모델은 오프라인 데이터로부터 일반화를 잘한다.",
+          "sources": [
+            {
+              "section": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "설정은 의도적으로 단순하다. ==new:시뮬레이터나 시연 없이 실제 세계에서 온라인으로 학습한다==. ==caveat:이 논문은 새로운 알고리즘을 제안하지 않으며== 기여는 증거와 인프라에 있다. Fig. 1은 네 대의 로봇을 보여 준다.",
+          "sources": [
+            {
+              "section": "1",
+              "figure": "1",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "2",
+      "originalHeading": "Approach",
+      "heading": "경험에서 잠재 시뮬레이터를 학습하고 그 안에서 정책을 훈련한다",
+      "kind": "method",
+      "lead": "Dreamer는 센서 데이터를 잠재 상태로 바꾸고 그 상태를 예측하도록 학습한 뒤 상상한 궤적으로 actor critic을 훈련한다. 로봇에서는 학습과 행동을 서로 다른 스레드로 돌려 어느 쪽도 상대를 기다리지 않게 한다.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "text": "학습 루프"
+        },
+        {
+          "type": "text",
+          "md": "현재 정책이 로봇을 움직이고 그 경험은 replay buffer에 들어간다. 월드 모델은 버퍼의 시퀀스로 학습되고 정책은 월드 모델 안에서 학습된다. ==new:learner 스레드는 계속 학습하고 그동안 actor 스레드는 병렬로 행동을 계산한다==. 이 구조는 행동 지연을 낮게 유지하며 DreamerV2의 학습 빈도 하이퍼파라미터를 없앤다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "월드 모델: 센서가 들어가고 잠재 상태와 보상이 나온다"
+        },
+        {
+          "type": "text",
+          "md": "입력은 관절 값, RGB 이미지, 깊이 이미지 등 로봇이 감지하는 모든 것이다. 인코더는 Fig. 3에 나타난 대로 이를 이산 확률 코드로 융합한다. 동역학 네트워크는 중간 입력을 보지 않고 순환 상태와 행동으로부터 다음 코드를 예측한다. 이미지 대신 코드를 예측하면 오차 누적이 줄고 큰 배치를 쓸 수 있다.",
+          "sources": [
+            {
+              "section": "2",
+              "figure": "3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned}&\\text{Encoder: } \\mathrm{enc}_\\theta(s_t\\mid s_{t-1},a_{t-1},x_t) &&\\text{Decoder: } \\mathrm{dec}_\\theta(s_t)\\approx x_t\\\\ &\\text{Dynamics: } \\mathrm{dyn}_\\theta(s_t\\mid s_{t-1},a_{t-1}) &&\\text{Reward: } \\mathrm{rew}_\\theta(s_{t+1})\\approx r_t\\end{aligned}",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "s_t",
+              "meaning": "단계 t의 잠재 모델 상태이며 Fig. 3은 이를 순환 상태 h_t와 확률 코드 z_t로 그린다"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "행동"
+            },
+            {
+              "symbol": "x_t",
+              "meaning": "단계 t의 모든 감각 입력"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "과제 보상"
+            },
+            {
+              "symbol": "\\theta",
+              "meaning": "함께 학습되는 월드 모델의 파라미터"
+            }
+          ],
+          "purpose": "월드 모델의 네 구성 요소를 정의한다. 동역학 네트워크는 관측 없이 인코더의 역할을 수행하며 이것이 상상을 가능하게 한다."
+        },
+        {
+          "type": "text",
+          "md": "디코더는 입력을 복원한다. 학습 신호를 제공하고 사람이 예측을 확인할 수 있게 하지만 정책 학습에는 쓰이지 않는다. 보상 네트워크는 로봇이 행동하며 발견하는 보상을 학습한다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "text": "Actor critic: 잠재 상태가 들어가고 행동이 나온다"
+        },
+        {
+          "type": "text",
+          "md": "actor와 critic은 GPU 한 개에서 일반적으로 16K 크기의 배치로 잠재 rollout을 사용해 학습된다. critic은 짧은 상상 horizon 너머의 보상을 추정한다. 그 목표값은 critic의 천천히 갱신되는 복사본으로 계산한 lambda-return이다.",
+          "sources": [
+            {
+              "section": "2",
+              "equation": "2-3",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "V_t^{\\lambda}\\doteq r_t+\\gamma\\Big((1-\\lambda)\\,v(s_{t+1})+\\lambda V_{t+1}^{\\lambda}\\Big),\\qquad V_H^{\\lambda}\\doteq v(s_H)",
+          "number": "3",
+          "symbols": [
+            {
+              "symbol": "V_t^{\\lambda}",
+              "meaning": "단계 t의 lambda-return"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "예측된 보상"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "할인율이며 0.95이다"
+            },
+            {
+              "symbol": "\\lambda",
+              "meaning": "짧은 lookahead와 긴 lookahead 사이의 혼합 가중치이며 0.95이다"
+            },
+            {
+              "symbol": "v(s)",
+              "meaning": "critic의 가치 추정"
+            },
+            {
+              "symbol": "H",
+              "meaning": "상상 horizon"
+            }
+          ],
+          "purpose": "하나의 고정된 lookahead 길이를 고르지 않고 critic이 회귀하고 actor가 최대화하는 목표를 제공한다."
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}(\\pi)\\doteq-\\mathrm{E}\\Big[\\sum_{t=1}^{H}\\ln\\pi(a_t\\mid s_t)\\,\\mathrm{sg}\\big(V_t^{\\lambda}-v(s_t)\\big)+\\eta\\,\\mathrm{H}\\big[\\pi(a_t\\mid s_t)\\big]\\Big]",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "\\pi(a_t\\mid s_t)",
+              "meaning": "행동에 대한 분포인 actor"
+            },
+            {
+              "symbol": "\\mathrm{sg}",
+              "meaning": "stop-gradient이며 해당 항을 상수로 취급한다"
+            },
+            {
+              "symbol": "V_t^{\\lambda}-v(s_t)",
+              "meaning": "advantage이며 return이 기대보다 얼마나 좋은지를 나타낸다"
+            },
+            {
+              "symbol": "\\eta",
+              "meaning": "엔트로피 보너스의 가중치이며 값은 보고되지 않았다"
+            },
+            {
+              "symbol": "\\mathrm{H}[\\cdot]",
+              "meaning": "정책의 엔트로피"
+            },
+            {
+              "symbol": "H",
+              "meaning": "상상 horizon (합의 상한)"
+            }
+          ],
+          "purpose": "일부 탐험을 유지하면서 기대 이상의 return을 주는 행동을 선호하도록 actor를 훈련한다. 이는 Reinforce 형태이다."
+        },
+        {
+          "type": "text",
+          "md": "이산 행동(로봇 팔)에는 Reinforce gradient를 쓴다. 연속 행동(A1과 Sphero)에서는 reparameterization을 통해 gradient가 학습된 동역학을 따라 거꾸로 흐른다. actor와 critic의 gradient는 월드 모델에 도달하지 않는데 도달하면 월드 모델의 예측이 지나치게 낙관적이 되기 때문이다.",
+          "sources": [
+            {
+              "section": "2",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "3",
+      "originalHeading": "Experiments",
+      "heading": "네 대의 로봇에서 작동하며 model-free 학습을 이기는가?",
+      "kind": "experiment",
+      "lead": "Dreamer는 같은 하이퍼파라미터로 네 과제를 모두 실제 시간 1~10시간 안에 해결한다. 보행과 두 로봇 팔에서는 기준선을 분명히 앞서고 내비게이션에서는 DrQv2와 대등하다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Dreamer",
+              "definition": "공식 DreamerV2 코드를 기반으로 하며 actor와 learner가 비동기로 동작한다. 모든 로봇에서 하이퍼파라미터가 같다."
+            },
+            {
+              "name": "A1 보행",
+              "definition": "Unitree A1이며 모터 12개를 쓰고 PD 컨트롤러가 추종하는 연속 모터 각도 목표를 20 Hz로 준다. 입력은 모터 각도, 자세, 각속도이다. 보상은 dense reward이다. 기준선은 SAC이다."
+            },
+            {
+              "name": "UR5 pick and place",
+              "definition": "공 세 개와 통 두 개를 쓰며 이산 행동을 2 Hz로 준다. 입력은 고유수용 감각과 3인칭 RGB 이미지이다. 보상은 sparse reward이다. 기준선은 Rainbow, PPO, 사람이다."
+            },
+            {
+              "name": "XArm pick and place",
+              "definition": "저가형 7 DOF 로봇 팔이며 부드러운 물체 하나가 줄로 그리퍼에 묶여 있고 이산 행동을 약 0.5 Hz로 준다. UR5 입력에 깊이 이미지가 더해진다. 기준선은 Rainbow와 사람이다."
+            },
+            {
+              "name": "Sphero 내비게이션",
+              "definition": "모터 두 개를 가진 Sphero Ollie이며 연속 토크 명령을 2 Hz로 준다. 입력은 위에서 본 RGB 이미지뿐이다. 보상은 고정된 목표까지의 L2 거리에 음수를 붙인 값이다. 기준선은 DrQv2이다."
+            },
+            {
+              "name": "로봇 팔 보상",
+              "definition": "잡으면 +1이고 같은 통에 놓으면 -1이며 반대편 통에 놓으면 +10이다."
+            },
+            {
+              "name": "사람 기준선",
+              "definition": "UR5에서는 시연자 3명이 조이스틱으로 20분간 기록했다. 대략적인 상한으로 의도된 것이다. XArm의 기록은 따로 설명되지 않는다."
+            },
+            {
+              "name": "지표",
+              "definition": "A1은 평균 보상이며 최대 14이다. 로봇 팔은 분당 물체 수이다. Sphero는 시간 단계에 걸친 목표까지의 평균 거리이며 영역 크기를 단위로 한다."
+            }
+          ],
+          "source": {
+            "section": "3",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "로봇별 결과",
+          "columns": [
+            "로봇",
+            "학습 시간",
+            "Dreamer",
+            "학습된 기준선",
+            "사람"
+          ],
+          "rows": [
+            [
+              "A1 보행",
+              "1시간",
+              "뒤집기, 일어서기, 걷기를 배움. 보상 ~11 (Fig. 4)",
+              "SAC: 뒤집기만 배움. 보상 ~8 (Fig. 4)",
+              "보고되지 않음"
+            ],
+            [
+              "UR5 pick and place",
+              "8시간",
+              "분당 2.5개",
+              "Rainbow ~0, PPO 분당 ~0.2개 (Fig. 5)",
+              "분당 ~2.9개 (Fig. 5)"
+            ],
+            [
+              "XArm pick and place",
+              "10시간",
+              "분당 3.1개",
+              "Rainbow 분당 ~0개 (Fig. 6)",
+              "분당 ~3.1개 (Fig. 6)"
+            ],
+            [
+              "Sphero 내비게이션",
+              "2시간",
+              "거리 0.15",
+              "DrQv2: 비슷함. 수치는 보고되지 않음",
+              "보고되지 않음"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 1,
+              "col": 2,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "section": "3.1-3.4",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "3.1",
+          "text": "A1 Quadruped Walking"
+        },
+        {
+          "type": "text",
+          "md": "로봇은 등을 대고 누운 상태에서 시작해 몸을 뒤집고 일어서서 정해진 속도로 앞으로 걸어야 한다. 보상은 몸통의 직립, 고관절 자세, 어깨 자세, 무릎 자세, 전진 속도의 다섯 항을 더한 것이다. 각 항은 앞선 항들이 모두 0.7 이상일 때만 반영되며 이로써 기술의 자연스러운 순서가 만들어진다. Butterworth 필터는 모터 보호를 위해 고주파 명령을 제거한다.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 5
+            },
+            {
+              "section": "3.1",
+              "equation": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\begin{aligned} r^{\\text{upr}}&\\doteq(\\hat z^{T}[0,0,1]-1)/2,\\quad r^{\\text{hip}}\\doteq1-\\tfrac14\\|q^{\\text{hip}}+0.2\\|_1,\\quad r^{\\text{shoulder}}\\doteq1-\\tfrac14\\|q^{\\text{shoulder}}+0.2\\|_1\\\\ r^{\\text{knee}}&\\doteq1-\\tfrac14\\|q^{\\text{knee}}-1.0\\|_1,\\quad r^{\\text{velocity}}\\doteq5\\big(\\max(0,{}^{B}v_x)/\\|{}^{B}v\\|_2\\cdot\\mathrm{clip}({}^{B}v_x/0.3,-1,1)+1\\big)\\end{aligned}",
+          "number": "5",
+          "symbols": [
+            {
+              "symbol": "\\hat z^{T}",
+              "meaning": "베이스 프레임의 위쪽 벡터"
+            },
+            {
+              "symbol": "q",
+              "meaning": "지정된 관절 그룹의 관절 각도"
+            },
+            {
+              "symbol": "{}^{B}v_x",
+              "meaning": "투영된 전진 속도"
+            },
+            {
+              "symbol": "{}^{B}v",
+              "meaning": "전체 속도"
+            }
+          ],
+          "purpose": "A1의 보상이며 인쇄된 그대로 옮겼다. 직립 항의 부호는 오타로 보이며 논문 문제점을 참고하라."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4에서 보듯 로봇은 5분 안에 등에서 몸을 굴려 내리고 약 20분 뒤 일어서며 약 1시간 뒤에는 pronking 보행으로 걷는다. ==result:SAC는 몸을 뒤집는 법은 배우지만 서거나 걷지는 못하며== 다리 자세가 교착된 상태에서 사람이 풀어 줘야 했다. ==caveat:그래프는 한 번의 실행이며 로봇이 영역의 가장자리에 닿으면 사람이 개입했다==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "page": 6
+            },
+            {
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "text",
+          "md": "저자들은 이어서 걷는 로봇을 큰 막대로 반복해서 넘어뜨렸다 (Fig. 8). ==result:10분 더 학습하자 약한 밀치기는 버텼고 강한 밀치기를 당하면 다시 몸을 일으켰다==. ==caveat:성공률이나 밀친 힘은 보고되지 않았다==.",
+          "sources": [
+            {
+              "section": "3.1",
+              "figure": "8",
+              "page": 6
+            },
+            {
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F8"
+        },
+        {
+          "type": "subheading",
+          "number": "3.2",
+          "text": "UR5 Multi-Object Visual Pick and Place"
+        },
+        {
+          "type": "text",
+          "md": "로봇 팔은 이미지에서 공 세 개를 찾아 하나를 잡고 다른 통에 떨어뜨려야 한다. 제어를 단순하게 하는 두 가지 보조가 있다. 수직 운동은 물체를 쥐고 있을 때만 가능하며 그리퍼는 올바른 통 위에서 스스로 열린다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5는 2시간 동안 진전이 거의 없다가 그 뒤 꾸준히 향상되는 모습을 보여 준다. ==result:Dreamer는 8시간 안에 분당 2.5개의 물체에 도달하는 반면 Rainbow와 PPO는 잡아서 같은 통에 떨어뜨리는 데 그친다==. Dreamer는 공을 구석에서 밀어내는 법도 배운다. 저자들은 기준선이 자신들이 수집할 수 있던 것보다 더 많은 데이터를 필요로 한다고 추측한다.",
+          "sources": [
+            {
+              "section": "3.2",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "3.3",
+          "text": "XArm Visual Pick and Place"
+        },
+        {
+          "type": "text",
+          "md": "이 로봇 팔은 더 저렴하고 느리며 물체는 부드러워서 시뮬레이션하기 어렵다. 통이 기울어져 있지 않으므로 물체가 구석에 끼지 않도록 줄로 그리퍼에 묶어 두었다.",
+          "sources": [
+            {
+              "section": "3.3",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==result:Dreamer는 10시간 만에 분당 3.1개에 도달해 사람과 비슷하고 Rainbow는 학습에 실패한다== (Fig. 6). Dreamer는 때로 잡기 전에 줄을 이용해 물체를 구석에서 끌어낸다. 해가 뜨며 조명이 바뀌면 성능이 무너지지만 학습을 더 하면 회복된다 (Appendix A).",
+          "sources": [
+            {
+              "section": "3.3",
+              "figure": "6",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        },
+        {
+          "type": "subheading",
+          "number": "3.4",
+          "text": "Sphero Navigation"
+        },
+        {
+          "type": "text",
+          "md": "이 로봇은 양쪽 끝이 똑같이 보이므로 진행 방향을 과거 이미지에서 추론해야 한다. 에피소드는 100단계이며 그 뒤에는 무작위 고출력 모터 행동이 로봇을 새 시작점으로 옮긴다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Dreamer는 2시간 만에 목표에 도달하고 그 근처에 머무는 법을 배우며 평균 거리는 0.15이다 (Fig. 7). ==caveat:DrQv2도 거의 같은 성능이어서 여기서는 월드 모델이 이점을 주지 않는다==. 저자들은 이것이 앞선 시뮬레이션 결과와 일치한다고 언급한다.",
+          "sources": [
+            {
+              "section": "3.4",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        }
+      ]
+    },
+    {
+      "number": "4",
+      "originalHeading": "Related Work",
+      "heading": "대부분의 로봇 학습은 시뮬레이터, 로봇 군집, 시연에 의존한다",
+      "kind": "related",
+      "lead": "기존 연구는 시뮬레이션, 다수의 로봇, 인간 전문가에게서 충분한 데이터를 얻는다. 하드웨어에서 처음부터 end to end로 학습하는 방법은 드물며 그마저도 더 좁은 과제만 다룬다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "흔한 경로는 domain randomization을 쓰는 시뮬레이션, 대규모 데이터셋을 모으는 로봇 군집, 전문가 시연이나 과제 prior이다. 이들은 준비에 노력이 들고 종종 특화된 알고리즘이 필요하다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 7
+            },
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "가장 가까운 것은 실제 로봇에서 모델을 학습하는 방법들이다.\n\n- Visual Foresight는 예측한 비디오로 계획하며 비용이 크고 짧은 horizon에 한정된다.\n- Yang et al.은 발 디딤 위치를 예측하며 도메인 특화 컨트롤러에 의존한다.\n- SOLAR는 이미지에서 잠재 동역학을 학습해 reaching과 pushing을 수행한다.\n- Nagabandi et al.은 상태 관측으로 정교한 조작을 계획한다.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "여기서 주장하는 차이는 폭넓음이다. ==new:서로 다른 네 로봇 과제에 하나의 알고리즘과 하나의 하이퍼파라미터 설정을 쓴다==.",
+          "sources": [
+            {
+              "section": "4",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "5",
+      "originalHeading": "Discussion",
+      "heading": "월드 모델은 하드웨어에서 실용적이지만 마모와 확장성은 남은 과제이다",
+      "kind": "conclusion",
+      "lead": "저자들은 Dreamer가 재튜닝 없이 실제 로봇에서 보행, 조작, 내비게이션을 처음부터 학습한다고 결론짓는다. 하드웨어 마모, 더 긴 학습, 더 어려운 과제는 열린 문제로 남는다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "보행에는 1시간이 걸렸고 pick and place에는 8~10시간이 걸렸다. 저자들은 이를 시뮬레이션, 매개변수화된 궤적 생성기, reset 정책이 필요했던 이전의 사족보행 연구와 대비한다.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "==caveat:여러 시간의 학습은 로봇을 마모시키며 사람의 개입이나 수리가 필요할 수 있다==. 저자들은 또 Dreamer와 기준선 모두에 더 긴 실행을 원하며 더 어려운 과제에는 실제 세계 학습과 시뮬레이터를 결합하자고 제안한다.",
+          "sources": [
+            {
+              "section": "5",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "A",
+      "originalHeading": "Adaptation",
+      "heading": "조명이 바뀌어도 대처할 수 있는가?",
+      "kind": "appendix",
+      "lead": "XArm 정책은 해가 뜰 때 무너지지만 계속 학습하며 회복된다. 알고리즘을 바꿀 필요는 없다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "XArm은 큰 창문 근처에 있으며 해가 진 뒤에 학습되었다. 해가 뜨면 강한 빛줄기가 장면을 덮어 성능이 떨어진다. ==result:약 5시간 만에 회복하며 저자들은 이것이 처음부터 다시 학습하는 것보다 빠르다고 말한다==. 회복된 pick 속도는 인쇄되어 있지 않다.",
+          "sources": [
+            {
+              "section": "A",
+              "figure": "A.1",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "B",
+      "originalHeading": "Imagination",
+      "heading": "모델은 무엇을 상상하는가?",
+      "kind": "appendix",
+      "lead": "잠재 rollout을 이미지로 디코딩하면 정책이 의도하는 바를 볼 수 있다. 모델의 오류도 함께 드러난다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "부록은 UR5와 XArm의 디코딩된 rollout을 보여 준다. ==caveat:한 UR5 rollout에서는 정지한 주황색 공이 초록색 공으로 바뀌며==, 모델이 물체의 정체성을 항상 유지하지는 않음을 알 수 있다.",
+          "sources": [
+            {
+              "section": "B",
+              "figure": "B.1",
+              "page": 13
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "C",
+      "originalHeading": "Detailed Related Work",
+      "heading": "이 연구가 보행, 조작, model-based RL에서 차지하는 위치",
+      "kind": "appendix",
+      "lead": "이 부록은 Section 4를 확장한다. 로봇 한 대, 시뮬레이터 없음, reset 정책 없음이라는 점을 강조한다.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "보행 연구는 보통 시뮬레이션에서 학습한 정책을 고정하며 실제 세계에서 학습하는 한 방법은 시뮬레이션에서 훈련한 복구 컨트롤러를 필요로 한다. 조작 연구는 로봇 군집이나 시연으로 규모를 키운다. 반면 Dreamer는 학습된 모델을 통해 로봇 한 대의 경험을 증폭한다.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 14
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "저자들은 입력을 복원하지 않는 잠재 모델이 어지러운 장면에서 움직이는 카메라를 다루는 데 유망하다고 본다.",
+          "sources": [
+            {
+              "section": "C",
+              "page": 14
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "D",
+      "originalHeading": "Hyperparameters",
+      "heading": "모든 로봇에 하나의 설정",
+      "kind": "appendix",
+      "lead": "하나의 표가 네 로봇을 모두 포괄한다. actor 손실의 엔트로피 가중치는 이 표에 없다.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Replay",
+              "definition": "용량 10^6 (FIFO)이며 학습은 10^4에서 시작한다"
+            },
+            {
+              "name": "배치",
+              "definition": "배치 크기 32, 배치 길이 32"
+            },
+            {
+              "name": "네트워크",
+              "definition": "MLP 4 × 512, LayerNorm + ELU"
+            },
+            {
+              "name": "월드 모델",
+              "definition": "RSSM 크기 512이며 잠재 변수 32개가 각각 32개 클래스를 가진다. KL balancing은 0.8이다"
+            },
+            {
+              "name": "Actor critic",
+              "definition": "상상 horizon 15, 할인율 0.95, return lambda 0.95, 타깃 갱신 간격 100"
+            },
+            {
+              "name": "옵티마이저",
+              "definition": "Adam, 학습률 10^-4, epsilon 10^-6, gradient clipping 100"
+            }
+          ],
+          "source": {
+            "section": "D",
+            "page": 15
+          }
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "기존 월드 모델 알고리즘은 시뮬레이터 없이 하나의 하이퍼파라미터 세트로 실제 로봇에서 몇 시간 안에 학습할 수 있다.",
+    "하드웨어에서는 learner와 actor를 분리하는 것이 중요하다. 행동 지연이 낮게 유지되고 로봇이 움직이는 동안에도 학습이 계속된다.",
+    "model-free 학습 대비 이득은 이미지 기반 sparse reward에서 크며 단순한 dense reward 내비게이션 과제에서는 없다.",
+    "배포 뒤에도 학습을 계속하면 적응이 가능하다. 밀치기에는 10분이 걸리고 새로운 조명에는 약 5시간이 걸린다.",
+    "항을 순서대로 해금하는 보상은 별도의 복구 컨트롤러 없이 사족보행 로봇을 누운 상태에서 걷기까지 이끌 수 있다."
+  ],
+  "limitations": [
+    {
+      "text": "하드웨어에서 몇 시간씩 학습하면 마모가 생기고 사람의 개입이나 수리가 필요할 수 있다.",
+      "by": "author"
+    },
+    {
+      "text": "Dreamer와 기준선의 한계를 찾으려면 더 긴 학습이 필요하다.",
+      "by": "author"
+    },
+    {
+      "text": "보행 그래프는 한 번의 실행만 보여 주며 다른 과제의 실행 횟수는 명시되지 않았다. seed 간 편차는 알 수 없다.",
+      "by": "reading"
+    },
+    {
+      "text": "밀치기 복구는 성공률, 밀친 힘, 밀치기 상황에서의 SAC와의 비교 없이 서술되었다.",
+      "by": "reading"
+    },
+    {
+      "text": "기준선은 저자들이 직접 수정한 것이며 튜닝 과정은 설명되지 않았다. 0에 가까운 pick 속도는 일부 설정이나 짧은 데이터 예산을 반영할 수 있다.",
+      "by": "reading"
+    },
+    {
+      "text": "과제에는 설계된 도움이 들어 있다. XArm 물체에 묶은 줄, 제한된 수직 운동, 자동 그리퍼 개방, 단계별 보상이다. 비동기 learner를 포함해 ablation은 없다.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "상상 horizon은 Section 2에서 H = 16이지만 Appendix D의 표에서는 15이다.",
+    "Eq. 5의 직립 보상은 (z·[0,0,1] - 1)/2로 인쇄되어 있어 최댓값이 0이며 0.7 임계값에 결코 도달할 수 없다. 더하기 부호라면 최댓값이 1이 되어 명시된 최대 총 보상 14와 맞는다.",
+    "초록은 두 로봇 팔 모두 여러 물체를 pick and place 한다고 하지만 Section 3.3의 XArm 과제는 부드러운 물체 하나를 쓴다.",
+    "보행은 reset 없이 학습되었다고 설명되지만 Section 3.1은 로봇이 학습 영역의 끝에 닿을 때마다 사람이 개입했다고 말한다.",
+    "Section 3.4는 목표까지의 평균 거리를 0.15로 보고하지만 Dreamer 곡선은 ~0.2에서 끝난다 (Fig. 7).",
+    "조명 변화에 대해 Appendix A의 본문은 원래 성능이 약 5시간 만에 회복된다고 하지만 Section 3.3과 Figure A.1의 캡션은 원래 성능을 넘어선다고 말한다."
+  ]
+}

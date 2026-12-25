@@ -1,0 +1,919 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "One reinforcement learning policy walks with a dead or locked joint because ==new:single joints are randomly disabled in training and an estimator infers the fault from history==. In Isaac Gym, ==result:the average velocity tracking RMSE is 0.1951, against 0.5787 for the baseline policy==, and the policy also runs on a real Unitree Go1.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "Accidents or hardware faults can leave a quadruped with a joint that gives no torque or is locked. Learned controllers usually assume that all joints work. Model-based fault-tolerant methods need an accurate body model and a separate treatment for each failure.",
+    "proposal": "The authors train one policy with PPO in simulation. ==new:Random joint masking, a joint status estimator and a curriculum over joint types let a single network cover normal and impaired gaits==.",
+    "validation": "Tests cover velocity tracking in Isaac Gym, motion capture trials on a Go1, and two outdoor courses. ==result:The mean forward speed with a zero-torque front-left joint is 1.1386 m/s, against 1.3536 m/s with all joints working==. ==caveat:Only one joint fails at a time, and only on the front-left and rear-right legs in the tables=="
+  },
+  "contributions": [
+    "A random joint masking strategy that ==new:sets the action and torque of a chosen joint to zero during training== to imitate malfunctions.",
+    "A joint status estimator that ==new:infers joint health together with ground properties from past observations==, without a fault signal at deployment.",
+    "A progressive curriculum that ==new:adds knee-pitch, then hip-pitch, then hip-roll faults== so that one network keeps both normal and impaired gaits."
+  ],
+  "terms": [
+    {
+      "term": "HR, HP, KP",
+      "definition": "Hip-roll, hip-pitch and knee-pitch: the three joints of each leg, ordered from closest to farthest from the body."
+    },
+    {
+      "term": "Zero torque",
+      "definition": "A fault in which the joint produces no torque and hangs freely."
+    },
+    {
+      "term": "Locked up",
+      "definition": "A fault in which the joint is held at a fixed position."
+    },
+    {
+      "term": "Joint mask",
+      "definition": "One number from 0 to 12 given to the teacher. 0 means all joints work; 1 to 12 names the impaired joint."
+    },
+    {
+      "term": "Privileged observation",
+      "definition": "Data known only in simulation: ground friction, ground restitution and the joint mask."
+    },
+    {
+      "term": "Teacher and student estimators",
+      "definition": "The teacher encodes the privileged observation as a latent vector. The student learns to produce the same vector from observation history and replaces the teacher on the robot."
+    },
+    {
+      "term": "Baseline",
+      "definition": "The massively parallel PPO locomotion method of Rudin et al. [13], which was not designed for impaired joints."
+    },
+    {
+      "term": "RMSE",
+      "definition": "Root-mean-square error between commanded and actual forward body velocity. Lower is better."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.515,
+        "y0": 0.195,
+        "x1": 0.927,
+        "y1": 0.56
+      },
+      "what": "Photos of a Go1 with an impaired joint, walking with the baseline and with the proposed policy.",
+      "howToRead": "Panel (a) shows the impaired condition. Panels (b) and (c) are numbered photo sequences for the baseline and the proposed method. Red dotted circles mark the impaired joint.",
+      "finding": "==result:The baseline falls over during the sequence, while the proposed policy keeps walking==.",
+      "originalCaption": "Fig. 1: Quadrupedal locomotion with impaired joints. Our proposed framework aims to learn quadrupedal locomotion with impaired joints. In previous model [13], if a joint is damaged by external or internal factors (a), it directly affects the locomotion ability and results in walking failure and robot body damage (b). On the other hand, our proposed method (c) maintains stable locomotion capabilities even under impaired joint conditions (i.e., red dotted circles).",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 3,
+      "crop": {
+        "x0": 0.125,
+        "y0": 0.062,
+        "x1": 0.882,
+        "y1": 0.34
+      },
+      "what": "The training and deployment pipeline with teacher, student, shared policy and masking.",
+      "howToRead": "The green row is the teacher and the yellow row is the student. Both use the same policy network. The orange blocks on the right pick a fault scenario and mask the action during training. The lower arrow is the deployment path.",
+      "finding": "The teacher path is used for training with masked actions. On the robot, the student estimator supplies the latent vector from observation history.",
+      "originalCaption": "Fig. 2: Overall pipeline of our proposed training framework. Our proposed method aims to learn quadrupedal locomotion with impaired locomotion. For this purpose, we first enforce impaired joint scenarios to the robot by randomly masking joint action at (Sec. III-B). Also, to make the robot estimate the current joint status (i.e., whether all joints are available or partially impaired) through observation history, we perform imitation learning between teacher and student latent vectors ẑt and zt (Sec. III-C). Additionally, we propose a progressive curriculum learning strategy to enable comprehensive locomotion ability for a normal joint and various impaired joint conditions (Sec. III-D). Based on the proposed components, the robot is able to walk in not only a normal joint condition but also various impaired joint conditions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.135,
+        "y0": 0.062,
+        "x1": 0.86,
+        "y1": 0.229
+      },
+      "what": "Forward velocity over time in Isaac Gym for the four methods.",
+      "howToRead": "The horizontal axis is time in seconds and the vertical axis is velocity in m/s. The dashed line is the 1.0 m/s command. Red is the baseline, green adds masking, yellow adds the estimator, and blue is the full method. Compare how close each line stays to the dashed line.",
+      "finding": "All methods stay near the command with healthy joints. ==result:With a zero-torque front joint, the baseline drops far below the command while the full method stays near it==.",
+      "originalCaption": "Fig. 3: Response graph comparison for body velocity command in Isaac Gym simulation [32]. We compare baseline [13] and variants of the proposed method (i.e., an ablation study of each component). Given the forward body velocity command (i.e., 1.0 m/s), all methods show similar performance in a normal joint condition (a). However, when a joint has malfunctioned (i.e., zero-torque) at a randomly joint (b,c), our proposed framework immediately responds and shows stable tracking ability.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "scene",
+      "page": 6,
+      "crop": {
+        "x0": 0.112,
+        "y0": 0.06,
+        "x1": 0.892,
+        "y1": 0.185
+      },
+      "what": "GPS tracks and photos from the two outdoor courses.",
+      "howToRead": "Panels (a) and (c) plot latitude against longitude, with colour for altitude. Panels (b) and (d) are photo sequences, with red circles on the impaired joint.",
+      "finding": "The robot walks on hard sloped ground and on soft grass with an impaired joint. The figure shows paths, not tracking error or falls.",
+      "originalCaption": "Fig. 4: Impaired quadrupedal locomotion in real-world outdoor environments. The trajectory was recorded using an RTK-GPS attached to the robot's body. Course 1 consists of gentle incline, decline, and level areas with clean and hard ground. Course 2 is deformable ground covered with soft grass and small pebbles.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why does one broken joint stop a quadruped?",
+      "kind": "intro",
+      "lead": "Controllers that assume healthy joints fail when a joint loses torque or locks, which can damage the robot and hurt people nearby. The paper trains one policy on many simulated joint faults so that the robot can keep walking.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Impacts and motor faults are most likely in the harsh places where quadrupeds are meant to work. Fig. 1 shows the consequence: a policy trained for normal walking falls when a joint is impaired. Commercial robots mostly detect the fault and shut down.",
+          "sources": [
+            {
+              "section": "I",
+              "figure": "1",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "text",
+          "md": "The hard part is that the right gait depends on which joint fails and how. A hip-roll joint without torque takes away the use of the whole leg, while a locked knee leaves most of its motion. Model-based controllers would need an accurate model and tuning for these many cases.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors instead ==new:generate the fault cases in simulation and learn one policy for all of them==. The framework has three parts: random joint masking, a joint status estimator and a progressive curriculum.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Works",
+      "heading": "What was missing from learned and fault-tolerant locomotion?",
+      "kind": "related",
+      "lead": "Learned locomotion had become fast and robust to terrain, but it assumed that every joint works. Fault-tolerant control was mostly model-based, and the learned versions were tested only in simulation.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Reinforcement learning work on quadrupeds has concentrated on three goals:\n\n- shorter training through massively parallel simulation, as in the baseline [13];\n- fast or agile walking on difficult ground;\n- a smaller gap between simulation and reality, through adaptation, domain randomization or teacher-student training.",
+          "sources": [
+            {
+              "section": "II-A",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fault-tolerant methods usually handle a single locked joint with inverse kinematics, gait models or whole-body control. They depend on a specific robot model and a case-by-case design. Two learned methods [11], [12] exist, but they were evaluated in simulation and their code is not public.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "This work ==new:covers both zero-torque and locked joints and is tested on a real robot==.",
+          "sources": [
+            {
+              "section": "II-B",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Proposed Learning Strategy",
+      "heading": "Break joints in simulation, infer the fault, add harder faults step by step",
+      "kind": "method",
+      "lead": "A shared policy receives the current observation and a latent vector that encodes joint health and ground properties. Training disables one joint at a time and moves on to harder joints only when the average reward is high enough.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Overview: input, policy and reward"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows the full pipeline. The input is a 62-value observation of the robot's state and commands. A status estimator adds a latent vector, and the policy outputs 12 joint angles. PD control turns these angles into torques.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "2",
+              "page": 3
+            },
+            {
+              "section": "Appendix",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "text",
+          "md": "The policy and the teacher estimator are trained with PPO. The reward follows earlier work [13], [16], [28]. ==new:Three terms that enforce a normal gait are removed for impaired scenarios==: swing phase tracking (weight 4.0), stance phase tracking (4.0) and foot swing tracking (-10.0). They stay active when all joints work.",
+          "sources": [
+            {
+              "section": "III-A",
+              "table": "I",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "J(\\pi)=\\mathbb{E}_{r\\sim p(r|\\pi)}\\left[\\sum_{t=0}^{T-1}\\gamma^{t} r_t\\right]",
+          "number": "1",
+          "symbols": [
+            {
+              "symbol": "J(\\pi)",
+              "meaning": "total expected reward of the policy"
+            },
+            {
+              "symbol": "\\pi",
+              "meaning": "policy network shared by teacher and student"
+            },
+            {
+              "symbol": "p(r|\\pi)",
+              "meaning": "distribution of rewards when the policy is followed"
+            },
+            {
+              "symbol": "\\gamma",
+              "meaning": "discount factor"
+            },
+            {
+              "symbol": "r_t",
+              "meaning": "weighted sum of the reward terms at time t"
+            },
+            {
+              "symbol": "T",
+              "meaning": "scenario length"
+            }
+          ],
+          "purpose": "The objective that PPO maximizes. Its average over environments also decides when the curriculum moves on."
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Random joint masking"
+        },
+        {
+          "type": "text",
+          "md": "Each simulated robot is assigned either a healthy scenario or a fault at one joint, drawn from the current curriculum level. For a fault, ==new:both the desired torque and the action of that joint are set to zero==. Many robots run different scenarios in parallel, so the policy sees many faults at once.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "2-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\tau_{des}(p)\\leftarrow\\begin{cases}0 & \\text{if impaired joint}\\\\ \\tau_{des}(p) & \\text{otherwise}\\end{cases}\\qquad a_t(p)\\leftarrow\\begin{cases}0 & \\text{if impaired joint}\\\\ a_t(p) & \\text{otherwise}\\end{cases}",
+          "number": "2-3",
+          "symbols": [
+            {
+              "symbol": "p",
+              "meaning": "joint position on the robot, that is, which joint"
+            },
+            {
+              "symbol": "\\tau_{des}",
+              "meaning": "desired joint torque"
+            },
+            {
+              "symbol": "a_t",
+              "meaning": "policy action at time t, a target angle for each joint"
+            }
+          ],
+          "purpose": "Simulates a joint that no longer works and forces the policy to walk without it."
+        },
+        {
+          "type": "text",
+          "md": "The authors say that masking represents both zero torque and locking. ==caveat:The equations only set torque and action to zero; how a locked joint is simulated in training is not reported==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "equation": "2-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-C",
+          "text": "Joint status estimator"
+        },
+        {
+          "type": "text",
+          "md": "The teacher estimator receives ground friction, ground restitution and the joint mask, and encodes them as a latent vector. These values are unknown on a real robot. The student therefore ==new:predicts the same vector, including joint health, from the last 30 observations==.",
+          "sources": [
+            {
+              "section": "III-C",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "L_{KD}(\\hat z_t, z_t)=\\lVert \\hat z_t - z_t\\rVert^2",
+          "number": "4",
+          "symbols": [
+            {
+              "symbol": "L_{KD}",
+              "meaning": "knowledge distillation loss"
+            },
+            {
+              "symbol": "z_t",
+              "meaning": "latent vector from the teacher estimator"
+            },
+            {
+              "symbol": "\\hat z_t",
+              "meaning": "latent vector from the student estimator"
+            }
+          ],
+          "purpose": "Trains the student to match the teacher, so that no fault label is needed on the robot."
+        },
+        {
+          "type": "subheading",
+          "number": "III-D",
+          "text": "Progressive curriculum"
+        },
+        {
+          "type": "text",
+          "md": "A single network that learns many gaits tends to forget the earlier ones. Training therefore starts with healthy joints only. Each time the average reward passes a threshold, ==new:one more joint type is added: knee-pitch, then hip-pitch, then hip-roll==. At the last level, all conditions are assigned equally often.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The order goes from the smallest to the largest disturbance. The authors observed that a fault disturbs the other three legs more when the joint is closer to the body. The three reward thresholds are not reported.",
+          "sources": [
+            {
+              "section": "III-D",
+              "page": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Experimental Results",
+      "heading": "Does the policy keep walking with a failed joint?",
+      "kind": "experiment",
+      "lead": "In simulation the full method has the lowest average tracking error, and masking alone already removes much of the baseline's error. On the real Go1 the robot keeps moving and turning with an impaired joint, with lower forward speed than normal.",
+      "blocks": [
+        {
+          "type": "subheading",
+          "number": "IV-A",
+          "text": "Simulation in Isaac Gym"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Baseline",
+              "definition": "The method of Rudin et al. [13] without any of the proposed parts."
+            },
+            {
+              "name": "+Masking",
+              "definition": "Baseline plus random joint masking."
+            },
+            {
+              "name": "+Masking +Status Est",
+              "definition": "The previous variant plus the joint status estimator."
+            },
+            {
+              "name": "Ours",
+              "definition": "The full framework, which also adds the progressive curriculum."
+            },
+            {
+              "name": "Scenarios",
+              "definition": "All joints normal, or one joint (HR, HP or KP) with zero torque or locked, on the front-left or rear-right leg."
+            },
+            {
+              "name": "Command and metric",
+              "definition": "Forward velocity command of 1.0 m/s. RMSE between commanded and actual velocity; lower is better. Number of runs: not reported."
+            },
+            {
+              "name": "Not compared",
+              "definition": "The learned fault-tolerant methods [11], [12], because they are not publicly available."
+            }
+          ],
+          "source": {
+            "section": "IV-A",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "Velocity tracking RMSE in simulation, averaged over the three joints of a leg",
+          "columns": [
+            "Condition",
+            "Baseline",
+            "+Masking",
+            "+Masking +Status Est",
+            "Ours"
+          ],
+          "rows": [
+            [
+              "Normal",
+              "0.1469",
+              "0.2079",
+              "0.3009",
+              "0.1699"
+            ],
+            [
+              "Zero torque, front left",
+              "0.8696",
+              "0.4801",
+              "0.3308",
+              "0.2031"
+            ],
+            [
+              "Zero torque, rear right",
+              "0.9109",
+              "0.2829",
+              "0.1997",
+              "0.1812"
+            ],
+            [
+              "Locked, front left",
+              "0.2596",
+              "0.5520",
+              "0.2614",
+              "0.2264"
+            ],
+            [
+              "Locked, rear right",
+              "0.7063",
+              "0.3084",
+              "0.1718",
+              "0.1947"
+            ],
+            [
+              "Total average",
+              "0.5787",
+              "0.3662",
+              "0.2529",
+              "0.1951"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 5,
+              "col": 4,
+              "kind": "result"
+            },
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The total average error falls from 0.5787 for the baseline to 0.1951 for the full method==. The gap is largest for zero-torque faults. ==caveat:With healthy joints the baseline is still better, 0.1469 against 0.1699==.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The ablation shows what each part adds:\n\n- **Masking** lowers the total average to 0.3662, but the error is uneven, and a locked front-left joint gets worse than with the baseline (0.5520 against 0.2596).\n- **The estimator** lowers it to 0.2529 but raises the normal-gait error to 0.3009.\n- **The curriculum** brings the normal-gait error back to 0.1699 and evens out the faults.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Velocity tracking RMSE in simulation for each impaired joint",
+          "columns": [
+            "Impaired joint",
+            "Baseline",
+            "+Masking",
+            "+Masking +Status Est",
+            "Ours"
+          ],
+          "rows": [
+            [
+              "Zero torque, front left HR",
+              "0.7089",
+              "0.5290",
+              "0.4364",
+              "0.1507"
+            ],
+            [
+              "Zero torque, front left HP",
+              "0.9747",
+              "0.4899",
+              "0.2980",
+              "0.2668"
+            ],
+            [
+              "Zero torque, front left KP",
+              "0.9252",
+              "0.4214",
+              "0.2580",
+              "0.1920"
+            ],
+            [
+              "Zero torque, rear right HR",
+              "0.8928",
+              "0.2300",
+              "0.2475",
+              "0.1986"
+            ],
+            [
+              "Zero torque, rear right HP",
+              "1.0320",
+              "0.2584",
+              "0.1513",
+              "0.1959"
+            ],
+            [
+              "Zero torque, rear right KP",
+              "0.8081",
+              "0.3604",
+              "0.2003",
+              "0.1492"
+            ],
+            [
+              "Locked, front left HR",
+              "0.2503",
+              "0.4803",
+              "0.2789",
+              "0.2003"
+            ],
+            [
+              "Locked, front left HP",
+              "0.2456",
+              "0.5075",
+              "0.2896",
+              "0.2333"
+            ],
+            [
+              "Locked, front left KP",
+              "0.2831",
+              "0.6684",
+              "0.2158",
+              "0.2456"
+            ],
+            [
+              "Locked, rear right HR",
+              "0.6966",
+              "0.2704",
+              "0.1484",
+              "0.2001"
+            ],
+            [
+              "Locked, rear right HP",
+              "0.7086",
+              "0.3935",
+              "0.1405",
+              "0.1542"
+            ],
+            [
+              "Locked, rear right KP",
+              "0.7139",
+              "0.2614",
+              "0.2265",
+              "0.2298"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 0,
+              "col": 4,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "The full method is best or second best in every row. The variant without the curriculum is better in five of the twelve fault cases, including all three locked rear-right joints.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the same comparison over time. ==result:With a zero-torque front joint, the full method stays near the 1.0 m/s command while the baseline loses it==.",
+          "sources": [
+            {
+              "section": "IV-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-B",
+          "text": "Real robot in the laboratory"
+        },
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Robot",
+              "definition": "Unitree Go1 running the simulation-trained policy without fine-tuning."
+            },
+            {
+              "name": "Faults",
+              "definition": "One joint is held at a fixed position (locked) or its torque is set to zero."
+            },
+            {
+              "name": "Tasks",
+              "definition": "Walking forward and rotating in place. The commanded velocities are not reported."
+            },
+            {
+              "name": "Measurement",
+              "definition": "Six OptiTrack cameras. Body velocity is averaged over 5 m and yaw velocity over 10 seconds."
+            },
+            {
+              "name": "Baseline",
+              "definition": "Shown only as a fall in Fig. 1; no motion capture values are given."
+            }
+          ],
+          "source": {
+            "section": "IV-B",
+            "page": 5
+          }
+        },
+        {
+          "type": "results",
+          "title": "Speed of the real Go1 with the proposed policy",
+          "columns": [
+            "Condition",
+            "Body velocity (m/s)",
+            "Yaw velocity (rad/s)"
+          ],
+          "rows": [
+            [
+              "Normal",
+              "1.3536",
+              "3.4643"
+            ],
+            [
+              "Zero torque, front left HR",
+              "0.9964",
+              "2.6009"
+            ],
+            [
+              "Zero torque, front left HP",
+              "1.1506",
+              "2.6628"
+            ],
+            [
+              "Zero torque, front left KP",
+              "1.2687",
+              "2.7093"
+            ],
+            [
+              "Zero torque, front left average",
+              "1.1386",
+              "2.6577"
+            ],
+            [
+              "Zero torque, rear right HR",
+              "1.044",
+              "3.3191"
+            ],
+            [
+              "Zero torque, rear right HP",
+              "1.3121",
+              "3.532"
+            ],
+            [
+              "Zero torque, rear right KP",
+              "1.3171",
+              "3.0147"
+            ],
+            [
+              "Zero torque, rear right average",
+              "1.2244",
+              "3.2886"
+            ],
+            [
+              "Locked, front left HR",
+              "0.9702",
+              "3.2931"
+            ],
+            [
+              "Locked, front left HP",
+              "1.0050",
+              "3.7662"
+            ],
+            [
+              "Locked, front left KP",
+              "1.0580",
+              "3.9492"
+            ],
+            [
+              "Locked, front left average",
+              "1.0111",
+              "3.6695"
+            ],
+            [
+              "Locked, rear right HR",
+              "1.0682",
+              "3.4407"
+            ],
+            [
+              "Locked, rear right HP",
+              "1.0416",
+              "3.6306"
+            ],
+            [
+              "Locked, rear right KP",
+              "1.1703",
+              "3.6719"
+            ],
+            [
+              "Locked, rear right average",
+              "1.0934",
+              "3.5811"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 9,
+              "col": 1,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:The robot keeps 0.9702 to 1.3171 m/s with one impaired joint, against 1.3536 m/s when healthy==. Front-leg faults cost more speed on average than rear-leg faults, which the authors link to the front-biased center of gravity. ==caveat:The table gives achieved speed, not error against a command==.",
+          "sources": [
+            {
+              "section": "IV-B",
+              "table": "III",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-C",
+          "text": "Outdoor courses"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows two courses recorded with RTK-GPS. Course 1 has gentle slopes and level areas on hard ground. Course 2 is almost flat, with soft grass and small pebbles. The robot covered 0.5 km in total with impaired joints. ==caveat:No outdoor tracking error, fall count or success rate is reported==.",
+          "sources": [
+            {
+              "section": "IV-C",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Conclusion",
+      "heading": "One policy can cover healthy and single-fault walking",
+      "kind": "conclusion",
+      "lead": "The three parts together let a Go1 walk with a zero-torque or locked joint, in simulation, in the laboratory and outdoors. Performance still depends on which joint fails.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The conclusion restates the three parts and the three test settings. Future work is named in Section IV: the loss of performance at certain joints, and harder terrain such as mountains and caves.",
+          "sources": [
+            {
+              "section": "V",
+              "page": 6
+            },
+            {
+              "section": "IV-B",
+              "page": 6
+            },
+            {
+              "section": "IV-C",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "",
+      "originalHeading": "Appendix",
+      "heading": "What exactly goes in and out of the policy?",
+      "kind": "appendix",
+      "lead": "The observation has 62 values and the action has 12 joint angles. PD control converts the angles into torques.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The observation contains:\n\n- joint angles (12) and joint angular velocities (12);\n- gravity vector (3) and foot touchdown location (4);\n- seven values for x and y velocity, yaw angular velocity, body height, foot swing frequency, body pitch and body roll;\n- current action (12) and previous action (12).",
+          "sources": [
+            {
+              "section": "Appendix",
+              "page": 6
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Disabling joints at random in simulation is a simple way to add fault tolerance to a standard PPO pipeline.",
+    "Masking alone is not enough. The policy also needs to know which joint failed, and history can supply that without a fault sensor.",
+    "Adding fault types from easy to hard protects the normal gait, which had degraded once the estimator was added.",
+    "Gait rewards for swing and stance timing should be switched off when a leg cannot follow them.",
+    "Fault tolerance has a small cost: with healthy joints the baseline still tracks slightly better in simulation."
+  ],
+  "limitations": [
+    {
+      "text": "Performance drops depending on the impaired joint and the front-biased center of gravity; the authors see much room for improvement.",
+      "by": "author"
+    },
+    {
+      "text": "The learned fault-tolerant methods [11], [12] could not be compared because they are not publicly available.",
+      "by": "author"
+    },
+    {
+      "text": "The main baseline was not designed for impaired joints, so a large gap is expected. The ablation variants are the more informative comparison.",
+      "by": "reading"
+    },
+    {
+      "text": "Only single-joint faults are trained, and the tables cover two of the four legs. Several failed joints or partial loss of torque are not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "No number of trials, variance, fall count or success rate is reported, and the real-robot table has no baseline values or commanded speeds.",
+      "by": "reading"
+    },
+    {
+      "text": "The estimator is never evaluated on its own: neither its accuracy in identifying the failed joint nor its reaction time is given.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The contributions say the estimator classifies each joint as normal or impaired, but Section III-C trains it to regress a latent vector and describes no classification output.",
+    "Section III-B says masking simulates both zero torque and locking, but Eq. (2) and Eq. (3) only set torque and action to zero, which does not hold a joint in place.",
+    "Section IV-A says all methods perform similarly with normal joints, yet Table II gives RMSE from 0.1469 to 0.3009, and the text later says the normal gait got worse.",
+    "Section IV-B says impaired locomotion is generally slightly worse than normal, but the average yaw velocity with locked joints (3.6695 and 3.5811 rad/s) is higher than normal (3.4643 rad/s).",
+    "Fig. 2 labels the actions a0 to a12, which is 13 entries, while the appendix defines 12.",
+    "The policy is described as shared between teacher and student, but Algorithm 1 updates a separate symbol, the teacher policy."
+  ]
+}

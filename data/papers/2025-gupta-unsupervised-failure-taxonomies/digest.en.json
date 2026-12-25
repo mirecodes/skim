@@ -1,0 +1,1171 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A vision-language model explains each recorded robot failure in text, and a language model ==new:groups the explanations into named failure modes without labels==. Using these modes to choose new training data ==result:cuts a navigation policy's failure rate from 46% to 18%, against 34% with uniform collection==.",
+  "heroFigure": "F1",
+  "overview": {
+    "problem": "Deployed robots record many failures, but people have to watch the logs to learn which kinds recur. Existing language-based methods explain one episode at a time and do not show the structure of the whole collection.",
+    "proposal": "Frames around each failure are thinned out, a VLM writes a failure cause, and an LLM clusters all causes. Several clusterings from rephrased prompts are merged into one taxonomy, and each trajectory is then assigned to a mode.",
+    "validation": "The taxonomy is compared with expert labels on RoboFail manipulation data and inspected on car crash videos and simulated indoor navigation. ==result:It covers all eight expert modes (coverage 1.000, against 0.875 for the best baseline)==. ==caveat:Only manipulation has expert labels; the other two taxonomies are judged by eye==."
+  },
+  "contributions": [
+    "The problem of ==new:finding a failure taxonomy for a whole log collection without predefined labels==, instead of explaining single episodes.",
+    "A pipeline of similarity-based frame selection, VLM failure reasoning, ensemble clustering by an LLM, and trajectory assignment.",
+    "Two downstream demonstrations: a runtime monitor prompted with the discovered modes, and data collection aimed at them."
+  ],
+  "terms": [
+    {
+      "term": "Failure taxonomy",
+      "definition": "A set of failure modes, each with a name, short description, keywords, assigned trajectories and frequency."
+    },
+    {
+      "term": "Failure-centered sequence",
+      "definition": "An observation trajectory with a known failure frame, plus frames before and after it."
+    },
+    {
+      "term": "VLM / LLM",
+      "definition": "Vision-language model and large language model. Gemini 2.5 Pro writes the explanations; OpenAI o4-mini does clustering, assignment, monitoring and LLM-based evaluation."
+    },
+    {
+      "term": "CS, ROUGE-L, LLM-J",
+      "definition": "Agreement between a generated and an expert failure reason: cosine similarity of text embeddings, longest common word subsequence, and a yes/no judgment by an LLM."
+    },
+    {
+      "term": "CP, TC, SAS",
+      "definition": "Cluster Precision (does each cluster match an expert mode), Taxonomy Coverage (is each expert mode found), and their harmonic mean, the Semantic Alignment Score."
+    },
+    {
+      "term": "BERTopic",
+      "definition": "A topic modeling method that clusters transformer embeddings and extracts keywords. BERTopic-LLM adds a language model that summarizes each cluster."
+    },
+    {
+      "term": "In-D / OOD",
+      "definition": "In-distribution and out-of-distribution test data. OOD is a separate crash dataset for driving and a different building for navigation."
+    },
+    {
+      "term": "Lead time",
+      "definition": "Average time by which a monitor detects a failure in advance. Higher is better."
+    },
+    {
+      "term": "NoContext",
+      "definition": "The authors' runtime monitor with the failure modes removed from its prompt."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "overview",
+      "page": 1,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.16,
+        "x1": 0.914,
+        "y1": 0.425
+      },
+      "what": "The full pipeline from deployment logs to taxonomy and its two uses.",
+      "howToRead": "Read left to right. Logs enter on the left, the blue middle part holds failure reasoning, clustering and assignment, and the right column shows policy refinement (top) and the runtime monitor (bottom).",
+      "finding": "Clustering works on text explanations, not on images. Several candidate taxonomies are merged into one aggregate.",
+      "originalCaption": "Fig. 1: A framework for unsupervised failure taxonomy discovery from deployment logs. Given failure-centered multimodal trajectories, our method first infers structured failure explanations and then aggregates them in a semantic reasoning space to identify recurring failure modes, forming a taxonomy. This resulting failure taxonomy enables closed-loop safety improvements, including targeted data collection and context-aware runtime failure monitoring.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "mechanism",
+      "page": 4,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.618,
+        "x1": 0.49,
+        "y1": 0.823
+      },
+      "what": "One example of failure reasoning on a manipulation episode.",
+      "howToRead": "The top row shows the selected frames, with the failure frame in red. Below are the prompt (blue), the model's answer (orange) and the expert label (green).",
+      "finding": "The model says the pot was dropped on the way from sink to stove, which agrees with the expert label \"Dropped Pot\".",
+      "originalCaption": "Fig. 2: A failure explanation example where the robot dropped a pot. The red-bordered frame shows failure event, blue box shows prompt, orange box shows LLM's response, and green box shows expert-labeled failure reason.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "result",
+      "page": 5,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.374,
+        "x1": 0.488,
+        "y1": 0.605
+      },
+      "what": "The seven failure modes found in RoboFail.",
+      "howToRead": "Each group gives the mode name, keywords, frequency in parentheses and example frames. The last mode has no example.",
+      "finding": "Frequencies are spread evenly, from 10% to 18%. Planning errors are split into four separate modes.",
+      "originalCaption": "Fig. 3: Manipulation failure clusters with keywords and frequencies (under each cluster name) and examples.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.092,
+        "y0": 0.068,
+        "x1": 0.914,
+        "y1": 0.248
+      },
+      "what": "Similarity between discovered clusters and the eight expert failure modes.",
+      "howToRead": "Rows are discovered clusters and columns are expert modes. Panels: proposed method (left), BERTopic (middle), BERTopic-LLM (right). Dark is similar. A good taxonomy has one dark cell per row and no empty column.",
+      "finding": "The proposed method has a perfect match in every column, while ==result:both BERTopic variants leave the \"Missing actions\" column at zero==.",
+      "originalCaption": "Fig. 4: Heatmaps showing semantic similarity between the RoboFail expert-defined failure modes (columns) and the discovered clusters (rows) for our method (left), BERTopic (middle), and BERTopic-LLM (right). A sharper, diagonally dominant structure indicates stronger one-to-one alignment and better recovery of failure categories.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.087,
+        "y0": 0.732,
+        "x1": 0.49,
+        "y1": 0.908
+      },
+      "what": "The eight failure modes found in dashcam crash videos.",
+      "howToRead": "Each group gives the mode name, keywords, frequency and example frames.",
+      "finding": "Rear-end collisions (35%), right-of-way violations (25%) and unsafe cut-ins (18%) dominate. Two modes hold only 1% each.",
+      "originalCaption": "Fig. 5: Real-world car crash failure clusters with examples.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F6",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.525,
+        "y0": 0.43,
+        "x1": 0.902,
+        "y1": 0.658
+      },
+      "what": "The seven failure modes found in indoor navigation collisions.",
+      "howToRead": "Each group gives the mode name, keywords, frequency and front camera frames.",
+      "finding": "Thin protruding objects are the largest mode (42%), followed by featureless surfaces (23%) and narrow gaps (18%).",
+      "originalCaption": "Fig. 6: Indoor navigation clusters with examples.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F7",
+      "role": "scene",
+      "page": 7,
+      "crop": {
+        "x0": 0.509,
+        "y0": 0.351,
+        "x1": 0.915,
+        "y1": 0.433
+      },
+      "what": "One closed-loop run in which the monitor triggers a safeguard near a glass door.",
+      "howToRead": "The map shows the nominal path in red and the safeguarded path in blue. In the camera frames, a red border means the monitor predicts unsafe and green means safe.",
+      "finding": "The nominal policy fails at the glass door. With the safeguard the robot turns away and the predictions return to safe.",
+      "originalCaption": "Fig. 7: Robot failing under nominal policy (red) due to misidentifying glass door as traversible, but succeeding under safeguard policy (blue). Red and green borders around FPV images indicate unsafe and safe predictions, respectively.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why look for failure types across a whole log collection?",
+      "kind": "intro",
+      "lead": "Failures in deployment carry information that simulation and controlled tests miss, but manual review does not scale. The paper wants the recurring failure types to come out of the logs automatically.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Robots in open environments meet rare cases that validation did not cover. Their logs show what led to each failure, yet experts still sort them by hand, for example in autonomous driving.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors define a new task: from raw failure recordings, ==new:produce a set of named failure modes for the whole collection, with no predefined labels==. The key choice is to cluster inferred explanations instead of raw visual similarity, so that episodes are grouped by cause.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Two uses are proposed. The modes can tell developers where to collect more data, and they can give a runtime monitor context about known weaknesses.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Related Works",
+      "heading": "What do earlier methods leave open?",
+      "kind": "related",
+      "lead": "Earlier work clusters images or texts, searches for failures in simulation, or explains single episodes. None of these lines organizes the causes of failures across a set of robot logs.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "- **Image clustering with VLMs** groups static images, not failure trajectories over time.\n- **Topic modeling** finds abstract topics in standalone documents. BERTopic is the example used later as a baseline.\n- **Falsification** provokes failures in simulation by tuning predefined parameters, and people still have to identify the causes.\n- **Language-based failure reasoning** explains or corrects one episode at a time.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors see their work as orthogonal to episode-level reasoning: ==new:the unit of analysis is the collection of logs, not the single failure==.",
+          "sources": [
+            {
+              "section": "II",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Problem Formulation",
+      "heading": "Input: failure-centered sequences. Output: described failure modes",
+      "kind": "background",
+      "lead": "The input is a set of observation sequences, each with a known failure frame. The output is a set of failure modes with names, descriptions, keywords, members and frequencies.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The dataset holds N sequences. Each contains frames before the failure, the failure itself and its consequences. ==caveat:The failure time index is part of the input==, so the method does not find failures in unmarked logs.",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "H:\\mathcal{D}\\mapsto\\{C_l=(s_l,d_l,\\kappa_l,\\mathcal{D}_l,f_l)\\}_{l=1}^{L},\\qquad f_l=\\frac{|\\mathcal{D}_l|}{|\\mathcal{D}|}",
+          "symbols": [
+            {
+              "symbol": "\\mathcal{D}",
+              "meaning": "set of N failure-centered observation sequences"
+            },
+            {
+              "symbol": "H",
+              "meaning": "the mapping to be found, from logs to taxonomy"
+            },
+            {
+              "symbol": "C_l",
+              "meaning": "failure mode l"
+            },
+            {
+              "symbol": "L",
+              "meaning": "number of failure modes, not fixed in advance"
+            },
+            {
+              "symbol": "s_l",
+              "meaning": "name in natural language"
+            },
+            {
+              "symbol": "d_l",
+              "meaning": "short description"
+            },
+            {
+              "symbol": "\\kappa_l",
+              "meaning": "representative keywords"
+            },
+            {
+              "symbol": "\\mathcal{D}_l",
+              "meaning": "sequences assigned to the mode"
+            },
+            {
+              "symbol": "f_l",
+              "meaning": "frequency of the mode"
+            }
+          ],
+          "purpose": "Defines what a taxonomy is and what the method must return."
+        },
+        {
+          "type": "text",
+          "md": "A mode should say why failures happen, not only which recordings look alike. The paper's example is \"Rear-End Collisions: Insufficient Following Distance\".",
+          "sources": [
+            {
+              "section": "III",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Method",
+      "heading": "Select frames, explain each failure, cluster the explanations, assign",
+      "kind": "method",
+      "lead": "Each failure sequence becomes one text explanation, and all explanations are clustered by an LLM through prompting. Repeating the clustering with rephrased prompts and merging the results makes the taxonomy less dependent on wording.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Fig. 1 shows the pipeline. No model is trained; every reasoning step is a prompt to a pretrained model.",
+          "sources": [
+            {
+              "section": "IV",
+              "figure": "1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        },
+        {
+          "type": "subheading",
+          "number": "IV-1",
+          "text": "Semantic observation downsampling"
+        },
+        {
+          "type": "text",
+          "md": "A window around the failure frame is taken first, with a set number of frames before and after. Starting at the failure frame, the method walks backward and forward and ==new:keeps a frame only when its CLIP similarity to the last kept frame drops below a threshold==. The kept frames are merged in time order. Window length and threshold values are not reported.",
+          "sources": [
+            {
+              "section": "IV-1",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{sim}(i,j)=\\frac{\\phi(o_i^n)^\\top\\phi(o_j^n)}{\\|\\phi(o_i^n)\\|\\,\\|\\phi(o_j^n)\\|}",
+          "symbols": [
+            {
+              "symbol": "o_i^n",
+              "meaning": "frame i of failure sequence n"
+            },
+            {
+              "symbol": "\\phi",
+              "meaning": "CLIP embedding function"
+            }
+          ],
+          "purpose": "Measures how similar two frames are in meaning."
+        },
+        {
+          "type": "equation",
+          "tex": "i^{(b)}_{m+1}=\\max\\{j<i^{(b)}_m\\mid \\mathrm{sim}(j,i^{(b)}_m)<\\tau\\},\\qquad i^{(f)}_{m+1}=\\min\\{j>i^{(f)}_m\\mid \\mathrm{sim}(j,i^{(f)}_m)<\\tau\\}",
+          "symbols": [
+            {
+              "symbol": "i^{(b)}_m",
+              "meaning": "m-th frame index selected going backward in time"
+            },
+            {
+              "symbol": "i^{(f)}_m",
+              "meaning": "m-th frame index selected going forward in time"
+            },
+            {
+              "symbol": "j",
+              "meaning": "candidate frame index inside the window"
+            },
+            {
+              "symbol": "\\tau",
+              "meaning": "similarity threshold"
+            }
+          ],
+          "purpose": "Picks the nearest frame that differs enough from the last selected one. Both directions start at the failure frame and stop when no candidate is left."
+        },
+        {
+          "type": "subheading",
+          "number": "IV-2",
+          "text": "Failure reasoning"
+        },
+        {
+          "type": "text",
+          "md": "The selected frames go to a VLM with a structured prompt. Using chain-of-thought, the model first describes the scene and the behavior, then states a plausible cause. The result is one failure reason per sequence.",
+          "sources": [
+            {
+              "section": "IV-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-3",
+          "text": "Taxonomy discovery"
+        },
+        {
+          "type": "text",
+          "md": "An LLM receives all reasons and returns clusters with name, description and keywords. The prompt asks for coherent clusters, little overlap and full coverage. The model chooses the number of clusters itself.",
+          "sources": [
+            {
+              "section": "IV-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "One clustering depends on how the prompt is phrased. The LLM therefore rewrites the prompt several times, and each version gives a candidate taxonomy. A final prompt reconciles the candidates by merging overlapping modes and unifying names.",
+          "sources": [
+            {
+              "section": "IV-3",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "IV-4",
+          "text": "Assignment"
+        },
+        {
+          "type": "text",
+          "md": "An LLM maps each reason to the best-fitting modes, given their names, descriptions and keywords. Reasons that fit nowhere are flagged as outliers and can guide later changes to the taxonomy.",
+          "sources": [
+            {
+              "section": "IV-4",
+              "page": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "V",
+      "originalHeading": "Experiments",
+      "heading": "Do the discovered failure modes match what experts would list?",
+      "kind": "experiment",
+      "lead": "On manipulation data the merged taxonomy covers all eight expert modes and beats topic modeling. On driving and navigation the modes look sensible and agree with known categories, but this is not measured.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "RoboFail (manipulation)",
+              "definition": "100 simulated videos over 10 kitchen tasks and 30 real UR5 demonstrations over 7 tasks. The model also receives task context and the executed action plan."
+            },
+            {
+              "name": "Nexar (driving)",
+              "definition": "1,500 dashcam videos of about 40 seconds at 1280×720 and 30 fps, with collisions or near misses of human-driven cars."
+            },
+            {
+              "name": "Indoor navigation",
+              "definition": "Rollouts of a CNN-based policy in a simulated Stanford office environment. Collision trajectories form the failure set; its size is not reported."
+            },
+            {
+              "name": "Models",
+              "definition": "Gemini 2.5 Pro for explanations; OpenAI o4-mini for clustering, assignment and LLM-based evaluation."
+            },
+            {
+              "name": "Ground truth",
+              "definition": "Expert failure reasons and an expert taxonomy of eight modes, available only for RoboFail."
+            },
+            {
+              "name": "Explanation metrics",
+              "definition": "CS (embedding similarity), ROUGE-L (word overlap) and LLM-J (yes/no agreement judged by an LLM). Higher is better."
+            },
+            {
+              "name": "Taxonomy metrics",
+              "definition": "CP, TC and their harmonic mean SAS, computed from similarity scores given by an LLM."
+            },
+            {
+              "name": "Taxonomy baselines",
+              "definition": "BERTopic and BERTopic-LLM, applied to the same failure explanations. Single Run is the average of four independent runs of the proposed clustering without merging."
+            }
+          ],
+          "source": {
+            "section": "V",
+            "page": 4
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Robot manipulation: are the explanations right?"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 2 shows a typical case: the model finds that the robot dropped the pot, as the expert did.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "2",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "results",
+          "title": "Failure reasoning by model",
+          "columns": [
+            "Model",
+            "Sim CS",
+            "Sim ROUGE-L",
+            "Sim LLM-J",
+            "Real CS",
+            "Real ROUGE-L",
+            "Real LLM-J"
+          ],
+          "rows": [
+            [
+              "LLaVA-NeXT",
+              "0.4846",
+              "0.2017",
+              "0.10",
+              "0.6305",
+              "0.2657",
+              "0.103"
+            ],
+            [
+              "Qwen2.5-VL-7B",
+              "0.5200",
+              "0.2273",
+              "0.26",
+              "0.6890",
+              "0.3570",
+              "0.333"
+            ],
+            [
+              "OpenAI o4-mini",
+              "0.5557",
+              "0.2422",
+              "0.46",
+              "0.6770",
+              "0.3640",
+              "0.370"
+            ],
+            [
+              "Cosmos-Reason1-7B",
+              "0.5324",
+              "0.1541",
+              "0.20",
+              "0.6930",
+              "0.2290",
+              "0.133"
+            ],
+            [
+              "Gemini 2.5 Pro",
+              "0.6003",
+              "0.2589",
+              "0.76",
+              "0.6280",
+              "0.3420",
+              "0.567"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 4,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 4,
+              "col": 6,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "I",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:Gemini 2.5 Pro agrees with the expert in 0.76 of simulated cases, against 0.46 for the next model==. ==caveat:On real videos agreement falls to 0.567==, and other models score higher on CS and ROUGE-L there. The authors treat LLM-J as the more meaningful metric because the other two reward similar wording.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "I",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Frame selection against fixed frame rates",
+          "columns": [
+            "Sampling",
+            "Sim CS",
+            "Sim ROUGE-L",
+            "Sim LLM-J",
+            "Real CS",
+            "Real ROUGE-L",
+            "Real LLM-J"
+          ],
+          "rows": [
+            [
+              "1 fps",
+              "0.5927",
+              "0.2545",
+              "0.66",
+              "0.6141",
+              "0.2971",
+              "0.4166"
+            ],
+            [
+              "0.5 fps",
+              "0.5885",
+              "0.2582",
+              "0.68",
+              "0.6362",
+              "0.3286",
+              "0.4332"
+            ],
+            [
+              "0.25 fps",
+              "0.5917",
+              "0.2512",
+              "0.69",
+              "0.6581",
+              "0.3405",
+              "0.4333"
+            ],
+            [
+              "Proposed",
+              "0.6003",
+              "0.2589",
+              "0.76",
+              "0.6280",
+              "0.3420",
+              "0.5667"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 6,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "II",
+            "page": 4
+          }
+        },
+        {
+          "type": "text",
+          "md": "Similarity-based frame selection helps most on real videos, where ==result:LLM-J is 0.5667 against 0.4333 for the best fixed rate==. The gain in CS and ROUGE-L is small, and 0.25 fps has the higher CS on real data.",
+          "sources": [
+            {
+              "table": "II",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "General model against fine-tuned failure models (RoboFail real)",
+          "columns": [
+            "Model",
+            "CS",
+            "ROUGE-L",
+            "LLM-J"
+          ],
+          "rows": [
+            [
+              "AHA-13B",
+              "0.471",
+              "0.280",
+              "0.465"
+            ],
+            [
+              "RoboFAC-7B",
+              "0.452",
+              "0.137",
+              "0.133"
+            ],
+            [
+              "Gemini 2.5 Pro",
+              "0.628",
+              "0.342",
+              "0.550"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "III",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Two VLMs fine-tuned for manipulation failures do worse on this unseen dataset. The authors report weaker generalization and invented explanations. LLM-J here uses the judge setup of AHA-13B, so it differs slightly from the first table.",
+          "sources": [
+            {
+              "section": "V-A",
+              "table": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-A",
+          "text": "Robot manipulation: is the taxonomy right?"
+        },
+        {
+          "type": "text",
+          "md": "The method returns seven modes, shown in Fig. 3. They separate control errors, perception errors, environment problems and four kinds of planning error. BERTopic-LLM returns four broad groups such as \"Robot planning failures\" and \"Flawed robot plans\", which overlap.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathrm{CP}=\\frac{1}{L}\\sum_i\\max_j S_{ij},\\qquad \\mathrm{TC}=\\frac{1}{N}\\sum_j\\max_i S_{ij},\\qquad \\mathrm{SAS}=\\frac{2\\,\\mathrm{CP}\\,\\mathrm{TC}}{\\mathrm{CP}+\\mathrm{TC}}",
+          "symbols": [
+            {
+              "symbol": "S_{ij}",
+              "meaning": "LLM-scored similarity between discovered cluster i and expert mode j, from 0 to 1"
+            },
+            {
+              "symbol": "L",
+              "meaning": "number of discovered clusters"
+            },
+            {
+              "symbol": "N",
+              "meaning": "number of expert modes, here 8"
+            },
+            {
+              "symbol": "\\mathrm{CP}",
+              "meaning": "Cluster Precision"
+            },
+            {
+              "symbol": "\\mathrm{TC}",
+              "meaning": "Taxonomy Coverage"
+            },
+            {
+              "symbol": "\\mathrm{SAS}",
+              "meaning": "Semantic Alignment Score, described in the paper as the harmonic mean of CP and TC"
+            }
+          ],
+          "purpose": "Scores a taxonomy against the expert one. CP penalizes vague clusters and TC penalizes missed expert modes."
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 shows the similarity matrices behind these scores.",
+          "sources": [
+            {
+              "section": "V-A",
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "results",
+          "title": "Taxonomy quality on RoboFail",
+          "columns": [
+            "Method",
+            "CP",
+            "TC",
+            "SAS"
+          ],
+          "rows": [
+            [
+              "BERTopic",
+              "0.785",
+              "0.625",
+              "0.696"
+            ],
+            [
+              "BERTopic-LLM",
+              "0.875",
+              "0.875",
+              "0.875"
+            ],
+            [
+              "Proposed, single run",
+              "0.818",
+              "0.900",
+              "0.849"
+            ],
+            [
+              "Proposed, aggregated",
+              "0.920",
+              "1.000",
+              "0.958"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 3,
+              "kind": "result"
+            },
+            {
+              "row": 2,
+              "col": 3,
+              "kind": "caveat"
+            }
+          ],
+          "source": {
+            "table": "IV",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "==result:With merging, SAS reaches 0.958 against 0.875 for BERTopic-LLM==. ==caveat:Without merging, the average run scores 0.849, below BERTopic-LLM==. The ensemble step is therefore what gives the method its lead.",
+          "sources": [
+            {
+              "table": "IV",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Assigning episodes to modes gives ==result:a weighted F1 of 85.53%, against 32.41% for picking the cluster with the highest embedding similarity==.",
+          "sources": [
+            {
+              "section": "V-A",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "V-B",
+          "text": "Real-world car crash videos"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 lists the eight modes found in the Nexar videos. The authors say they align closely with the pre-crash typology of the U.S. DoT Volpe Center. ==caveat:No score is given for this agreement==, and the videos show human drivers as a stand-in for autonomous vehicles.",
+          "sources": [
+            {
+              "section": "V-B",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "subheading",
+          "number": "V-C",
+          "text": "Vision-based indoor navigation"
+        },
+        {
+          "type": "text",
+          "md": "The policy takes RGB images, its own velocity and a goal position, and outputs acceleration commands. Fig. 6 shows the seven collision modes. Protruding corners, glass doors and featureless walls match failure types that earlier work had found by hand.",
+          "sources": [
+            {
+              "section": "V-C",
+              "figure": "6",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F6"
+        }
+      ]
+    },
+    {
+      "number": "VI",
+      "originalHeading": "Downstream Safety Improvement",
+      "heading": "Does knowing the failure modes make the robot safer?",
+      "kind": "experiment",
+      "lead": "Adding the modes to a monitor's prompt raises its F1 score in both domains, on known and on new data. Collecting data where the modes occur lowers the failure rate more than uniform collection does.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "Proposed monitor",
+              "definition": "A VLM that sees recent observations and the discovered failure modes, and reasons about possible safety violations."
+            },
+            {
+              "name": "NoContext",
+              "definition": "The same monitor without the failure modes. It isolates their effect."
+            },
+            {
+              "name": "LLM-AD",
+              "definition": "LLM anomaly detection from scene descriptions, with human-written normal and anomalous examples."
+            },
+            {
+              "name": "VideoMAE-BC, ENet-BC",
+              "definition": "Supervised binary failure classifiers for driving and navigation. VideoMAE-BC was the top model in the Nexar challenge."
+            },
+            {
+              "name": "Test data",
+              "definition": "Driving: 200 In-D and 200 OOD videos. Navigation: 326 In-D trajectories and 300 OOD trajectories from another building."
+            },
+            {
+              "name": "Metrics",
+              "definition": "F1 in percent and average lead time. Precision, recall and false alarm rate are not reported."
+            },
+            {
+              "name": "Data collection test",
+              "definition": "Fine-tuning the navigation policy with 40K extra samples, chosen from the failure modes or uniformly. The metric is the failure rate in sampled trajectories."
+            }
+          ],
+          "source": {
+            "section": "VI",
+            "page": 7
+          }
+        },
+        {
+          "type": "subheading",
+          "number": "VI-A",
+          "text": "Runtime failure monitoring"
+        },
+        {
+          "type": "results",
+          "title": "Driving: failure detection on crash videos",
+          "columns": [
+            "Method",
+            "In-D F1 (%)",
+            "OOD F1 (%)",
+            "Lead time"
+          ],
+          "rows": [
+            [
+              "VideoMAE-BC",
+              "65.3",
+              "25.2",
+              "506.6 ms"
+            ],
+            [
+              "LLM-AD",
+              "12.3",
+              "49.7",
+              "166.6 ms"
+            ],
+            [
+              "NoContext",
+              "54.1",
+              "69.6",
+              "473.3 ms"
+            ],
+            [
+              "Proposed",
+              "71.4",
+              "77.9",
+              "610 ms"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "In driving the proposed monitor is best on all three measures. ==result:The failure modes raise In-D F1 over the same monitor without them (71.4 against 54.1)==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "results",
+          "title": "Indoor navigation: failure detection",
+          "columns": [
+            "Method",
+            "In-D F1 (%)",
+            "OOD F1 (%)",
+            "Lead time"
+          ],
+          "rows": [
+            [
+              "ENet-BC",
+              "78.8",
+              "22.4",
+              "1.01 sec"
+            ],
+            [
+              "LLM-AD",
+              "40.0",
+              "27.2",
+              "1.38 sec"
+            ],
+            [
+              "NoContext",
+              "67.4",
+              "40.5",
+              "0.76 sec"
+            ],
+            [
+              "Proposed",
+              "77.2",
+              "50.0",
+              "1.21 sec"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 2,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "table": "V",
+            "page": 7
+          }
+        },
+        {
+          "type": "text",
+          "md": "In navigation the trained classifier is slightly better on known data (78.8 against 77.2) but collapses in a new building. ==result:There the proposed monitor keeps an F1 of 50.0, against 22.4 for ENet-BC==. ==caveat:An F1 of 50.0 is still low for a safety monitor==, and LLM-AD has the longer lead time.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "table": "V",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The monitor can also switch controllers. In Fig. 7 the nominal policy takes a glass door for free space. The monitor flags it as unsafe and hands over to a geometric planner, which avoids the collision. ==caveat:This is a single scenario without a success rate==.",
+          "sources": [
+            {
+              "section": "VI-A",
+              "figure": "7",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F7"
+        },
+        {
+          "type": "subheading",
+          "number": "VI-B",
+          "text": "Targeted data collection"
+        },
+        {
+          "type": "text",
+          "md": "The discovered modes point to risky regions, such as featureless walls and thin objects. Extra demonstrations are collected there and the policy is fine-tuned. ==result:The failure rate drops from 46% to 18%, against 34% with the same amount of uniform data==. The number of evaluation trajectories is not reported.",
+          "sources": [
+            {
+              "section": "VI-B",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "VII",
+      "originalHeading": "Conclusion and Future Work",
+      "heading": "A useful structure, but not a proof of cause",
+      "kind": "conclusion",
+      "lead": "The taxonomy gives safety work something concrete to act on without labels. The explanations behind it can still be wrong, and the method has yet to be scaled to very large logs.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The authors name two open points. There is no single correct taxonomy for a dataset, and ==caveat:VLM explanations can be plausible but incorrect==.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Planned work includes causal validation, checks in simulation and formal safety analysis such as STPA or FRAM. Hierarchical and iterative clustering with persistent memory should handle longer logs.",
+          "sources": [
+            {
+              "section": "VII",
+              "page": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "Clustering text explanations of failures groups episodes by cause, which visual similarity does not aim to do.",
+    "Merge several clusterings from rephrased prompts. A single run scored below BERTopic-LLM on average.",
+    "Select frames by change in CLIP similarity, starting at the failure frame, before sending video to a VLM.",
+    "Listing known failure modes in a monitor's prompt is a cheap change that raised F1 in both tested domains.",
+    "Aiming data collection at discovered modes reduced failures more than the same amount of uniform data."
+  ],
+  "limitations": [
+    {
+      "text": "No single taxonomy is canonical; other clustering or reasoning strategies can give different, complementary views of the same data.",
+      "by": "author"
+    },
+    {
+      "text": "VLMs may produce plausible but incorrect explanations, and causes are not validated.",
+      "by": "author"
+    },
+    {
+      "text": "Expert labels exist only for RoboFail, with 100 simulated and 30 real videos. Taxonomies for driving and navigation are assessed only qualitatively.",
+      "by": "reading"
+    },
+    {
+      "text": "LLMs score both the explanations and the taxonomies, and o4-mini is used for clustering as well as LLM-based evaluation. No human check of the judge is reported.",
+      "by": "reading"
+    },
+    {
+      "text": "Real-world explanations agree with experts in only 0.567 of cases, so many inputs to the clustering may be wrong. The effect on the taxonomy is not studied.",
+      "by": "reading"
+    },
+    {
+      "text": "Navigation rollouts are simulated, and no variance or trial count is given for the drop from 46% to 18%. Cost and latency of the VLM monitor are not reported.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The text says the frame selection consistently outperforms fixed frame rates, but in Table II the 0.25 fps baseline has a higher real-world CS (0.6581 against 0.6280).",
+    "The navigation frequencies in Fig. 6 add up to 115%, while those in Fig. 3 add up to 100%. The paper does not say whether a trajectory can count in several modes.",
+    "The text says aggregation improves on any single run, but Table IV reports only the average of four runs.",
+    "The text says the monitor matches ENet-BC on in-distribution navigation data; Table V shows it slightly lower (77.2 against 78.8).",
+    "In driving, three of the four monitors score higher on OOD than on in-distribution data (Table V), and the paper does not explain why."
+  ]
+}

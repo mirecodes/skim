@@ -1,0 +1,702 @@
+{
+  "schemaVersion": 1,
+  "lang": "en",
+  "tldr": "A quadruped policy keeps one expert per leg-failure mode, and ==new:a learned fault detector picks the expert directly instead of a trained gating network==. In simulation, ==result:it earns more reward than a monolithic PPO policy in all four fault conditions==, with the widest gap at full network size when both hind legs fail.",
+  "heroFigure": "F2",
+  "overview": {
+    "problem": "A legged robot far from help must keep walking after actuators fail. Each failure calls for a different way of moving: trotting, walking on three legs, or dragging the body. One network that has to hold all of these behaviors may represent them poorly.",
+    "proposal": "The policy has a shared encoder followed by one expert per fault condition. ==new:A fault-detection network selects a single expert, so no routing function has to be learned== and only one expert runs at a time. A second network estimates base velocity without a contact model.",
+    "validation": "The policy is compared with a monolithic PPO baseline in IsaacLab under four fault conditions and three network sizes. ==result:Its reward is higher in every condition and at every size==. ==caveat:The hardware test on a Unitree Go2 is a demonstration without numbers==."
+  },
+  "contributions": [
+    "A Mixture-of-Experts locomotion policy in which ==new:the diagnosed actuator failure, not a learned gate, decides which expert acts==.",
+    "A study of three actor sizes, showing that ==result:the expert policy generally loses less reward than the monolithic one when the network shrinks==.",
+    "Released training code, intended as a reproducible baseline."
+  ],
+  "terms": [
+    {
+      "term": "Mixture-of-Experts (MoE)",
+      "definition": "A network with several specialized sub-networks (experts). Usually a learned gating network weights or selects them; here the fault diagnosis selects one."
+    },
+    {
+      "term": "Monolithic policy",
+      "definition": "A single network that must handle nominal walking and all fault conditions with the same parameters. It is the baseline, trained with PPO."
+    },
+    {
+      "term": "Failed leg",
+      "definition": "A leg with a fault in at least one of its actuated joints. The number of failed legs is written n_f."
+    },
+    {
+      "term": "One-hot selection",
+      "definition": "Exactly one expert gets weight 1 and all others get weight 0."
+    },
+    {
+      "term": "Active computational cost",
+      "definition": "The cost of what actually runs at inference: the shared encoder plus the selected expert."
+    },
+    {
+      "term": "Privileged information",
+      "definition": "Data available only in simulation. Here the critic also sees PD gains, contact states and swing/stance timings."
+    },
+    {
+      "term": "Heightmap",
+      "definition": "Terrain heights sampled around the robot, given to the policy as its visual terrain input."
+    }
+  ],
+  "figures": [
+    {
+      "key": "F1",
+      "role": "scene",
+      "page": 1,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.17,
+        "x1": 0.907,
+        "y1": 0.312
+      },
+      "what": "The real Unitree Go2 in the three conditions tested on hardware.",
+      "howToRead": "Left: no fault. Middle: both hind legs disabled. Right: one hind leg disabled. Red overlays, added afterwards, mark the faulty legs.",
+      "finding": "The robot walks over bricks and rocks with four and with three working legs. With both hind legs disabled it pulls itself forward on its forelegs.",
+      "originalCaption": "Fig. 1. Experimental validation of the proposed fault-aware locomotion framework on a Unitree Go2 traversing highly cluttered terrain. From left to right: locomotion with no leg faults, locomotion with hind-legs actuators failures, and three-legged locomotion. A visual overlay is applied to the faulty legs to highlight the failure condition.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F2",
+      "role": "overview",
+      "page": 2,
+      "crop": {
+        "x0": 0.088,
+        "y0": 0.066,
+        "x1": 0.915,
+        "y1": 0.361
+      },
+      "what": "The control pipeline, from sensor data to joint action.",
+      "howToRead": "The grey box is the policy: shared backbone, selection point and experts. The blue box holds the two supporting networks. Follow the vertical arrows to see what each one feeds into the policy.",
+      "finding": "The velocity estimate enters the backbone, while ==new:the fault detector acts as the expert selector==.",
+      "originalCaption": "Fig. 2. Block scheme of the proposed approach. State Estimation and Fault Detection Nets are queried with stacked proprioceptive information, and provide linear velocity and fault diagnosis of the motor's legs. These informations enters to the policy network, which select the appropriate expert to compute the robot's actions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F3",
+      "role": "setup",
+      "page": 5,
+      "crop": {
+        "x0": 0.086,
+        "y0": 0.061,
+        "x1": 0.914,
+        "y1": 0.173
+      },
+      "what": "The four fault conditions in simulation.",
+      "howToRead": "One panel per condition, from no fault on the left to both hind legs failed on the right. Red dots are the heightmap samples the policy receives.",
+      "finding": "Posture changes with the fault. With both hind legs failed, the rear of the robot rests on the ground.",
+      "originalCaption": "Fig. 3. The four different fault modalities. From left to right: No Fail, LF Fail, RH Fail, and LH+RH Fail. Red dots represent the heightmap that enters as an observation in the policy network.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F4",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.094,
+        "y0": 0.065,
+        "x1": 0.485,
+        "y1": 0.272
+      },
+      "what": "Distribution of total episode reward over 8,192 simulated robots.",
+      "howToRead": "One violin per fault condition. The left green half is the proposed policy and the right blue half is the baseline. Compare the two halves of a violin, not one condition with another.",
+      "finding": "==result:The proposed policy sits above the baseline in every condition==, but the distributions overlap strongly.",
+      "originalCaption": "Fig. 4. Violin plots showing the distribution of rewards obtained across 8,192 robots, comparing our method (MoE) with the monolithic baseline under four different fault conditions.",
+      "captionCheck": "match"
+    },
+    {
+      "key": "F5",
+      "role": "result",
+      "page": 6,
+      "crop": {
+        "x0": 0.522,
+        "y0": 0.064,
+        "x1": 0.902,
+        "y1": 0.625
+      },
+      "what": "Total reward as the actor network shrinks from Large to Small.",
+      "howToRead": "One panel per fault condition, green for the proposed policy and blue for the baseline. The vertical axes differ and do not start at zero, so small gaps look large.",
+      "finding": "==result:The green line is above the blue one at every size and in every condition==, and the baseline drops faster at the Small size.",
+      "originalCaption": "Fig. 5. Comparison between the proposed Mixture-of-Experts policy (MoE) and a monolithic PPO baseline across the considered fault scenarios. The actor network capacity is progressively reduced from Large to Small, while the critic architecture remains unchanged.",
+      "captionCheck": "match"
+    }
+  ],
+  "chapters": [
+    {
+      "number": "I",
+      "originalHeading": "Introduction",
+      "heading": "Why should a robot with a broken leg switch to another expert?",
+      "kind": "intro",
+      "lead": "Different actuator failures need very different ways of moving, which is hard to fit into one network. The authors argue that if the fault can be diagnosed, that diagnosis should choose the controller.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Legged robots are candidates for planetary exploration and other remote work, where nobody can repair a failed actuator. The robot has to adapt its own locomotion and keep going.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Existing work leaves a gap on two sides:\n\n- Most reinforcement-learning policies are monolithic. One network handles terrain, control and fault adaptation, and these goals can compete.\n- Mixture-of-Experts policies have been used for multiple gaits and terrains, but they add computation and often need a routing network that infers the operating mode.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Faults can often be identified from health monitoring, diagnostic modules or past state signals. The paper therefore ==new:ties each expert to a known fault condition and activates it from the estimated fault==.",
+          "sources": [
+            {
+              "section": "I",
+              "page": 1
+            },
+            {
+              "section": "I",
+              "page": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": "II",
+      "originalHeading": "Methodology",
+      "heading": "One encoder, one expert per fault, and a detector that chooses",
+      "kind": "method",
+      "lead": "A shared encoder compresses the observation, and the expert for the diagnosed fault turns it into joint commands. Two supervised networks supply the base velocity and the fault condition from the recent sensor history.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "The pipeline in Fig. 2 has three parts: the expert policy, a state estimator and a fault detector. The two estimators feed the policy.",
+          "sources": [
+            {
+              "section": "II",
+              "figure": "2",
+              "page": 2
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F2"
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Input: body signals, terrain and command"
+        },
+        {
+          "type": "text",
+          "md": "The actor receives a history of proprioceptive signals over a horizon H, a local heightmap, and the commanded linear and angular velocity. The value of H is not reported. The critic sees the same data plus privileged information: PD gains, contact states and swing/stance timings.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "1-2",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{o}_p=(\\mathbf{v},\\boldsymbol{\\omega},\\bar{\\mathbf{g}},\\mathbf{q},\\dot{\\mathbf{q}}),\\qquad \\mathbf{o}=(\\mathbf{o}^{prop},\\mathbf{o}^{terrain},\\mathbf{v}^{des},\\omega^{des})",
+          "number": "1-2",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{o}_p",
+              "meaning": "proprioceptive observation at one step; stacked over H steps it gives o^prop"
+            },
+            {
+              "symbol": "\\mathbf{v},\\boldsymbol{\\omega}",
+              "meaning": "base linear and angular velocity in the base frame"
+            },
+            {
+              "symbol": "\\bar{\\mathbf{g}}",
+              "meaning": "gravity vector projected into the base frame"
+            },
+            {
+              "symbol": "\\mathbf{q},\\dot{\\mathbf{q}}",
+              "meaning": "joint positions and velocities"
+            },
+            {
+              "symbol": "\\mathbf{o}^{terrain}",
+              "meaning": "heightmap of the local terrain, also written h"
+            },
+            {
+              "symbol": "\\mathbf{v}^{des},\\omega^{des}",
+              "meaning": "commanded linear and angular velocity"
+            }
+          ],
+          "purpose": "Defines everything the actor sees. The linear velocity comes from the state estimator, not from a sensor."
+        },
+        {
+          "type": "subheading",
+          "number": "II-A",
+          "text": "Processing: select one expert instead of mixing all"
+        },
+        {
+          "type": "text",
+          "md": "Actor and critic share the same structure. An encoder z turns the observation into a latent vector, which goes to K experts. A standard Mixture-of-Experts weights the experts with a learned gate, as in the equation below. Here ==new:the weights become a one-hot vector set by the diagnosed fault==, so only the matching expert contributes.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "3-5",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathbf{a}=\\sum_{i=1}^{N}\\hat{g}_i\\,\\mathbf{e}_i(\\mathbf{o}^{lat}),\\qquad \\mathbf{o}^{lat}=\\mathbf{z}(\\mathbf{o})",
+          "number": "3, 5",
+          "symbols": [
+            {
+              "symbol": "\\mathbf{a}",
+              "meaning": "joint-space action"
+            },
+            {
+              "symbol": "\\hat{g}_i",
+              "meaning": "weight of expert i; a softmax gate in standard MoE, one-hot from the fault diagnosis here"
+            },
+            {
+              "symbol": "\\mathbf{e}_i",
+              "meaning": "dedicated layers of expert i"
+            },
+            {
+              "symbol": "\\mathbf{o}^{lat}",
+              "meaning": "latent vector from the shared encoder z"
+            },
+            {
+              "symbol": "N",
+              "meaning": "number of experts, called K elsewhere in the paper"
+            }
+          ],
+          "purpose": "Shows the standard mixture that the method simplifies. With one-hot weights the sum reduces to the single selected expert."
+        },
+        {
+          "type": "text",
+          "md": "The parameter count still grows linearly with K, but the running cost does not. Sparse-routing architectures reach a similar cost, but they have to learn the routing. ==caveat:The saving is argued from the formula; no inference time or operation count is reported==.",
+          "sources": [
+            {
+              "section": "II-A",
+              "equation": "6-7",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "C_{active}=C_{enc}+C_k\\qquad\\text{versus}\\qquad C_{dense}=C_{enc}+\\sum_{k=1}^{K}C_k",
+          "number": "6-7",
+          "symbols": [
+            {
+              "symbol": "C_{enc}",
+              "meaning": "computational cost of the shared encoder"
+            },
+            {
+              "symbol": "C_k",
+              "meaning": "computational cost of expert k"
+            },
+            {
+              "symbol": "K",
+              "meaning": "number of experts"
+            }
+          ],
+          "purpose": "Compares the inference cost of running one expert with that of a mixture that evaluates all experts."
+        },
+        {
+          "type": "subheading",
+          "number": "II-B",
+          "text": "State estimation without a contact model"
+        },
+        {
+          "type": "text",
+          "md": "Model-based estimators rely on assumptions about contact, and these break when the robot drags its body. A network therefore predicts base linear velocity directly. Its input resembles the policy observation, with IMU linear acceleration in place of the velocity. It is trained in simulation with a squared error against the true velocity.",
+          "sources": [
+            {
+              "section": "II-B",
+              "equation": "8-9",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "II-C",
+          "text": "Fault detection chooses the expert"
+        },
+        {
+          "type": "text",
+          "md": "A second network reads the same observation history and outputs a distribution over the fault conditions. A history is needed because one measurement cannot always reveal a failure. Labels come from the simulator, and the network is trained at the same time as the policy.",
+          "sources": [
+            {
+              "section": "II-C",
+              "equation": "10-11",
+              "page": 4
+            }
+          ]
+        },
+        {
+          "type": "equation",
+          "tex": "\\mathcal{L}_{fault}=-\\frac{1}{N_f}\\sum_{i=1}^{N_f}\\left[f_i\\log\\hat f_i+(1-f_i)\\log(1-\\hat f_i)\\right],\\qquad \\hat{\\mathbf f}=f_{fault}(\\bar{\\mathbf o})",
+          "number": "10-11",
+          "symbols": [
+            {
+              "symbol": "\\hat{\\mathbf f}",
+              "meaning": "predicted fault condition, with one entry per class"
+            },
+            {
+              "symbol": "f_i",
+              "meaning": "ground-truth fault label for class i"
+            },
+            {
+              "symbol": "N_f",
+              "meaning": "number of fault classes"
+            },
+            {
+              "symbol": "\\bar{\\mathbf o}",
+              "meaning": "observation history with IMU acceleration instead of linear velocity"
+            },
+            {
+              "symbol": "f_{fault}",
+              "meaning": "the fault-detection network"
+            }
+          ],
+          "purpose": "Trains the detector whose output selects the expert."
+        }
+      ]
+    },
+    {
+      "number": "III",
+      "originalHeading": "Results",
+      "heading": "Do dedicated experts beat one network, and does that survive shrinking?",
+      "kind": "experiment",
+      "lead": "The expert policy collects more reward than the monolithic baseline in all four conditions and at all three network sizes. The margins are modest, and the real-robot test shows feasibility rather than a measured advantage.",
+      "blocks": [
+        {
+          "type": "conditions",
+          "rows": [
+            {
+              "name": "MoE (proposed)",
+              "definition": "Shared encoder with one expert per fault condition, selected by the diagnosed fault."
+            },
+            {
+              "name": "Baseline",
+              "definition": "A monolithic PPO policy. Whether it also receives the fault estimate is not reported."
+            },
+            {
+              "name": "No Fail",
+              "definition": "All actuators work."
+            },
+            {
+              "name": "LF Fail / LH Fail",
+              "definition": "The left-front or the left-hind leg fails. Right-side failures are left out because of the robot's bilateral symmetry."
+            },
+            {
+              "name": "LH+RH Fail",
+              "definition": "Both hind legs fail and the robot has to drag its body."
+            },
+            {
+              "name": "Large / Medium / Small",
+              "definition": "Actor networks with three hidden layers of 128, 64 or 32 units each. The critic always uses [128, 128, 128]."
+            },
+            {
+              "name": "Metric",
+              "definition": "Cumulative episode reward. Fig. 4 shows its distribution over 8,192 robots."
+            },
+            {
+              "name": "Platform",
+              "definition": "Unitree Go2, trained and evaluated in IsaacLab, then shown on the real robot."
+            }
+          ],
+          "source": {
+            "section": "III",
+            "figure": "4",
+            "page": 5
+          }
+        },
+        {
+          "type": "text",
+          "md": "Fig. 3 shows the four conditions in simulation.",
+          "sources": [
+            {
+              "section": "III",
+              "figure": "3",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F3"
+        },
+        {
+          "type": "subheading",
+          "text": "The reward changes with the number of failed legs"
+        },
+        {
+          "type": "text",
+          "md": "Table I lists 21 reward terms, and some of them switch with the number of failed legs n_f:\n\n- **Always active:** velocity and yaw-rate tracking, roll orientation, stance contact, foot clearance and foot-to-hip position.\n- **Up to one failed leg:** base height, pitch orientation and the penalty on trunk contact.\n- **Exactly one failed leg:** a bonus for keeping the center of mass inside the support polygon of the healthy legs.\n- **Exactly two failed legs:** a front hip height term; the vertical velocity penalty is switched off.\n- **Healthy legs or active joints only:** air time, foot slide, torque, acceleration, power and action smoothness.",
+          "sources": [
+            {
+              "section": "III",
+              "table": "I",
+              "page": 4
+            },
+            {
+              "section": "III",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "Because the active terms differ, ==caveat:total reward should be compared between methods within one condition, not across conditions==. No Fail has the lowest totals although it is the easiest case.",
+          "sources": [
+            {
+              "table": "I",
+              "page": 4
+            },
+            {
+              "figure": "4",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Simulations: reward by fault condition"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 4 compares the reward distributions. The authors call nominal performance comparable, so specialization does not hurt normal walking. In the single-leg cases the expert policy scores higher and its rewards are more concentrated. ==result:The largest gain over the baseline appears when both hind legs fail==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "4",
+              "page": 5
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F4"
+        },
+        {
+          "type": "subheading",
+          "number": "III-A",
+          "text": "Simulations: smaller networks"
+        },
+        {
+          "type": "text",
+          "md": "Fig. 5 repeats the comparison with smaller actors. The paper prints no values, so the table gives estimates.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F5"
+        },
+        {
+          "type": "results",
+          "title": "Total reward by actor size (estimates from Fig. 5)",
+          "columns": [
+            "Condition",
+            "MoE Large",
+            "Baseline Large",
+            "MoE Medium",
+            "Baseline Medium",
+            "MoE Small",
+            "Baseline Small"
+          ],
+          "rows": [
+            [
+              "No Fail",
+              "~158.3 (Fig. 5)",
+              "~155.7 (Fig. 5)",
+              "~155.1 (Fig. 5)",
+              "~151.6 (Fig. 5)",
+              "~153.7 (Fig. 5)",
+              "~148.8 (Fig. 5)"
+            ],
+            [
+              "LF Fail",
+              "~250.0 (Fig. 5)",
+              "~245.8 (Fig. 5)",
+              "~247.1 (Fig. 5)",
+              "~240.9 (Fig. 5)",
+              "~243.2 (Fig. 5)",
+              "~233.2 (Fig. 5)"
+            ],
+            [
+              "LH Fail",
+              "~251.4 (Fig. 5)",
+              "~246.8 (Fig. 5)",
+              "~249.4 (Fig. 5)",
+              "~243.0 (Fig. 5)",
+              "~245.6 (Fig. 5)",
+              "~236.0 (Fig. 5)"
+            ],
+            [
+              "LH+RH Fail",
+              "~214.5 (Fig. 5)",
+              "~207.9 (Fig. 5)",
+              "~213.4 (Fig. 5)",
+              "~208.3 (Fig. 5)",
+              "~209.8 (Fig. 5)",
+              "~201.5 (Fig. 5)"
+            ]
+          ],
+          "marks": [
+            {
+              "row": 3,
+              "col": 1,
+              "kind": "result"
+            },
+            {
+              "row": 3,
+              "col": 5,
+              "kind": "result"
+            }
+          ],
+          "source": {
+            "figure": "5",
+            "page": 6
+          }
+        },
+        {
+          "type": "text",
+          "md": "The authors report that the Small expert policy performs about as well as the Large baseline. In the plot, ==result:the Small MoE exceeds the Large baseline when both hind legs fail==. ==caveat:In the other three conditions it stays slightly below the Large baseline==.",
+          "sources": [
+            {
+              "section": "III-A",
+              "figure": "5",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "The authors explain the result by capacity: the baseline must store all behaviors in one parameter set, while the experts together hold more parameters. ==caveat:Equal layer sizes therefore do not mean equal total parameters==, and no baseline with a matched total is shown.",
+          "sources": [
+            {
+              "section": "III-A",
+              "page": 6
+            },
+            {
+              "section": "II-A",
+              "page": 3
+            }
+          ]
+        },
+        {
+          "type": "subheading",
+          "number": "III-B",
+          "text": "Experiments on the real robot"
+        },
+        {
+          "type": "text",
+          "md": "The Go2 was driven by joystick through three conditions in sequence, shown in Fig. 1. It crossed rocky terrain with all legs, returned over flat ground on its forelegs with both hind legs deactivated, and crossed the rocks again with the left-hind leg failed. ==caveat:No success rate, trial count or baseline is reported for hardware==.",
+          "sources": [
+            {
+              "section": "III-B",
+              "figure": "1",
+              "page": 6
+            }
+          ]
+        },
+        {
+          "type": "figure",
+          "key": "F1"
+        }
+      ]
+    },
+    {
+      "number": "IV",
+      "originalHeading": "Conclusions and Limitations",
+      "heading": "Experts help most when behaviors differ, but each one sees less data",
+      "kind": "conclusion",
+      "lead": "The authors conclude that specialization pays off most when the faults force very different behaviors. The price is noisier training, because each expert learns only from the robots that have its fault.",
+      "blocks": [
+        {
+          "type": "text",
+          "md": "Each expert is updated only with trajectories from its own fault condition. Policy gradients are therefore noisier than for a single network.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "md": "To compensate, all experiments used more than 16,384 parallel environments, or approximately 4,096 agents per fault condition. ==caveat:Sample efficiency is expected to fall as more experts are added==. The authors suggest more environments or better parameter sharing between experts.",
+          "sources": [
+            {
+              "section": "IV",
+              "page": 7
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "takeaways": [
+    "If the operating mode can be diagnosed, use the diagnosis to select the expert. There is then no gate to train.",
+    "Running one expert keeps inference cost fixed as fault modes are added, but memory and training data needs still grow.",
+    "Reward terms need to follow the fault: height and pitch targets stop making sense once the robot has to drag its body.",
+    "A learned velocity estimator avoids contact assumptions that fail when the body touches the ground.",
+    "The advantage over one network is consistent but modest in reward, so check task metrics before adopting the design."
+  ],
+  "limitations": [
+    {
+      "text": "Experts do not share all parameters, so policy gradients are noisier and training needed more than 16,384 parallel environments. Scaling to more fault conditions may need more environments or better parameter sharing.",
+      "by": "author"
+    },
+    {
+      "text": "The accuracy and delay of the fault detector are not reported. A wrong diagnosis activates the wrong expert, and this case is not tested.",
+      "by": "reading"
+    },
+    {
+      "text": "Cumulative reward is the only metric. Falls, tracking error, distance covered and energy are not given, so the practical size of the gain is unclear.",
+      "by": "reading"
+    },
+    {
+      "text": "The only baseline is a monolithic PPO policy. There is no comparison with a learned-gate MoE, a published fault-tolerant controller, or a monolithic network with the same total parameters.",
+      "by": "reading"
+    },
+    {
+      "text": "The hardware test is qualitative, has no baseline and does not include a front-leg failure.",
+      "by": "reading"
+    },
+    {
+      "text": "The number of training seeds is not reported, and the reward distributions overlap strongly, so the robustness of the gap is unknown.",
+      "by": "reading"
+    }
+  ],
+  "paperIssues": [
+    "The caption of Fig. 3 names the third condition RH Fail, while the text and Fig. 4 and 5 use LH Fail.",
+    "Section III-A says the Small MoE matches the Large baseline consistently across all fault conditions, but Fig. 5 shows it slightly below in No Fail, LF Fail and LH Fail.",
+    "The abstract claims a win over monolithic policies of comparable size, while Section III-A says the MoE benefits from a larger overall parameterization.",
+    "The text says height and orientation objectives are disabled for two failed legs, but Table I keeps roll orientation active for all n_f.",
+    "The detector output is described as a categorical distribution trained with standard cross-entropy, but Eq. 11 is a per-class binary cross-entropy.",
+    "Fig. 2 feeds the state estimator's output into the fault detector, while Section II-C says the detector receives the same observation history as the estimator and does not mention the velocity estimate.",
+    "The caption of Fig. 1 describes all three cases as traversing highly cluttered terrain, but Section III-B says the double hind-leg failure was tested on flat ground."
+  ]
+}
